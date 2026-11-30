@@ -21,12 +21,17 @@ import { taipeiDate, validRosterDate, validRosterMonth } from "../../../lib/rost
 import panel from "../../../components/roster-workspace.module.css"
 import styles from "../../../components/roster-approval.module.css"
 
-export const metadata: Metadata = { title: rosterApprovalFeature.title }
 const timestamp = new Intl.DateTimeFormat("zh-TW", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei",
 })
 const unavailable = { status: 503, error: "暫時無法讀取班表簽核。" }
 const noticeLabel = "院級知會"
+const inboxTitle = "班表待辦與知會"
+
+export async function generateMetadata({ searchParams }: PageProps<"/roster/approvals">): Promise<Metadata> {
+  const { case: caseId, from } = await searchParams
+  return { title: approvalCaseId(caseId) && from === "inbox" ? inboxTitle : rosterApprovalFeature.title }
+}
 
 export default async function RosterApprovalsPage({ searchParams }: PageProps<"/roster/approvals">) {
   const mode = lineTestMode(await headers())
@@ -35,14 +40,16 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const identity = await currentLineTestIdentity(mode)
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
+  const { case: caseId, month: requestedMonth, unit, date, from } = await searchParams
+  const fromInbox = approvalCaseId(caseId) && from === "inbox"
+  const title = fromInbox ? inboxTitle : rosterApprovalFeature.title
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
     return <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
-      <main id="main-content" className="site-width workspace"><h1>主管簽核</h1></main>
+      <main id="main-content" className="site-width workspace"><h1>{title}</h1></main>
     </AppShell>
   }
 
-  const { case: caseId, month: requestedMonth, unit, date } = await searchParams
   if (caseId !== undefined && !approvalCaseId(caseId)) notFound()
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
   if (unit !== undefined && (typeof unit !== "string" || !/^[1-9][0-9]{0,9}$/.test(unit) || Number(unit) > 2147483647)) notFound()
@@ -86,9 +93,9 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
             <Button className={panel.back} render={<PortalLink href={back} />} aria-label={caseId ? "返回主管簽核" : "返回工作台"}>
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
-            <h1 className={panel.title}>主管簽核</h1>
+            <h1 className={panel.title}>{title}</h1>
           </header>
-          {(selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
+          {!fromInbox && (selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
             {selected && <RosterUnitSelect units={units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />}
             {!caseId ? <ApprovalMonthNavigation key={month} month={month} />
               : <p className={styles.caseMonth}><strong className={panel.label}>班表月份</strong><time dateTime={month}>{month.replace("-", "年")}月</time></p>}
@@ -97,7 +104,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
           {index && !selected && <p className={`${panel.panel} ${styles.meta}`}>這個月份沒有您需要送出或簽核的單位。</p>}
           {overview && !("error" in overview) && <RosterReviewOverview
             key={`${month}/${overview.unit.id}/${caseId ?? ""}`} overview={overview} initialDate={initialDate} month={month} />}
-          {shownCase && <ApprovalCase detail={shownCase} />}
+          {shownCase && <ApprovalCase detail={shownCase} showSummary={!fromInbox} />}
           {index && <ApprovalInbox cards={index.cards} month={month} />}
         </div>
       </AnimatedMain>
@@ -109,12 +116,12 @@ function ApprovalInbox({ cards, month }: { cards: ReviewIndex["cards"]; month: s
   return (
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-inbox-title">
       <div className={styles.heading}>
-        <h2 className={styles.title} id="approval-inbox-title">班表待辦與知會</h2>
+        <h2 className={styles.title} id="approval-inbox-title">{inboxTitle}</h2>
         <span className={panel.count}>{cards.length} 件</span>
       </div>
       {cards.length === 0 ? <p>這個月份沒有待簽核或知會的班表。</p> : <ul className={styles.items}>
         {cards.map((card) => <li key={card.caseId} className={styles.item}>
-          <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}`}>
+          <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}&from=inbox`}>
             {card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit}
           </PortalLink>
           <p>{card.notice ? noticeLabel : approvalStatusLabels[card.status]} · 第 {card.version} 版{card.late && " · 逾期送出"}</p>
@@ -125,14 +132,24 @@ function ApprovalInbox({ cards, month }: { cards: ReviewIndex["cards"]; month: s
   )
 }
 
-function ApprovalCase({ detail }: { detail: ReviewCase }) {
+function ApprovalCase({ detail, showSummary }: { detail: ReviewCase; showSummary: boolean }) {
   const { position, caseId, canReview } = detail
   const canReturn = detail.canReturn ?? canReview
   const unitCase = detail.workflowMode === "unit"
   const aggregate = detail.workflowMode === "aggregate"
+  const actions = (position !== null && (canReview || canReturn) || detail.canWithdraw) ? (
+    <div className={styles.actions}>
+      {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
+        needsHospitalAction={detail.needsHospitalAction} />}
+      {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
+      {!aggregate && !unitCase && canReview && position !== null &&
+        <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}
+      {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} />}
+    </div>
+  ) : null
   return (
     <>
-      <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
+      {showSummary && <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
         <div className={styles.heading}>
           <h2 className={styles.title} id="approval-case-title">{unitCase ? `${detail.unit}班表簽核` : `簽核案件 · ${detail.month}`}</h2>
           <span className={panel.count}>{approvalStatusLabels[detail.status]}</span>
@@ -145,18 +162,12 @@ function ApprovalCase({ detail }: { detail: ReviewCase }) {
         {detail.submittedBy !== detail.initiatedBy && <p>送出者 {detail.submittedBy}</p>}
         {detail.assignee && detail.status === "submitted" && <p>目前簽核人 {detail.assignee}</p>}
         {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
-        <div className={styles.actions}>
-          {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
-            needsHospitalAction={detail.needsHospitalAction} />}
-          {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
-          {!aggregate && !unitCase && canReview && position !== null &&
-            <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}
-          {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} />}
-        </div>
-      </section>
+        {actions}
+      </section>}
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-steps-title">
         <h2 className={styles.title} id="approval-steps-title">簽核關卡</h2>
         <ApprovalSteps steps={detail.steps} aggregation={aggregate || unitCase} />
+        {!showSummary && actions}
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-events-title">
         <h2 className={styles.title} id="approval-events-title">處理紀錄</h2>
