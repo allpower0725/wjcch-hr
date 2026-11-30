@@ -26,7 +26,7 @@ const timestamp = new Intl.DateTimeFormat("zh-TW", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei",
 })
 const unavailable = { status: 503, error: "暫時無法讀取班表簽核。" }
-const noticeStatus = "院級知會 · 待確認"
+const noticeLabel = "院級知會"
 
 export default async function RosterApprovalsPage({ searchParams }: PageProps<"/roster/approvals">) {
   const mode = lineTestMode(await headers())
@@ -117,7 +117,7 @@ function ApprovalInbox({ cards, month }: { cards: ReviewIndex["cards"]; month: s
           <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}`}>
             {card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit}
           </PortalLink>
-          <p>{card.notice ? noticeStatus : approvalStatusLabels[card.status]} · 第 {card.version} 版{card.late && " · 逾期送出"}</p>
+          <p>{card.notice ? noticeLabel : approvalStatusLabels[card.status]} · 第 {card.version} 版{card.late && " · 逾期送出"}</p>
           {card.blockReason && <p className={styles.warning}>{card.blockReason}</p>}
         </li>)}
       </ul>}
@@ -139,7 +139,7 @@ function ApprovalCase({ detail }: { detail: ReviewCase }) {
         </div>
         <p>第 {detail.version} 版 · {timestamp.format(new Date(detail.submittedAt))}
           {detail.late && <span className={styles.warning}> · 逾期送出</span>}</p>
-        {detail.notice && <p>{noticeStatus}</p>}
+        {detail.notice && <p>{noticeLabel}</p>}
         {detail.initiatedBy && <p>發起人 {detail.initiatedBy}
           {detail.initiatorRole && ` · ${approvalRoleLabel(detail.initiatorRole)}`}</p>}
         {detail.submittedBy !== detail.initiatedBy && <p>送出者 {detail.submittedBy}</p>}
