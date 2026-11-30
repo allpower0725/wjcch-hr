@@ -17,7 +17,7 @@ import {
 } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
 import { validRosterMonth } from "../lib/roster-draft"
-import { LoadingFeedback, LoadingProvider } from "./loading-state"
+import { LoadingFeedback } from "./loading-state"
 import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
@@ -113,47 +113,45 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, s
       if (next) setOpen(true)
       else resetDialog()
     }}>
+      <LoadingFeedback message={pending ? "正在處理班表簽核…" : undefined} />
       <DialogTrigger render={<Button />} type="button" className={styles.action} data-primary={primary}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
         disabled={disabled || pending}>{label}</DialogTrigger>
       <DialogContent className={styles.dialog}>
-        <LoadingProvider contained>
-          <LoadingFeedback message={pending ? "正在處理班表簽核…" : undefined} />
-          <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
-          {subject && <p className={styles.subject}>{subject}</p>}
-          <DialogDescription>{actionDescription[action]}{late && " 本次送出會標示為逾期。"}</DialogDescription>
-          <form method="post" action="/api/roster/approval" onSubmit={submit} className={styles.stack}
-            aria-labelledby={titleId} aria-busy={pending}>
-            {chooseHospitalAction && <Field>
-              <FieldLabel className={panel.label}>院級動作（必填）</FieldLabel>
-              <RadioGroup className={styles.radioGroup} name="hospitalAction" value={hospitalAction}
-                onValueChange={(value) => {
-                  setHospitalAction(isHospitalAction(value) ? value : null)
-                  setError("")
-                }} required disabled={pending}>
-                {hospitalActions.map((option) => <label className={styles.radioOption} key={option.value}>
-                  <Radio value={option.value} aria-label={option.label} aria-describedby={`${titleId}-${option.value}`}>
-                    <RadioIndicator />
-                  </Radio>
-                  <span>{option.label}<span className={styles.optionDescription} id={`${titleId}-${option.value}`}>
-                    {option.description}
-                  </span></span>
-                </label>)}
-              </RadioGroup>
-            </Field>}
-            {(reasonRequired || action === "approve") && <Field>
-              <FieldLabel className={panel.label}>{reasonRequired ? "處理原因（必填）" : "簽核意見（選填）"}</FieldLabel>
-              <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}
-                onChange={(event) => { setReason(event.target.value); setError("") }} required={reasonRequired} disabled={pending} />
-            </Field>}
-            {error && <p role="alert" className="notice error">{error}</p>}
-            <div className={styles.actions}>
-              <DialogClose render={<Button />} type="button" className={styles.action} disabled={pending}>取消</DialogClose>
-              <Button type="submit" className={styles.action} data-primary="true" disabled={pending}
-                focusableWhenDisabled>確認{label}</Button>
-            </div>
-          </form>
-        </LoadingProvider>
+        <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
+        {subject && <p className={styles.subject}>{subject}</p>}
+        <DialogDescription>{actionDescription[action]}{late && " 本次送出會標示為逾期。"}</DialogDescription>
+        <form method="post" action="/api/roster/approval" onSubmit={submit} className={styles.stack}
+          aria-labelledby={titleId} aria-busy={pending}>
+          {chooseHospitalAction && <Field>
+            <FieldLabel className={panel.label}>院級動作（必填）</FieldLabel>
+            <RadioGroup className={styles.radioGroup} name="hospitalAction" value={hospitalAction}
+              onValueChange={(value) => {
+                setHospitalAction(isHospitalAction(value) ? value : null)
+                setError("")
+              }} required disabled={pending}>
+              {hospitalActions.map((option) => <label className={styles.radioOption} key={option.value}>
+                <Radio value={option.value} aria-label={option.label} aria-describedby={`${titleId}-${option.value}`}>
+                  <RadioIndicator />
+                </Radio>
+                <span>{option.label}<span className={styles.optionDescription} id={`${titleId}-${option.value}`}>
+                  {option.description}
+                </span></span>
+              </label>)}
+            </RadioGroup>
+          </Field>}
+          {(reasonRequired || action === "approve") && <Field>
+            <FieldLabel className={panel.label}>{reasonRequired ? "處理原因（必填）" : "簽核意見（選填）"}</FieldLabel>
+            <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}
+              onChange={(event) => { setReason(event.target.value); setError("") }} required={reasonRequired} disabled={pending} />
+          </Field>}
+          {error && <p role="alert" className="notice error">{error}</p>}
+          <div className={styles.actions}>
+            <DialogClose render={<Button />} type="button" className={styles.action} disabled={pending}>取消</DialogClose>
+            <Button type="submit" className={styles.action} data-primary="true" disabled={pending}
+              focusableWhenDisabled>確認{label}</Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   )

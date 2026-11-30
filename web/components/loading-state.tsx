@@ -2,6 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link"
 import { createContext, useCallback, useContext, useEffect, useState, type ComponentProps, type ReactNode } from "react"
+import { Dialog, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
 import styles from "./loading-overlay.module.css"
 
 const loadingPageMessage = "載入中，請稍候…"
@@ -9,7 +10,7 @@ const loadingPageMessage = "載入中，請稍候…"
 type Operation = { message: string }
 const LoadingContext = createContext<((message: string) => () => void) | null>(null)
 
-export function LoadingProvider({ children, contained = false }: { children: ReactNode; contained?: boolean }) {
+export function LoadingProvider({ children }: { children: ReactNode }) {
   const [operations, setOperations] = useState<Operation[]>([])
   const [showOverlay, setShowOverlay] = useState(false)
   const message = operations.at(-1)?.message
@@ -34,22 +35,20 @@ export function LoadingProvider({ children, contained = false }: { children: Rea
   return (
     <LoadingContext.Provider value={begin}>
       {children}
-      <div role="status" aria-atomic="true">
-        {showOverlay && message && (
-          <div className={styles.overlay} data-loading-overlay data-contained={contained || undefined}>
-            <div className={styles.content}>
-              <div className={styles.cogs} aria-hidden="true">
-                {[styles.pink, styles.blue, styles.yellow].map((color) => (
-                  <div key={color} className={styles.gear + " " + color}>
-                    <i /><i /><i /><b />
-                  </div>
-                ))}
-              </div>
-              <p>{message}</p>
+      <Dialog open={showOverlay && isWaiting} dismissible={false}>
+        <DialogContent className={styles.overlay} initialFocus="content" data-loading-overlay>
+          <div className={styles.content}>
+            <div className={styles.cogs} aria-hidden="true">
+              {[styles.pink, styles.blue, styles.yellow].map((color) => (
+                <div key={color} className={styles.gear + " " + color}>
+                  <i /><i /><i /><b />
+                </div>
+              ))}
             </div>
+            <DialogTitle render={<p role="status" aria-atomic="true" />}>{message ?? loadingPageMessage}</DialogTitle>
           </div>
-        )}
-      </div>
+        </DialogContent>
+      </Dialog>
     </LoadingContext.Provider>
   )
 }

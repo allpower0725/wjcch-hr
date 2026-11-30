@@ -25,7 +25,7 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
-import { LoadingFeedback, LoadingProvider } from "./loading-state"
+import { LoadingFeedback } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
@@ -198,7 +198,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
 
   return (
     <>
-      <LoadingFeedback message={editorDates.length ? undefined : writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
+      <LoadingFeedback message={writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
       <header className={panel.pageHeader} inert={saving}>
         {back}
         <h1 className={panel.title}>月班表編輯</h1>
@@ -383,19 +383,16 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
         }}
         onOpenChange={(open) => { if (!open && !saving) setEditorDates([]) }}>
         <DialogContent className={styles.dialog}>
-          <LoadingProvider contained>
-            <LoadingFeedback message={writeMessage} />
-            <div className={styles.dialogStack}>
-              <DialogTitle className={styles.dialogTitle}>{batch ? "批次新增班次" : initialShift ? "編輯班次" : "新增班次"}</DialogTitle>
-              <DialogDescription className={styles.description}>
-                {unit.name} · {employee?.name} · {batch ? `${editorDates.length} 個選取日期` : editorDates[0] && rosterDateLabel(editorDates[0])}
-              </DialogDescription>
-              {editorDates.length > 0 && <ShiftForm key={editorDates.join(",")} initial={initialShift} shifts={current.shifts} saving={saving} dirty={dirty}
-                date={batch ? undefined : editorDates[0]}
-                batch={batch === "add"} canContinue={!batch && offsetDate(editorDates[0], 1).startsWith(month + "-")}
-                markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
-            </div>
-          </LoadingProvider>
+          <div className={styles.dialogStack}>
+            <DialogTitle className={styles.dialogTitle}>{batch ? "批次新增班次" : initialShift ? "編輯班次" : "新增班次"}</DialogTitle>
+            <DialogDescription className={styles.description}>
+              {unit.name} · {employee?.name} · {batch ? `${editorDates.length} 個選取日期` : editorDates[0] && rosterDateLabel(editorDates[0])}
+            </DialogDescription>
+            {editorDates.length > 0 && <ShiftForm key={editorDates.join(",")} initial={initialShift} shifts={current.shifts} saving={saving} dirty={dirty}
+              date={batch ? undefined : editorDates[0]}
+              batch={batch === "add"} canContinue={!batch && offsetDate(editorDates[0], 1).startsWith(month + "-")}
+              markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
+          </div>
         </DialogContent>
       </Dialog>
     </>
