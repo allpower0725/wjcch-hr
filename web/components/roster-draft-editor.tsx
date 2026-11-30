@@ -14,7 +14,7 @@ import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, ClipboardCheck, Eraser, Plus, Save, Trash2, X } from "lucide-react"
+  CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import {
@@ -24,12 +24,11 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
-import { LoadingFeedback, LoadingProvider, PortalLink } from "./loading-state"
+import { LoadingFeedback, LoadingProvider } from "./loading-state"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
 import panel from "./roster-workspace.module.css"
-import approvalStyles from "./roster-approval.module.css"
 import styles from "./roster-draft.module.css"
 
 gsap.registerPlugin(useGSAP)
@@ -201,9 +200,6 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
         {back}
         <h1 className={panel.title}>月班表編輯</h1>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
-        {approval?.canReview && <Button className={approvalStyles.action} render={<PortalLink href={`/roster/approvals?month=${month}`} />}>
-          <ClipboardCheck size={17} aria-hidden="true" />主管簽核
-        </Button>}
       </header>
       <div className={styles.unitControl} inert={saving}>
         <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={view} />

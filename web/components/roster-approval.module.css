@@ -6,6 +6,15 @@
 
 .footer { margin-block-start: 0.625rem; }
 .workflow { gap: 0.875rem; }
+.reviewFilters, .reviewOverview { display: grid; gap: 0.625rem; align-items: start; min-inline-size: 0; }
+.reviewFilters { grid-template-columns: minmax(0, 1fr); }
+.reviewDayCount { max-inline-size: 100%; overflow-wrap: anywhere; }
+@container roster (min-width: 36rem) {
+  .reviewFilters { grid-template-columns: minmax(0, 1fr) max-content; align-items: end; }
+}
+@container roster (min-width: 52rem) {
+  .reviewOverview { grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); }
+}
 
 .heading, .actions {
   display: flex;
@@ -38,7 +47,7 @@
 .action[data-primary="true"] { background: var(--blue); color: var(--white); border-color: transparent; }
 .action:hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(0.94); }
 .action:disabled, .action[aria-disabled="true"] { opacity: 0.6; }
-.action:focus-visible, .receiptLink:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.action:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .input {
   inline-size: 100%;
   resize: vertical;
@@ -90,8 +99,6 @@
 .subheading { margin: 0; }
 
 .monthToolbar { inline-size: min(100%, 15.75rem); }
-.progress { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; color: var(--muted); }
-.progress strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 
 .steps {
   display: grid;
@@ -116,7 +123,7 @@
   padding: 0;
   list-style: none;
 }
-.item, .receipt {
+.item {
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--line);
   border-radius: 0.625rem;
@@ -124,22 +131,11 @@
   overflow-wrap: anywhere;
 }
 .item > p { color: var(--muted); }
-.item > a, .receiptLink {
+.item > a {
   display: flex;
   align-items: center;
   min-block-size: 3rem;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.receipt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  padding: 0.125rem 0.5rem;
-}
-.receiptMain { flex: 1 1 5rem; min-inline-size: 0; }
-.receiptStatus { font-weight: 650; color: var(--muted); }
-.receiptStatus[data-status="submitted"], .receiptStatus[data-status="effective"] { color: var(--blue-hover); }
-.receiptStatus[data-status="returned"] { color: #842e34; }
 .meta { color: var(--muted); overflow-wrap: anywhere; }

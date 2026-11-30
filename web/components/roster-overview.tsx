@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { ChevronLeft, ChevronRight } from "lucide-react"
@@ -81,13 +81,15 @@ export function RosterTimeTrack({ slots, start, end }: { slots: MinuteRange[]; s
   )
 }
 
-export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable }: {
+export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction }: {
   date: string
   people: RosterPerson[]
   days: RosterDays
   shifts: RosterShiftType[]
   weekly: boolean
   draftAvailable: boolean
+  personStatus?: (person: RosterPerson) => string
+  personAction?: (person: RosterPerson) => ReactNode
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
@@ -135,7 +137,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
             ? `${entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
           return (
             <li key={person.employeeId}>
-              <div><strong>{person.name}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}</div>
+              <div><strong>{person.name}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
+                {personStatus && <span>{personStatus(person)}</span>}</div>
               {draftAvailable && (
                 <span>
                   <span className={compactSummary ? styles.fullShiftSummary : undefined}>{rosterEntrySummary(entry, shifts)}</span>
@@ -143,6 +146,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
                 </span>
               )}
               {entry?.note && <p className={styles.rosterNote}>{entry.note}</p>}
+              {personAction?.(person)}
             </li>
           )
         })}

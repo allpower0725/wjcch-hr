@@ -9,12 +9,14 @@ import type { RosterView } from "../lib/roster-calendar"
 import { LoadingFeedback } from "./loading-state"
 import styles from "./roster-workspace.module.css"
 
-export function RosterUnitSelect({ units, selectedId, month, date, view }: {
+export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId }: {
   units: RosterUnit[]
   selectedId: number
   month: string
   date: string
-  view: RosterView
+  view?: RosterView
+  review?: boolean
+  caseId?: string
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -26,10 +28,12 @@ export function RosterUnitSelect({ units, selectedId, month, date, view }: {
     <>
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
-        const search = new URLSearchParams({ unit: next, month, date, view })
-        startTransition(() => router.replace(`/roster?${search}`, { scroll: false }))
+        const search = new URLSearchParams({ unit: next, month, date })
+        if (view) search.set("view", view)
+        if (caseId) search.set("case", caseId)
+        startTransition(() => router.replace(`${review ? "/roster/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>
-        <SelectLabel className={styles.label}>排班單位</SelectLabel>
+        <SelectLabel className={styles.label}>{review ? "簽核單位" : "排班單位"}</SelectLabel>
         <SelectTrigger className={styles.trigger} title={selected?.label}>
           <SelectValue className={styles.triggerValue}>{() => selected?.name}</SelectValue>
           <ChevronDown className={styles.chevron} size={16} aria-hidden="true" />
@@ -43,7 +47,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view }: {
           ))}
         </SelectContent>
       </Select>
-      <LoadingFeedback message={pending ? "載入排班人員…" : undefined} />
+      <LoadingFeedback message={pending ? review ? "讀取單位月班表…" : "載入排班人員…" : undefined} />
     </>
   )
 }

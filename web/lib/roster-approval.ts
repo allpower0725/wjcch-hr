@@ -1,9 +1,9 @@
-import { validRosterMonth } from "./roster-draft"
+import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
+import type { RosterPerson, RosterUnit } from "./roster-db"
 
 export type ApprovalState = {
   late: boolean
   dueDate: string
-  canReview: boolean
   members?: Record<number, ApprovalMemberState>
 }
 
@@ -59,39 +59,6 @@ export type ApprovalStep = {
   roles?: string[]
   current?: boolean
 }
-export type ApprovalAggregation = {
-  unitId: number
-  unit: string
-  month: string
-  canSubmit: boolean
-  needsHospitalAction: boolean
-  caseId?: string | null
-  status?: ApprovalMemberStatus
-  members: {
-    employeeId: number
-    departmentId?: number
-    name: string
-    status: ApprovalMemberStatus
-    submissionId?: string | null
-    canReturn?: boolean
-    reason?: string | null
-  }[]
-  children: {
-    unitId: number
-    unit: string
-    status: ApprovalMemberStatus
-    caseId?: string | null
-    position?: number | null
-    canReturn?: boolean
-  }[]
-  reason?: string | null
-}
-export type ApprovalQueue = {
-  admin: boolean
-  manager: boolean
-  cards: ApprovalCard[]
-  aggregations?: ApprovalAggregation[]
-}
 export type ApprovalPost =
   | { action: "withdraw"; caseId: string }
   | { action: "memberSubmit"; unitId: number; employeeId: number; month: string; revision: number }
@@ -101,10 +68,41 @@ export type ApprovalPost =
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
 export type ApprovalRequest = ApprovalPost
+  | { action: "reviewAccess" }
+  | { action: "reviewUnits"; month: string }
+  | { action: "reviewMonth"; month: string; unitId: number; caseId?: string }
+  | { action: "reviewCase"; caseId: string }
   | { action: "state"; unitId: number; month: string }
   | { action: "queue"; month?: string }
   | { action: "detail"; caseId: string }
 export type ApprovalFailure = { error: string; status: number }
+
+export type ReviewIndex = {
+  canOpen: boolean
+  units: RosterUnit[]
+  cards: (ApprovalCard & { sourceUnits: string[] })[]
+}
+
+export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: RosterUnit[] }
+
+export type ReviewMonth = {
+  unit: RosterUnit
+  people: (RosterPerson & { status: ApprovalMemberStatus; returnSubmissionId?: string })[]
+  days: RosterDay[]
+  shifts: RosterShiftType[]
+  caseId: string | null
+  stage: {
+    unitId: number
+    status: ApprovalMemberStatus
+    caseId: string | null
+    canSubmit: boolean
+    needsHospitalAction: boolean
+    childReady: number
+    childTotal: number
+    batchUnits: string[]
+    reason: string | null
+  } | null
+}
 
 const integer = (value: unknown, min: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2147483647

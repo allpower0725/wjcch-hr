@@ -3,7 +3,7 @@ import { LineBinding, LogoutButton } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell } from "./shell"
-import { canOpenFeature, features, roleLabels, rosterFeature, type Feature, type Role } from "../lib/features"
+import { canOpenFeature, features, roleLabels, rosterApprovalFeature, rosterFeature, type Feature, type Role } from "../lib/features"
 
 type PortalIdentity = { employee: { employeeNo: string; name: string; department: string; role: Role; scope: string } }
 
@@ -94,7 +94,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === rosterFeature ? false : undefined} data-reveal>
+      prefetch={feature === rosterFeature || feature === rosterApprovalFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -105,11 +105,12 @@ function FeatureCard({ feature }: { feature: Feature }) {
   )
 }
 
-export function Dashboard({ identity, database = false, hosted = false, showRoster = false }: {
+export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
   showRoster?: boolean
+  showRosterApproval?: boolean
 }) {
   const { employee } = identity
   const available = features.filter((item) => (item !== rosterFeature || showRoster) && canOpenFeature(employee.role, item))
@@ -141,11 +142,12 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             {available.filter((item) => item.group === "personal").map((item) => <FeatureCard key={item.slug} feature={item} />)}
           </div>
         </section>
-        {management.length > 0 && (
+        {(management.length > 0 || showRosterApproval) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
-            <p className="section-note">資料範圍為{employee.scope}。案件簽核依實際關卡分派。</p>
+            {management.length > 0 && <p className="section-note">資料範圍為{employee.scope}。案件簽核依實際關卡分派。</p>}
             <div className="feature-grid">
+              {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
               {management.map((item) => <FeatureCard key={item.slug} feature={item} />)}
             </div>
           </section>

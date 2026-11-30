@@ -11,11 +11,11 @@ import { Textarea } from "@ui-sdk/react/textarea"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import {
   approvalActionLabels, approvalMemberStatusLabels, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
-  type ApprovalAggregation, type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction,
+  type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction,
 } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
 import { validRosterMonth } from "../lib/roster-draft"
-import { LoadingFeedback, LoadingProvider, PortalLink } from "./loading-state"
+import { LoadingFeedback, LoadingProvider } from "./loading-state"
 import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
@@ -273,62 +273,5 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
         {invalid && <p id={issueId} className={styles.warning} role="alert">請輸入有效的班表月份，例如 2026-11。</p>}
       </form>
     </div>
-  )
-}
-
-export function ApprovalAggregationCard({ aggregation }: { aggregation: ApprovalAggregation }) {
-  const { unitId, unit, month, members, children, status, caseId, reason, canSubmit, needsHospitalAction } = aggregation
-  const readyMembers = members.filter(({ status }) => status === "submitted" || status === "effective").length
-  const readyChildren = children.filter(({ status }) => status === "submitted" || status === "effective").length
-  const headingId = useId()
-
-  return (
-    <section className={`${panel.panel} ${styles.stack}`} aria-labelledby={headingId}>
-      <div className={styles.heading}>
-        <h3 className={styles.title} id={headingId}>{unit}</h3>
-        {status && status !== "draft" && <span className={panel.count} role="status">{approvalMemberStatusLabels[status]}</span>}
-      </div>
-      <div className={styles.progress}>
-        {members.length > 0 && <p><strong>{readyMembers}/{members.length}</strong> 人已送出</p>}
-        {children.length > 0 && <p><strong>{readyChildren}/{children.length}</strong> 下層單位已送出</p>}
-      </div>
-      {reason && !caseId && <p className={styles.warning}>{reason}</p>}
-      {members.length > 0 && <div className={styles.stack}>
-          <h4 className={styles.subheading}>個人班表</h4>
-        <ul className={styles.items}>
-          {members.map((member) => <li className={styles.receipt} key={member.employeeId}>
-            <div className={styles.receiptMain}>
-              <PortalLink href={`/roster?unit=${member.departmentId ?? unitId}&month=${month}&view=edit&person=${member.employeeId}`}
-                className={styles.receiptLink}>{member.name}</PortalLink>
-              {member.reason && <p className={styles.warning}>{member.reason}</p>}
-            </div>
-            <span className={styles.receiptStatus} data-status={member.status}>{approvalMemberStatusLabels[member.status]}</span>
-            {member.canReturn && member.submissionId && <ApprovalAction
-              request={{ action: "returnMember", submissionId: member.submissionId, reason: "" }} subject={member.name} />}
-          </li>)}
-        </ul>
-      </div>}
-      {children.length > 0 && <div className={styles.stack}>
-        <h4 className={styles.subheading}>下層單位</h4>
-        <ul className={styles.items}>
-          {children.map((child) => <li className={styles.receipt} key={child.unitId}>
-            <div className={styles.receiptMain}>
-              {child.caseId ? <PortalLink href={`/roster/approvals?month=${month}&case=${child.caseId}`}
-                className={styles.receiptLink}>{child.unit}</PortalLink> : <strong>{child.unit}</strong>}
-            </div>
-            <span className={styles.receiptStatus} data-status={child.status}>{approvalMemberStatusLabels[child.status]}</span>
-            {child.canReturn && child.caseId && child.position != null && <ApprovalAction
-              request={{ action: "return", caseId: child.caseId, position: child.position, reason: "" }} subject={child.unit} />}
-          </li>)}
-        </ul>
-      </div>}
-      {(canSubmit || caseId) && <div className={styles.actions}>
-        {canSubmit && <ApprovalAction request={{ action: "aggregate", unitId, month }} needsHospitalAction={needsHospitalAction}
-          subject={unit} />}
-        {caseId && <Button className={styles.action} render={<PortalLink href={`/roster/approvals?month=${month}&case=${caseId}`} />}>
-          查看彙整班表
-        </Button>}
-      </div>}
-    </section>
   )
 }

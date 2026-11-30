@@ -3,7 +3,8 @@ import { Dashboard, HostedLiffLanding, LineEntry, PortalEntry } from "../compone
 import { currentLineTestIdentity, lineTestMode } from "../lib/line-test-db"
 import { currentIdentity, demoSubject } from "../lib/prototype-auth"
 import { isLocalPrototypeHost } from "../lib/prototype-host"
-import { isRosterMode } from "../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode } from "../lib/roster-db"
+import { rosterApproval } from "../lib/roster-approval-db"
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   const requestHeaders = await headers()
@@ -12,8 +13,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (mode) {
     const identity = await currentLineTestIdentity(mode)
     const hosted = mode !== "local"
+    const access = identity && canUseRosterDrafts(mode)
+      ? await rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, identity.employee.employeeNo).catch(() => null)
+      : null
     return identity
-      ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)} />
+      ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
+          showRosterApproval={Boolean(access && "canOpen" in access && access.canOpen)} />
       : <PortalEntry database hosted={hosted} />
   }
   if (!isLocalPrototypeHost(host)) return <HostedLiffLanding showEntry />

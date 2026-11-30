@@ -1,0 +1,86 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { Button } from "@ui-sdk/react/button"
+import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
+import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-approval"
+import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
+import { PortalLink } from "./loading-state"
+import { ApprovalAction } from "./roster-approval-actions"
+import { RosterDateDetails, RosterTimeTrack } from "./roster-overview"
+import panel from "./roster-workspace.module.css"
+import calendar from "./roster-draft.module.css"
+import styles from "./roster-approval.module.css"
+
+export function RosterReviewOverview({ month, initialDate, overview }: {
+  month: string
+  initialDate: string
+  overview: ReviewMonth
+}) {
+  const [date, setDate] = useState(initialDate)
+  const { people, unit, stage } = overview
+  const grouped = useMemo(() => groupRosterDays(overview.days), [overview.days])
+  const byPerson = useMemo(() => new Map(people.map((person) => [person.employeeId, person])), [people])
+  const received = people.filter((person) => person.status === "submitted" || person.status === "effective").length
+
+  return (
+    <>
+      <div className={styles.reviewOverview}>
+        <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-month-title">
+          <div className={styles.heading}>
+            <h2 className={styles.title} id="review-month-title">{unit.name}月班表一覽</h2>
+            {stage && <span className={panel.count}>{received}/{people.length} 人已送出</span>}
+          </div>
+          <Calendar mode="single" month={month} value={date} locale="zh-TW" weekdayFormat="narrow"
+            showOutsideDays={false} onValueChange={(value) => {
+              if (typeof value === "string" && value.startsWith(`${month}-`)) setDate(value)
+            }}>
+            <CalendarGrid className={calendar.calendar} aria-label={`${unit.name} ${month} 班表`}>
+              <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
+              <CalendarWeeks>{(cell) => {
+                const count = people.filter((person) => grouped.get(person.employeeId)?.has(cell.date)).length
+                const lanes = people.map((person) => workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes))
+                  .filter((slots) => slots.length)
+                return <CalendarDay value={cell.date} className={calendar.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
+                  aria-label={`${rosterDateLabel(cell.date)}，${count}/${people.length} 人已填`}>
+                  <span className={calendar.dayContent}>
+                    {Number(cell.date.slice(8))}
+                    <span className={`${calendar.dayCount} ${styles.reviewDayCount}`} data-filled={count > 0}>
+                      {count}/{people.length}
+                    </span>
+                    <span className={calendar.dayTracks} aria-hidden="true">
+                      {lanes.slice(0, 4).map((slots, index) =>
+                        <RosterTimeTrack key={index} slots={slots} start={0} end={dayMinutes} />,
+                      )}
+                    </span>
+                  </span>
+                </CalendarDay>
+              }}</CalendarWeeks>
+            </CalendarGrid>
+          </Calendar>
+        </section>
+        <RosterDateDetails date={date} people={people} days={grouped} shifts={overview.shifts} weekly={false} draftAvailable
+          personStatus={(person) => {
+            const status = byPerson.get(person.employeeId)?.status
+            return status === "draft" || !status ? "未送出" : approvalMemberStatusLabels[status]
+          }}
+          personAction={(person) => {
+            const submissionId = byPerson.get(person.employeeId)?.returnSubmissionId
+            return submissionId && <ApprovalAction request={{ action: "returnMember", submissionId, reason: "" }} subject={person.name} />
+          }} />
+      </div>
+      {stage && <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-stage-title">
+        <h2 className={styles.title} id="review-stage-title">班表彙整</h2>
+        {stage.batchUnits.length > 1 && <p>本次彙整涵蓋 {stage.batchUnits.join("、")}</p>}
+        {stage.childTotal > 0 && <p>{stage.childReady}/{stage.childTotal} 下層單位已送出</p>}
+        {stage.reason && <p className={styles.meta}>{stage.reason}</p>}
+        {(stage.canSubmit || stage.caseId) && <div className={styles.actions}>
+          {stage.canSubmit && <ApprovalAction request={{ action: "aggregate", unitId: stage.unitId, month }}
+            needsHospitalAction={stage.needsHospitalAction} subject={stage.batchUnits.join("、") || unit.name} />}
+          {stage.caseId && stage.caseId !== overview.caseId && <Button className={styles.action}
+            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}`} />}>查看彙整紀錄</Button>}
+        </div>}
+      </section>}
+    </>
+  )
+}
