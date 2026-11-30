@@ -77,7 +77,7 @@ export type ApprovalRequest = ApprovalPost
   | { action: "detail"; caseId: string }
 export type ApprovalFailure = { error: string; status: number }
 
-export type ReviewUnitStatus = ApprovalMemberStatus | "ready"
+export type ReviewUnitStatus = ApprovalMemberStatus | "ready" | "awaitingUnit"
 export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number }
 
 export type ReviewIndex = {
@@ -152,7 +152,7 @@ export const approvalActionLabels: Record<string, string> = {
 }
 
 export const reviewUnitStatusLabels: Record<ReviewUnitStatus, string> = {
-  draft: "待交齊", ready: "可送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
+  draft: "待交齊", ready: "可送出", awaitingUnit: "待單位送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
 }
 export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = {
   draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",
