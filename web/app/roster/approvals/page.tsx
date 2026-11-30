@@ -7,11 +7,12 @@ import { AnimatedMain } from "../../../components/animated-main"
 import { LogoutButton } from "../../../components/auth-client"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
-import { ApprovalAction, ApprovalPolicyEditor } from "../../../components/roster-approval-actions"
+import { ApprovalAction, ApprovalPolicyEditor, ApprovalPreviewEditor, ApprovalSteps } from "../../../components/roster-approval-actions"
 import { AppShell } from "../../../components/shell"
 import { rosterApprovalFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
-import { approvalActionLabels, approvalCaseId, approvalStatusLabels, type ApprovalDetail, type ApprovalQueue } from "../../../lib/roster-approval"
+import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
+  type ApprovalDetail, type ApprovalQueue } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
 import { canUseRosterDrafts, isRosterMode } from "../../../lib/roster-db"
 import panel from "../../../components/roster-workspace.module.css"
@@ -72,7 +73,10 @@ function ApprovalList({ queue }: { queue: ApprovalQueue }) {
           </li>)}
         </ul>
       </section>
-      {queue.admin && <ApprovalPolicyEditor policies={queue.policies} />}
+      {queue.admin && <>
+        <ApprovalPreviewEditor units={queue.previewUnits} />
+        <ApprovalPolicyEditor policies={queue.policies} hospitalManagers={queue.hospitalManagers} />
+      </>}
     </>
   )
 }
@@ -85,25 +89,23 @@ function ApprovalCase({ detail }: { detail: ApprovalDetail }) {
           <h2 className={styles.title} id="approval-case-title">{detail.unit} · {detail.month}</h2>
           <span className={panel.count}>{approvalStatusLabels[detail.status]}</span>
         </div>
-        <p>第 {detail.version} 版 · {detail.submittedBy} · {timestamp.format(new Date(detail.submittedAt))}
+        <p>第 {detail.version} 版 · {timestamp.format(new Date(detail.submittedAt))}
           {detail.late && <span className={styles.warning}> · 逾期送出</span>}</p>
+        {detail.initiatedBy && <p>發起人 {detail.initiatedBy}
+          {detail.initiatorRole && ` · ${approvalRoleLabel(detail.initiatorRole)}`}</p>}
+        {detail.submittedBy !== detail.initiatedBy && <p>送出者 {detail.submittedBy}</p>}
         {detail.assignee && detail.status === "submitted" && <p>目前簽核人 {detail.assignee}</p>}
         {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
         {detail.canReview && detail.position !== null && <div className={styles.actions}>
           {(["approve", "return", "reject"] as const).map((action) =>
-            <ApprovalAction key={action} request={{ action, caseId: detail.caseId, position: detail.position!, reason: "" }} />,
+            <ApprovalAction key={action} request={{ action, caseId: detail.caseId, position: detail.position!, reason: "" }}
+              needsHospitalAction={detail.needsHospitalAction} />,
           )}
         </div>}
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-steps-title">
         <h2 className={styles.title} id="approval-steps-title">簽核關卡</h2>
-        {detail.steps.length === 0 && <p>目前沒有已分派的關卡。</p>}
-        <ol className={styles.items}>
-          {detail.steps.map((step) => <li key={step.position} className={styles.item}>
-            <strong>{step.position}. {step.units.join("、")} · {step.employee ?? "待分派"}</strong>
-            <p>{approvalActionLabels[step.action]} · {approvalStatusLabels[step.status]}</p>
-          </li>)}
-        </ol>
+        <ApprovalSteps steps={detail.steps} />
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-days-title">
         <h2 className={styles.title} id="approval-days-title">送出班表（{detail.days.length} 筆）</h2>

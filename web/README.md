@@ -106,7 +106,9 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 班表送出期限使用 `HR_ROSTER_SUBMISSION_DAY`。本機可在 `web/.env.local` 依 `.env.example` 設定，Vercel 使用同名的伺服器環境變數。預設為前月 25 日 24:00，採台北時間。逾期送出會在送出紀錄標記。
 
-部署班表簽核時，先驗證和套用 `add_roster_approvals` migration，再更新 Vercel 既有草稿函式，以及 `database/tools/roster-web-pilot-approval.sql` 的簽核入口。若要回復，先暫停草稿與簽核寫入，再切到前版部署並保留版本、案件與操作紀錄。
+首次部署班表簽核時，先驗證和套用 `add_roster_approvals` migration，再更新 Vercel 既有草稿函式，以及 `database/tools/roster-web-pilot-approval.sql` 的簽核入口。共用路徑預覽與動態院級動作使用後續的 `rework_roster_approval_routes` migration。
+
+主管簽核頁提供管理者查詢路徑及設定院級承接人。最後一位院級以下簽核人在核准時選擇院級簽核或知會。若需回復，先暫停簽核寫入，再切到相容的前版部署並保留班表版本、案件與操作紀錄。
 
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 
