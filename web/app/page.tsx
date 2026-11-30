@@ -3,7 +3,7 @@ import { Dashboard, HostedLiffLanding, LineEntry, PortalEntry } from "../compone
 import { currentLineTestIdentity, lineTestMode } from "../lib/line-test-db"
 import { currentIdentity, demoSubject } from "../lib/prototype-auth"
 import { isLocalPrototypeHost } from "../lib/prototype-host"
-import { canUseRosterDrafts, isRosterMode } from "../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../lib/roster-db"
 import { rosterApproval } from "../lib/roster-approval-db"
 
 export default async function Home({ searchParams }: PageProps<"/">) {
@@ -13,12 +13,16 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (mode) {
     const identity = await currentLineTestIdentity(mode)
     const hosted = mode !== "local"
-    const access = identity && canUseRosterDrafts(mode)
+    const switchView = identity && isRosterMode(mode) ? await rosterSwitchView(mode) : undefined
+    const access = identity && canUseRosterDrafts(mode) && !switchView
       ? await rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, identity.employee.employeeNo).catch(() => null)
       : null
+    const canReview = switchView ? "person" in switchView && switchView.person.canReview
+      : access && "canOpen" in access && access.canOpen
     return identity
       ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
-          showRosterApproval={Boolean(access && "canOpen" in access && access.canOpen)} />
+          identitySwitch={switchView} showIdentitySwitch={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
+          showRosterApproval={Boolean(canReview)} />
       : <PortalEntry database hosted={hosted} />
   }
   if (!isLocalPrototypeHost(host)) return <HostedLiffLanding showEntry />

@@ -9,6 +9,8 @@ import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { ChevronLeft, ChevronRight } from "lucide-react"
+import { rosterIdentityHeader } from "../lib/admin-identity"
+import { useRosterIdentity } from "./admin-identity-controls"
 import {
   approvalActionLabels, approvalMemberStatusLabels, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction,
@@ -44,6 +46,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, s
   subject?: string
 }) {
   const router = useRouter()
+  const rosterIdentity = useRosterIdentity()
   const titleId = useId()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState("")
@@ -89,7 +92,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, s
     try {
       const response = await fetch("/api/roster/approval", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [rosterIdentityHeader]: rosterIdentity },
         body: JSON.stringify(operation),
       })
       const result = await response.json().catch(() => null)

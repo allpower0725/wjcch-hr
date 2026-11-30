@@ -1,7 +1,8 @@
 import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
-import { rosterPool, rosterSessionHash, rosterWorkspaceParams, type RosterDraftMode, type RosterMode, type RosterWorkspace } from "./roster-db"
+import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, rosterWorkspaceParams,
+  type RosterDraftMode, type RosterMode, type RosterWorkspace } from "./roster-db"
 import { rosterDraftQuery } from "./roster-draft-queries"
 import { rosterMinutes, type RosterDraft, type RosterEdit, type RosterShiftType } from "./roster-draft"
 import { rosterWorkspaceQuery } from "./roster-queries"
@@ -11,6 +12,11 @@ type SaveResult = { revision: number } | { status: number; error: string }
 const unavailable = { status: 503, error: "草稿儲存目前尚未啟用。" }
 
 export async function readRosterDraft(mode: RosterMode, employeeNo: string, unitId: number, month: string): Promise<RosterDraft | undefined> {
+  const switchHash = await rosterSwitchHash(mode)
+  if (switchHash) {
+    const result = await rosterSwitchRequest<RosterDraft>(mode, { action: "draft", unitId, month }, switchHash)
+    return "error" in result ? undefined : result
+  }
   const hash = await rosterSessionHash(mode)
   if (!hash) return
   if (mode === "cloud-pilot") {
@@ -42,6 +48,13 @@ function draftWriteParams(edit: RosterEdit) {
     segments.map((segment) => rosterMinutes(segment.end, segment.endNextDay)),
     edit.legacy ? null : edit.entry?.code ?? null, edit.entry?.note ?? null,
   ]
+}
+
+export function saveSwitchedRosterDraft(mode: RosterMode, edit: RosterEdit, hash: Buffer, switchId: string): Promise<SaveResult> {
+  const [, , , , , kind, starts, ends, code, note] = draftWriteParams(edit)
+  return rosterSwitchRequest<{ revision: number }>(mode, { action: "saveDraft", switchId, unitId: edit.unitId,
+    employeeId: edit.employeeId, month: edit.month, revision: edit.revision, dates: edit.dates, kind, starts, ends,
+    code, note, legacy: Boolean(edit.legacy) }, hash, true)
 }
 
 export async function saveCloudRosterDraft(edit: RosterEdit): Promise<SaveResult> {

@@ -6,6 +6,7 @@ import {
 } from "../../../../lib/line-test-db"
 import { localLineTestSubject } from "../../../../lib/line-test-scenarios"
 import { safeReturnPath, sessionSeconds } from "../../../../lib/prototype-auth"
+import { isRosterMode, rosterSwitchCookie, rosterSwitchRequest } from "../../../../lib/roster-db"
 
 function validDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/.test(value)) return false
@@ -68,6 +69,10 @@ export async function POST(request: NextRequest) {
         const response = result({ destination: "/" })
         response.cookies.set(names.binding, "", { ...cookieOptions, maxAge: 0 })
         if (input.action === "logout") {
+          if (isRosterMode(mode) && request.cookies.has(rosterSwitchCookie(mode))) {
+            await rosterSwitchRequest(mode, { action: "stop" }, undefined, true).catch(() => undefined)
+            response.cookies.set(rosterSwitchCookie(mode), "", { ...cookieOptions, maxAge: 0 })
+          }
           await endLineTest(mode, loginHash)
           response.cookies.set(names.session, "", { ...cookieOptions, maxAge: 0 })
         }

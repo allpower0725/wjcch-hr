@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { lineTestMode } from "../../../../lib/line-test-db"
 import { parseApprovalPost } from "../../../../lib/roster-approval"
 import { rosterApproval } from "../../../../lib/roster-approval-db"
-import { canUseRosterDrafts } from "../../../../lib/roster-db"
+import { canUseRosterDrafts, rosterSwitchWriteScope } from "../../../../lib/roster-db"
+import { rosterIdentityHeader } from "../../../../lib/admin-identity"
 
 export async function POST(request: NextRequest) {
   const mode = lineTestMode(request.headers)
@@ -17,7 +18,9 @@ export async function POST(request: NextRequest) {
   const operation = parseApprovalPost(await request.json().catch(() => null))
   if (!operation) return NextResponse.json({ error: "請檢查班表簽核資料。" }, { status: 400 })
   try {
-    const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean }>(mode, operation)
+    const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
+    if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
+    const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean }>(mode, operation, undefined, scope.switchId)
     return "error" in result
       ? NextResponse.json({ error: result.error }, { status: result.status })
       : NextResponse.json(result)

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { currentLineTestIdentity, lineTestMode } from "../../../../lib/line-test-db"
-import { saveCloudRosterDraft, saveRosterDraft } from "../../../../lib/roster-draft-db"
-import { canUseRosterDrafts } from "../../../../lib/roster-db"
+import { saveCloudRosterDraft, saveRosterDraft, saveSwitchedRosterDraft } from "../../../../lib/roster-draft-db"
+import { canUseRosterDrafts, rosterSwitchWriteScope } from "../../../../lib/roster-db"
 import { parseRosterEdit, rosterSegmentIssue } from "../../../../lib/roster-draft"
+import { rosterIdentityHeader } from "../../../../lib/admin-identity"
 
 export async function POST(request: NextRequest) {
   const mode = lineTestMode(request.headers)
@@ -21,8 +22,12 @@ export async function POST(request: NextRequest) {
   if (issue) return NextResponse.json({ error: issue.message }, { status: 422 })
 
   try {
+    const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
+    if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
     let result
-    if (mode === "cloud-pilot") {
+    if (scope.hash) {
+      result = await saveSwitchedRosterDraft(mode, edit, scope.hash, scope.switchId)
+    } else if (mode === "cloud-pilot") {
       result = await saveCloudRosterDraft(edit)
     } else {
       const identity = await currentLineTestIdentity(mode)

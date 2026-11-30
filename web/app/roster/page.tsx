@@ -11,7 +11,7 @@ import { RosterDraftEditor } from "../../components/roster-draft-editor"
 import { AppShell } from "../../components/shell"
 import { rosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
-import { canUseRosterDrafts, isRosterMode, readRosterWorkspace } from "../../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
 import { readRosterDraft } from "../../lib/roster-draft-db"
 import type { ApprovalState } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
@@ -27,6 +27,12 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const hosted = mode !== "local"
   const identity = await currentLineTestIdentity(mode)
   if (!identity) return <PortalEntry feature={rosterFeature} database hosted={hosted} />
+  const identitySwitch = await rosterSwitchView(mode)
+  if (identitySwitch && "error" in identitySwitch) {
+    return <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+      <main id="main-content" className="site-width workspace"><h1>月班表編輯</h1></main>
+    </AppShell>
+  }
 
   const { unit, month: requestedMonth, date, view, person } = await searchParams
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
@@ -62,11 +68,11 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   )
 
   return (
-    <AppShell database hosted={hosted} actions={<LogoutButton database />}>
+    <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           {selected ? (
-            <RosterDraftEditor key={`${selected.id}/${month}/${initialDate}`}
+            <RosterDraftEditor key={`${identitySwitch?.switchId ?? "self"}/${selected.id}/${month}/${initialDate}`}
               unit={selected} units={roster.units} month={month} back={back} people={roster.people}
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}

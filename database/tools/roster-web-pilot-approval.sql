@@ -11,4 +11,12 @@ $$;
 REVOKE ALL ON FUNCTION hr.roster_web_pilot_approval(bytea,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role,hr_collector;
 GRANT EXECUTE ON FUNCTION hr.roster_web_pilot_approval(bytea,jsonb,integer) TO hr_web_pilot;
 
+DO $identity_switch$
+BEGIN
+  IF to_regprocedure('hr.admin_identity_switch_web(bytea,bytea,jsonb,integer)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION hr.admin_identity_switch_web(bytea,bytea,jsonb,integer) TO hr_web_pilot;
+  END IF;
+END;
+$identity_switch$;
+
 RESET ROLE;

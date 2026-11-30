@@ -43,7 +43,7 @@ export type ApprovalDetail = ApprovalCard & {
   workflowMode?: "aggregate"
   initiatedBy: string | null
   initiatorRole: string | null
-  events: { id: string; actor: string; action: string; at: string; reason: string | null }[]
+  events: { id: string; actor: string; action: string; at: string; reason: string | null; operatedBy?: string; operatorNo?: string }[]
   days: { id: string; employee: string; date: string; shift: string; note: string | null; times: [string, string][] }[]
 }
 

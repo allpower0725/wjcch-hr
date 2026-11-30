@@ -15,6 +15,10 @@ export const rosterApprovalFeature = {
   slug: "roster/approvals", title: "主管簽核", description: "查看單位月班表與簽核待辦", icon: "clipboard", group: "management",
 } as const
 
+export const identitySwitchFeature = {
+  slug: "admin/identity", title: "身分切換", description: "以員工或主管身分驗收班表與簽核", icon: "users", group: "admin",
+} as const
+
 export const features = [
   { slug: "attendance", title: "我的打卡紀錄", description: "查看個人上下班的打卡時間", icon: "clock", group: "personal" },
   { slug: "schedule", title: "我的班表", description: "查看已生效的出勤安排", icon: "calendar", group: "personal" },
@@ -26,10 +30,11 @@ export const features = [
   { slug: "line-management", title: "LINE 綁定管理", description: "管理員工的 LINE 綁定", icon: "link", group: "admin" },
 ] as const
 
-export type Feature = (typeof features)[number] | typeof rosterApprovalFeature
+export type Feature = (typeof features)[number] | typeof rosterApprovalFeature | typeof identitySwitchFeature
 
 export function featureForPath(path: string) {
   if (path === "/roster/approvals") return rosterApprovalFeature
+  if (path === "/admin/identity") return identitySwitchFeature
   return features.find((feature) => path === `/${feature.slug}`)
 }
 

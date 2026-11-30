@@ -16,7 +16,7 @@ import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db
 import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
   type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
-import { canUseRosterDrafts, isRosterMode } from "../../../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../../lib/roster-draft"
 import panel from "../../../components/roster-workspace.module.css"
 import styles from "../../../components/roster-approval.module.css"
@@ -34,6 +34,12 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const identity = await currentLineTestIdentity(mode)
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
+  const identitySwitch = await rosterSwitchView(mode)
+  if (identitySwitch && "error" in identitySwitch) {
+    return <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+      <main id="main-content" className="site-width workspace"><h1>主管簽核</h1></main>
+    </AppShell>
+  }
 
   const { case: caseId, month: requestedMonth, unit, date } = await searchParams
   if (caseId !== undefined && !approvalCaseId(caseId)) notFound()
@@ -67,7 +73,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const back = caseId ? `/roster/approvals?month=${month}` : "/"
 
   return (
-    <AppShell database hosted={hosted} actions={<LogoutButton database />}>
+    <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
           <header className={panel.pageHeader}>
@@ -148,6 +154,7 @@ function ApprovalCase({ detail }: { detail: ReviewCase }) {
         <ul className={styles.items}>
           {detail.events.map((event) => <li key={event.id} className={styles.item}>
             <strong>{approvalActionLabels[event.action]} · {event.actor}</strong>
+            {event.operatedBy && <p>由 {event.operatedBy}{event.operatorNo && `（${event.operatorNo}）`} 以 {event.actor} 身分操作</p>}
             <p>{timestamp.format(new Date(event.at))}{event.reason && ` · ${event.reason}`}</p>
           </li>)}
         </ul>

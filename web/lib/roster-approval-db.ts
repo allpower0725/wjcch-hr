@@ -2,13 +2,16 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { currentLineTestIdentity } from "./line-test-db"
-import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
+import { rosterDueDay, rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, type RosterMode } from "./roster-db"
 import type { ApprovalFailure, ApprovalRequest } from "./roster-approval"
 
-export async function rosterApproval<T>(mode: RosterMode, request: ApprovalRequest, expectedEmployeeNo?: string): Promise<T | ApprovalFailure> {
+export async function rosterApproval<T>(mode: RosterMode, request: ApprovalRequest, expectedEmployeeNo?: string,
+  switchId?: string): Promise<T | ApprovalFailure> {
+  const switchHash = await rosterSwitchHash(mode)
+  if (switchHash) return rosterSwitchRequest<T>(mode, { ...request, switchId }, switchHash, switchId !== undefined)
   const hash = await rosterSessionHash(mode)
   if (!hash) return { status: 401, error: "請重新登入。" }
-  const dueDay = Number(process.env.HR_ROSTER_SUBMISSION_DAY ?? "25")
+  const dueDay = rosterDueDay()
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
     return { status: 503, error: "班表截止日設定有誤。" }
   }

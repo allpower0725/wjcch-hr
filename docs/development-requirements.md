@@ -16,6 +16,7 @@
 
 - LINE Rich Menu 開啟同一套網站的功能頁，瀏覽器可直接開啟相同頁面。兩端提交與查詢共用案件編號及狀態。LINE 專屬程式只處理登入銜接、Rich Menu 和訊息通知。 [LINE Rich Menu](https://developers.line.biz/en/docs/messaging-api/using-rich-menus/) · [LIFF 與外部瀏覽器](https://developers.line.biz/en/docs/liff/overview/)
 - 選單依權限顯示操作入口。每次查詢、送件、匯出或簽核，後端都重新核對身分、操作權、資料範圍與案件狀態。直接開網址、修改參數或轉傳連結均受同一規則限制。
+- 系統管理者可在已驗證的 LINE 工作階段，選擇在職員工的身分驗收班表與主管簽核。即使所選員工尚未綁定 LINE，系統仍依該員工當下的指派處理班表操作，並保存實際執行的管理者。切換須能立即結束，登出、原登入到期或撤銷管理者授權後即失效。
 - 網頁開發須使用 Modern Web Guidance 搜尋及閱讀適用指引，並在交付前核對實作。動效依 [GSAP 官方技能](https://github.com/greensock/gsap-skills) 設計，支援減少動態效果設定及 React 卸載清理。開發工作要求見 [AGENTS.md](../AGENTS.md)。
 
 ### 2.2 帳號驗證與 LINE 綁定

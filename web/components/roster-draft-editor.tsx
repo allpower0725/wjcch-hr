@@ -17,6 +17,7 @@ import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft
   CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
+import { rosterIdentityHeader } from "../lib/admin-identity"
 import {
   dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth, paidRosterRanges,
   presetSegments, rangeLabel, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftTitle, segmentRanges,
@@ -25,6 +26,7 @@ import {
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
 import { LoadingFeedback, LoadingProvider } from "./loading-state"
+import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
@@ -53,6 +55,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
   initialPerson?: number
 }) {
   const router = useRouter()
+  const rosterIdentity = useRosterIdentity()
   const [monthPending, startMonthNavigation] = useTransition()
   const [employeeId, setEmployeeId] = useState(() =>
     people.find((person) => person.employeeId === initialPerson)?.employeeId ??
@@ -150,7 +153,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
     try {
       const response = await fetch("/api/roster/draft", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [rosterIdentityHeader]: rosterIdentity },
         body: JSON.stringify({ unitId: unit.id, employeeId: employee.employeeId, month, dates, revision: current.revision, entry }),
       })
       const result = await response.json()

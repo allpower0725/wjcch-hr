@@ -1,0 +1,13 @@
+.banner { background: #edf4fd; border-block-end: 1px solid var(--line); }
+.bannerInner { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; justify-content: space-between; padding-block: 0.375rem; }
+.caption { display: flex; gap: 0.5rem; align-items: flex-start; min-inline-size: 0; }
+.caption svg { flex: 0 0 auto; margin-block-start: 0.125rem; color: var(--blue-hover); }
+.caption p { overflow-wrap: anywhere; }
+.caption strong { margin-inline-end: 0.25rem; }
+.form { display: grid; gap: 0.75rem; max-inline-size: 38rem; }
+.inputRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.375rem; }
+.inputRow input { min-block-size: 3rem; min-inline-size: 0; }
+.results { inline-size: min(calc(100vw - 1.5rem), var(--anchor-width, 22rem)); max-block-size: min(18rem, var(--available-height, 18rem)); }
+.help, .empty { color: var(--muted); }
+.empty { padding: 0.5rem; }
+.error { color: #842e34; flex-basis: 100%; }

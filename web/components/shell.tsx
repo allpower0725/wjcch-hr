@@ -1,9 +1,13 @@
 import Image from "next/image"
 import { FlaskConical } from "lucide-react"
 import type { ReactNode } from "react"
+import type { IdentitySwitchView } from "../lib/admin-identity"
+import { RosterIdentityBanner, RosterIdentityScope } from "./admin-identity-controls"
 import { PortalLink } from "./loading-state"
 
-export function AppShell({ children, actions, hosted = false, database = false }: { children: ReactNode; actions?: ReactNode; hosted?: boolean; database?: boolean }) {
+export function AppShell({ children, actions, hosted = false, database = false, identitySwitch }: {
+  children: ReactNode; actions?: ReactNode; hosted?: boolean; database?: boolean; identitySwitch?: IdentitySwitchView
+}) {
   return (
     <>
       <a className="skip-link" href="#main-content">跳至主要內容</a>
@@ -19,7 +23,8 @@ export function AppShell({ children, actions, hosted = false, database = false }
           </div>
         </div>
       </header>
-      {children}
+      {identitySwitch && <RosterIdentityBanner view={identitySwitch} />}
+      <RosterIdentityScope view={identitySwitch}>{children}</RosterIdentityScope>
       <footer className="site-footer site-width">
         <span>人力資源管理系統</span>
         <span>{hosted ? "院內人資測試環境" : "本機測試環境 · 使用合成資料"}</span>

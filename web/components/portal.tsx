@@ -3,7 +3,8 @@ import { LineBinding, LogoutButton } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell } from "./shell"
-import { canOpenFeature, features, roleLabels, rosterApprovalFeature, rosterFeature, type Feature, type Role } from "../lib/features"
+import { canOpenFeature, features, identitySwitchFeature, roleLabels, rosterApprovalFeature, rosterFeature, type Feature, type Role } from "../lib/features"
+import type { IdentitySwitchView } from "../lib/admin-identity"
 
 type PortalIdentity = { employee: { employeeNo: string; name: string; department: string; role: Role; scope: string } }
 
@@ -94,7 +95,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === rosterFeature || feature === rosterApprovalFeature ? false : undefined} data-reveal>
+      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -105,19 +106,22 @@ function FeatureCard({ feature }: { feature: Feature }) {
   )
 }
 
-export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false }: {
+export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
+  showIdentitySwitch = false, identitySwitch }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
   showRoster?: boolean
   showRosterApproval?: boolean
+  showIdentitySwitch?: boolean
+  identitySwitch?: IdentitySwitchView
 }) {
   const { employee } = identity
   const available = features.filter((item) => (item !== rosterFeature || showRoster) && canOpenFeature(employee.role, item))
   const management = available.filter((item) => item.group !== "personal")
 
   return (
-    <AppShell database={database} hosted={hosted} actions={<LogoutButton database={database} />}>
+    <AppShell database={database} hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database={database} />}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <nav className="breadcrumbs" aria-label="目前位置"><span aria-current="page">工作台首頁</span></nav>
         <div className="overview">
@@ -142,12 +146,13 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             {available.filter((item) => item.group === "personal").map((item) => <FeatureCard key={item.slug} feature={item} />)}
           </div>
         </section>
-        {(management.length > 0 || showRosterApproval) && (
+        {(management.length > 0 || showRosterApproval || showIdentitySwitch) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
             {management.length > 0 && <p className="section-note">資料範圍為{employee.scope}。案件簽核依實際關卡分派。</p>}
             <div className="feature-grid">
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
+              {showIdentitySwitch && <FeatureCard feature={identitySwitchFeature} />}
               {management.map((item) => <FeatureCard key={item.slug} feature={item} />)}
             </div>
           </section>
