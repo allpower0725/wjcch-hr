@@ -7,7 +7,7 @@ import { AnimatedMain } from "../../../components/animated-main"
 import { LogoutButton } from "../../../components/auth-client"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
-import { ApprovalAction, ApprovalPolicyEditor, ApprovalPreviewEditor, ApprovalSteps } from "../../../components/roster-approval-actions"
+import { ApprovalAction, ApprovalAggregationCard, ApprovalMonthNavigation, ApprovalSteps } from "../../../components/roster-approval-actions"
 import { AppShell } from "../../../components/shell"
 import { rosterApprovalFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
@@ -15,6 +15,7 @@ import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatus
   type ApprovalDetail, type ApprovalQueue } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
 import { canUseRosterDrafts, isRosterMode } from "../../../lib/roster-db"
+import { taipeiDate, validRosterMonth } from "../../../lib/roster-draft"
 import panel from "../../../components/roster-workspace.module.css"
 import styles from "../../../components/roster-approval.module.css"
 
@@ -31,12 +32,15 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
 
-  const { case: selected } = await searchParams
+  const { case: selected, month: requestedMonth } = await searchParams
   if (selected !== undefined && !approvalCaseId(selected)) notFound()
-  const request = selected ? { action: "detail" as const, caseId: selected } : { action: "queue" as const }
+  if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
+  const month = requestedMonth ?? taipeiDate().slice(0, 7)
+  const request = selected ? { action: "detail" as const, caseId: selected } : { action: "queue" as const, month }
   const result = await rosterApproval<ApprovalQueue | ApprovalDetail>(mode, request, identity.employee.employeeNo)
     .catch(() => ({ status: 503, error: "暫時無法讀取班表簽核。" }))
-  const back = selected ? "/roster/approvals" : "/roster?view=edit"
+  const detailMonth = "month" in result ? result.month : month
+  const back = selected ? `/roster/approvals?month=${requestedMonth ?? detailMonth}` : `/roster?view=edit&month=${month}`
 
   return (
     <AppShell database hosted={hosted} actions={<LogoutButton database />}>
@@ -48,40 +52,45 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
             </Button>
             <h1 className={panel.title}>主管簽核</h1>
           </header>
+          {!selected && <ApprovalMonthNavigation key={month} month={month} />}
           {"error" in result ? <p className="notice error" role="alert">{result.error}</p>
-            : "cards" in result ? <ApprovalList queue={result} /> : <ApprovalCase detail={result} />}
+            : "cards" in result ? <ApprovalList queue={result} month={month} /> : <ApprovalCase detail={result} />}
         </div>
       </AnimatedMain>
     </AppShell>
   )
 }
 
-function ApprovalList({ queue }: { queue: ApprovalQueue }) {
+function ApprovalList({ queue, month }: { queue: ApprovalQueue; month: string }) {
+  const aggregations = queue.aggregations ?? []
   return (
     <>
+      {(aggregations.length > 0 || queue.manager || queue.admin) && <section className={styles.stack} aria-labelledby="aggregation-title">
+        <h2 className={styles.title} id="aggregation-title">班表彙整</h2>
+        {aggregations.length === 0 && <p>這個月份沒有可彙整的單位。</p>}
+        {aggregations.map((aggregation) => <ApprovalAggregationCard key={aggregation.unitId} aggregation={aggregation} />)}
+      </section>}
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-inbox-title">
         <div className={styles.heading}>
           <h2 className={styles.title} id="approval-inbox-title">班表待辦與知會</h2>
           <span className={panel.count}>{queue.cards.length} 件</span>
         </div>
-        {queue.cards.length === 0 && <p>目前沒有待處理的班表。</p>}
-        <ul className={styles.items}>
+        {queue.cards.length === 0 ? <p>這個月份沒有待簽核或知會的班表。</p> : <ul className={styles.items}>
           {queue.cards.map((card) => <li key={card.caseId} className={styles.item}>
-            <PortalLink href={`/roster/approvals?case=${card.caseId}`}>{card.unit} · {card.month}</PortalLink>
+            <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}`}>{card.unit} · {card.month}</PortalLink>
             <p>{card.notice ? "院級知會" : approvalStatusLabels[card.status]} · 第 {card.version} 版{card.late && " · 逾期送出"}</p>
             {card.blockReason && <p className={styles.warning}>{card.blockReason}</p>}
           </li>)}
-        </ul>
+        </ul>}
       </section>
-      {queue.admin && <>
-        <ApprovalPreviewEditor units={queue.previewUnits} />
-        <ApprovalPolicyEditor policies={queue.policies} hospitalManagers={queue.hospitalManagers} />
-      </>}
     </>
   )
 }
 
 function ApprovalCase({ detail }: { detail: ApprovalDetail }) {
+  const { position, caseId, canReview } = detail
+  const canReturn = detail.canReturn ?? canReview
+  const aggregate = detail.workflowMode === "aggregate"
   return (
     <>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
@@ -96,16 +105,18 @@ function ApprovalCase({ detail }: { detail: ApprovalDetail }) {
         {detail.submittedBy !== detail.initiatedBy && <p>送出者 {detail.submittedBy}</p>}
         {detail.assignee && detail.status === "submitted" && <p>目前簽核人 {detail.assignee}</p>}
         {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
-        {detail.canReview && detail.position !== null && <div className={styles.actions}>
-          {(["approve", "return", "reject"] as const).map((action) =>
-            <ApprovalAction key={action} request={{ action, caseId: detail.caseId, position: detail.position!, reason: "" }}
-              needsHospitalAction={detail.needsHospitalAction} />,
-          )}
-        </div>}
+        <div className={styles.actions}>
+          {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
+            needsHospitalAction={detail.needsHospitalAction} />}
+          {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
+          {!aggregate && canReview && position !== null &&
+            <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}
+          {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} />}
+        </div>
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-steps-title">
         <h2 className={styles.title} id="approval-steps-title">簽核關卡</h2>
-        <ApprovalSteps steps={detail.steps} />
+        <ApprovalSteps steps={detail.steps} aggregation={aggregate} />
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-days-title">
         <h2 className={styles.title} id="approval-days-title">送出班表（{detail.days.length} 筆）</h2>

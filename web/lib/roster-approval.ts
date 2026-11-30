@@ -1,20 +1,22 @@
 import { validRosterMonth } from "./roster-draft"
 
 export type ApprovalState = {
-  versionId: string | null
-  revision: number
-  status: "draft" | "submitted" | "effective"
-  caseId: string | null
   late: boolean
   dueDate: string
-  responsible: string | null
-  isSubmitter: boolean
+  canReview: boolean
+  members?: Record<number, ApprovalMemberState>
+}
+
+export type ApprovalMemberStatus = "draft" | "submitted" | "returned" | "effective"
+
+export type ApprovalMemberState = {
+  status: ApprovalMemberStatus
+  canEdit: boolean
   canSubmit: boolean
   canWithdraw: boolean
-  canReview: boolean
-  missingUnits: string[]
-  blockReason: string | null
-  lastReturn: string | null
+  submissionId?: string | null
+  reason?: string | null
+  steps: ApprovalStep[]
 }
 
 export type ApprovalCard = {
@@ -37,6 +39,8 @@ export type ApprovalCard = {
 export type ApprovalDetail = ApprovalCard & {
   steps: ApprovalStep[]
   needsHospitalAction: boolean
+  canReturn?: boolean
+  workflowMode?: "aggregate"
   initiatedBy: string | null
   initiatorRole: string | null
   events: { id: string; actor: string; action: string; at: string; reason: string | null }[]
@@ -51,53 +55,54 @@ export type ApprovalStep = {
   action: HospitalAction | "decide"
   status: string
   units: string[]
+  departmentIds?: number[]
   roles?: string[]
+  current?: boolean
 }
-export type ApprovalUnit = {
+export type ApprovalAggregation = {
   unitId: number
   unit: string
-}
-export type ApprovalPolicy = ApprovalUnit & {
-  hospitalManagerId: number | null
-  needsReview: boolean
-}
-export type HospitalManager = { id: number; name: string; title: string | null }
-export type ApprovalPreviewActor = {
-  id: number
-  name: string
-  title: string | null
-  role: string
-  departmentId: number | null
-  department?: string | null
-}
-export type ApprovalPreviewActors = { actors: ApprovalPreviewActor[] }
-export type ApprovalPreview = {
-  unit: string
-  initiator: string
-  initiatorRole: string
-  steps: ApprovalStep[]
-  blockReason: string | null
+  month: string
+  canSubmit: boolean
+  needsHospitalAction: boolean
+  caseId?: string | null
+  status?: ApprovalMemberStatus
+  members: {
+    employeeId: number
+    departmentId?: number
+    name: string
+    status: ApprovalMemberStatus
+    submissionId?: string | null
+    canReturn?: boolean
+    reason?: string | null
+  }[]
+  children: {
+    unitId: number
+    unit: string
+    status: ApprovalMemberStatus
+    caseId?: string | null
+    position?: number | null
+    canReturn?: boolean
+  }[]
+  reason?: string | null
 }
 export type ApprovalQueue = {
   admin: boolean
   manager: boolean
   cards: ApprovalCard[]
-  policies: ApprovalPolicy[]
-  hospitalManagers: HospitalManager[]
-  previewUnits: ApprovalUnit[]
+  aggregations?: ApprovalAggregation[]
 }
-export type ApprovalMutation =
-  | { action: "submit"; unitId: number; month: string; revision: number }
+export type ApprovalPost =
   | { action: "withdraw"; caseId: string }
+  | { action: "memberSubmit"; unitId: number; employeeId: number; month: string; revision: number }
+  | { action: "memberWithdraw"; submissionId: string }
+  | { action: "aggregate"; unitId: number; month: string; hospitalAction?: HospitalAction }
+  | { action: "returnMember"; submissionId: string; reason: string }
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
-  | { action: "policy"; unitId: number; hospitalManagerId: number }
-export type ApprovalPost = ApprovalMutation
-  | { action: "previewActors"; unitId: number }
-  | { action: "preview"; unitId: number; initiatorId: number; initiatorDepartmentId?: number }
 export type ApprovalRequest = ApprovalPost
   | { action: "state"; unitId: number; month: string }
-  | { action: "queue" }
+  | { action: "queue"; month?: string }
   | { action: "detail"; caseId: string }
 export type ApprovalFailure = { error: string; status: number }
 
@@ -110,10 +115,20 @@ export const isHospitalAction = (value: unknown): value is HospitalAction => val
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return
-  const { action, unitId, month, revision, caseId, position, reason, hospitalAction, hospitalManagerId,
-    initiatorId, initiatorDepartmentId } = value as Record<string, unknown>
-  if (action === "submit" && integer(unitId, 1) && validRosterMonth(month) && integer(revision, 0)) {
-    return { action, unitId, month, revision }
+  const { action, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction } =
+    value as Record<string, unknown>
+  if (action === "memberSubmit" && integer(unitId, 1) && integer(employeeId, 1) &&
+      validRosterMonth(month) && integer(revision, 0)) {
+    return { action, unitId, employeeId, month, revision }
+  }
+  if (action === "memberWithdraw" && approvalCaseId(submissionId)) return { action, submissionId }
+  if (action === "aggregate" && integer(unitId, 1) && validRosterMonth(month) &&
+      (hospitalAction === undefined || isHospitalAction(hospitalAction))) {
+    return { action, unitId, month, hospitalAction }
+  }
+  if (action === "returnMember" && approvalCaseId(submissionId) &&
+      typeof reason === "string" && reason.trim() && Array.from(reason).length <= 500) {
+    return { action, submissionId, reason: reason.trim() }
   }
   if (action === "withdraw" && approvalCaseId(caseId)) return { action, caseId }
   if ((action === "approve" || action === "return" || action === "reject") && approvalCaseId(caseId) &&
@@ -124,22 +139,20 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
     if (hospitalAction !== undefined) return
     return { action, caseId, position, reason: reason.trim() }
   }
-  if (action === "policy" && integer(unitId, 1) && integer(hospitalManagerId, 1)) {
-    return { action, unitId, hospitalManagerId }
-  }
-  if (action === "previewActors" && integer(unitId, 1)) return { action, unitId }
-  if (action === "preview" && integer(unitId, 1) && integer(initiatorId, 1) &&
-      (initiatorDepartmentId === undefined || integer(initiatorDepartmentId, 1))) {
-    return { action, unitId, initiatorId, initiatorDepartmentId }
-  }
 }
 
 export const approvalStatusLabels: Record<string, string> = {
   draft: "草稿", submitted: "簽核中", effective: "已生效", withdrawn: "已取回", returned: "已退回",
   rejected: "已駁回", superseded: "已替換", waiting: "待處理", approved: "已核准", notified: "已知會",
+  current: "處理中", pending: "待處理", aggregated: "已彙整", ready: "可送出", skipped: "已略過",
 }
 export const approvalActionLabels: Record<string, string> = {
-  submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會", policy: "儲存設定",
+  submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會",
+  reopen: "重開上層關卡",
+  memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出彙整班表", returnMember: "退回",
+}
+export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = {
+  draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",
 }
 export const approvalStepActionLabels: Record<ApprovalStep["action"], string> = {
   approve: "簽核", notify: "知會", decide: "待前一關決定簽核或知會",

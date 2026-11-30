@@ -14,7 +14,7 @@ import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
+  CircleAlert, ClipboardCheck, Eraser, Plus, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import {
@@ -24,11 +24,12 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
-import { LoadingFeedback, LoadingProvider } from "./loading-state"
+import { LoadingFeedback, LoadingProvider, PortalLink } from "./loading-state"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
 import panel from "./roster-workspace.module.css"
+import approvalStyles from "./roster-approval.module.css"
 import styles from "./roster-draft.module.css"
 
 gsap.registerPlugin(useGSAP)
@@ -67,25 +68,26 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
   const [batchDates, setBatchDates] = useState<string[]>([])
   const [editorDates, setEditorDates] = useState<string[]>([])
   const [current, setCurrent] = useState(draft ?? emptyDraft)
-  const [versionId, setVersionId] = useState(approval?.versionId)
+  const [sourceDraft, setSourceDraft] = useState(draft)
   const [dirty, setDirty] = useState(false)
   const [writeMessage, setWriteMessage] = useState<string>()
   const writeInFlight = useRef(false)
   const [dismissMessage, setDismissMessage] = useState("")
   const [status, setStatus] = useState("")
   const employee = people.find((person) => person.employeeId === employeeId)
+  const memberApproval = employee && approval?.members?.[employee.employeeId]
   const saving = writeMessage !== undefined
   const grouped = useMemo(() => groupRosterDays(current.days), [current.days])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
   const monthDays = monthDates(month)
   const editMode = view === "edit"
-  const editable = Boolean(draft && approval?.status === "draft")
+  const editable = Boolean(draft && memberApproval?.canEdit)
   const weekly = view === "week"
   const initialShift = batch ? undefined : personDays?.get(editorDates[0])
   const filled = current.days.filter((day) => day.date.startsWith(month + "-") && (!editMode || day.employeeId === employeeId)).length
 
-  if (versionId !== approval?.versionId) {
-    setVersionId(approval?.versionId)
+  if (sourceDraft !== draft) {
+    setSourceDraft(draft)
     setCurrent(draft ?? emptyDraft)
   }
 
@@ -142,6 +144,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
   async function persist(entry: RosterEntry | null, dates: string[]) {
     if (writeInFlight.current) return "正在處理班次，請稍候。"
     if (!employee || !dates.length) return "請先選擇人員和日期。"
+    if (!editable) return "這份班表目前無法編輯，請重新載入。"
     writeInFlight.current = true
     setWriteMessage(entry ? "正在儲存班次…" : "正在刪除班次…")
     setStatus("")
@@ -198,6 +201,9 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
         {back}
         <h1 className={panel.title}>月班表編輯</h1>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
+        {approval?.canReview && <Button className={approvalStyles.action} render={<PortalLink href={`/roster/approvals?month=${month}`} />}>
+          <ClipboardCheck size={17} aria-hidden="true" />主管簽核
+        </Button>}
       </header>
       <div className={styles.unitControl} inert={saving}>
         <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={view} />
@@ -258,7 +264,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
                   value={employee ? String(employee.employeeId) : null} presentation="auto" onValueChange={(value) => {
                     if (!value) return
                     setEmployeeId(Number(value))
-                    setBatchDates([])
+                    stopBatch()
                     setStatus("")
                   }}>
                   <SelectLabel className={`${panel.label} ${styles.personLabel}`}>排班人員</SelectLabel>
@@ -368,9 +374,9 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
         </section>
         {!editMode && <RosterDateDetails date={activeDate} people={people} days={grouped} shifts={current.shifts} weekly={weekly} draftAvailable={!!draft} />}
       </div>
-      {editMode && approval && <RosterApprovalFooter approval={approval} unitId={unit.id} month={month}
-        revision={current.revision} hasEntries={current.days.some((day) => day.date.startsWith(month + "-"))}
-        disabled={monthPending || saving} />}
+      {editMode && approval && employee && memberApproval && <RosterApprovalFooter key={employee.employeeId}
+        approval={approval} member={memberApproval} unitId={unit.id} employeeId={employee.employeeId} employeeName={employee.name}
+        month={month} revision={current.revision} hasEntries={filled > 0} disabled={monthPending || saving || batch !== null} />}
       {editMode && approvalError && <p className="notice error" role="alert">{approvalError}</p>}
       <Dialog open={editorDates.length > 0} presentation="auto" dismissible={!dirty && !saving}
         onDismissAttempt={() => {

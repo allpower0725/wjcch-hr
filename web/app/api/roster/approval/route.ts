@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { lineTestMode } from "../../../../lib/line-test-db"
-import { parseApprovalPost, type ApprovalPreview, type ApprovalPreviewActors } from "../../../../lib/roster-approval"
+import { parseApprovalPost } from "../../../../lib/roster-approval"
 import { rosterApproval } from "../../../../lib/roster-approval-db"
 import { canUseRosterDrafts } from "../../../../lib/roster-db"
 
@@ -17,8 +17,7 @@ export async function POST(request: NextRequest) {
   const operation = parseApprovalPost(await request.json().catch(() => null))
   if (!operation) return NextResponse.json({ error: "請檢查班表簽核資料。" }, { status: 400 })
   try {
-    const result = await rosterApproval<ApprovalPreview | ApprovalPreviewActors |
-      { caseId?: string; saved?: boolean; effective?: boolean }>(mode, operation)
+    const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean }>(mode, operation)
     return "error" in result
       ? NextResponse.json({ error: result.error }, { status: result.status })
       : NextResponse.json(result)

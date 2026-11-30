@@ -108,7 +108,7 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 首次部署班表簽核時，先驗證和套用 `add_roster_approvals` migration，再更新 Vercel 既有草稿函式，以及 `database/tools/roster-web-pilot-approval.sql` 的簽核入口。共用路徑預覽與動態院級動作使用後續的 `rework_roster_approval_routes` migration。
 
-主管簽核頁提供管理者查詢路徑及設定院級承接人。最後一位院級以下簽核人在核准時選擇院級簽核或知會。若需回復，先暫停簽核寫入，再切到相容的前版部署並保留班表版本、案件與操作紀錄。
+個人班表送出及逐級彙整使用 `add_roster_member_submissions` 與 `aggregate_roster_approval` migration。班表編輯頁顯示個人簽核進度，主管簽核頁依月份顯示人員及下層單位的收件進度。最後一位院級以下主管在彙整送出時選擇院級簽核或知會。部署前在 `wjcch_db_test.hr` 驗證後端權限、彙整及生效，再依確認更新 Supabase `wjcch.hr` 與 Vercel。若需回復，先暫停新版送出，保留已送快照、鎖定及處理紀錄，再切至能讀取既有資料的相容版本。
 
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 

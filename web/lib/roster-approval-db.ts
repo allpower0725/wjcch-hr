@@ -29,8 +29,7 @@ export async function rosterApproval<T>(mode: RosterMode, request: ApprovalReque
     FROM hr.line_login_identity($1::bytea) AS i
     JOIN hr.employee AS e USING (employee_id) WHERE e.employee_no = $4
   `
-  if (request.action === "state" || request.action === "queue" || request.action === "detail" ||
-      request.action === "previewActors" || request.action === "preview") {
+  if (request.action === "state" || request.action === "queue" || request.action === "detail") {
     const { rows: [row] } = await pool.query<{ body: T | ApprovalFailure }>(sql, localParams)
     return row?.body ?? { status: 401, error: "請重新登入。" }
   }
