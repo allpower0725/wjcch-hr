@@ -69,7 +69,12 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
       .catch(() => ({ status: 503, error: "暫時無法讀取單位月班表。" }))
     : null
   if (overview && "error" in overview && (overview.status === 403 || overview.status === 404)) notFound()
-  const error = [details, list, overview].find((result) => result && "error" in result)
+  const assignedCaseId = overview && !("error" in overview) ? overview.assignedCaseId : null
+  const assigned = assignedCaseId
+    ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId: assignedCaseId }, employeeNo).catch(() => unavailable)
+    : null
+  const shownCase = detail ?? (assigned && !("error" in assigned) ? assigned : null)
+  const error = [details, list, overview, assigned].find((result) => result && "error" in result)
   const back = caseId ? `/roster/approvals?month=${month}` : "/"
 
   return (
@@ -82,15 +87,16 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
             </Button>
             <h1 className={panel.title}>主管簽核</h1>
           </header>
-          <div className={styles.reviewFilters}>
+          {(selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
             {selected && <RosterUnitSelect units={units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />}
-            {!caseId && <ApprovalMonthNavigation key={month} month={month} />}
-          </div>
+            {!caseId ? <ApprovalMonthNavigation key={month} month={month} />
+              : <p className={styles.caseMonth}><strong className={panel.label}>班表月份</strong><time dateTime={month}>{month.replace("-", "年")}月</time></p>}
+          </section>}
           {error && "error" in error && <p className="notice error" role="alert">{error.error}</p>}
-          {index && !selected && <p className={`${panel.panel} ${styles.meta}`}>這個月份沒有您需要彙整或簽核的單位。</p>}
+          {index && !selected && <p className={`${panel.panel} ${styles.meta}`}>這個月份沒有您需要送出或簽核的單位。</p>}
           {overview && !("error" in overview) && <RosterReviewOverview
             key={`${month}/${overview.unit.id}/${caseId ?? ""}`} overview={overview} initialDate={initialDate} month={month} />}
-          {detail && <ApprovalCase detail={detail} />}
+          {shownCase && <ApprovalCase detail={shownCase} />}
           {index && <ApprovalInbox cards={index.cards} month={month} />}
         </div>
       </AnimatedMain>
@@ -121,12 +127,13 @@ function ApprovalInbox({ cards, month }: { cards: ReviewIndex["cards"]; month: s
 function ApprovalCase({ detail }: { detail: ReviewCase }) {
   const { position, caseId, canReview } = detail
   const canReturn = detail.canReturn ?? canReview
+  const unitCase = detail.workflowMode === "unit"
   const aggregate = detail.workflowMode === "aggregate"
   return (
     <>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
         <div className={styles.heading}>
-          <h2 className={styles.title} id="approval-case-title">簽核案件 · {detail.month}</h2>
+          <h2 className={styles.title} id="approval-case-title">{unitCase ? `${detail.unit}班表簽核` : `簽核案件 · ${detail.month}`}</h2>
           <span className={panel.count}>{approvalStatusLabels[detail.status]}</span>
         </div>
         <p>第 {detail.version} 版 · {timestamp.format(new Date(detail.submittedAt))}
@@ -140,14 +147,14 @@ function ApprovalCase({ detail }: { detail: ReviewCase }) {
           {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
             needsHospitalAction={detail.needsHospitalAction} />}
           {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
-          {!aggregate && canReview && position !== null &&
+          {!aggregate && !unitCase && canReview && position !== null &&
             <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}
           {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} />}
         </div>
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-steps-title">
         <h2 className={styles.title} id="approval-steps-title">簽核關卡</h2>
-        <ApprovalSteps steps={detail.steps} aggregation={aggregate} />
+        <ApprovalSteps steps={detail.steps} aggregation={aggregate || unitCase} />
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-events-title">
         <h2 className={styles.title} id="approval-events-title">處理紀錄</h2>

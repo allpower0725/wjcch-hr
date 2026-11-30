@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
-import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-approval"
+import { approvalMemberStatusLabels, reviewUnitStatusLabels, type ReviewMonth } from "../lib/roster-approval"
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
 import { ApprovalAction } from "./roster-approval-actions"
@@ -70,15 +70,16 @@ export function RosterReviewOverview({ month, initialDate, overview }: {
           }} />
       </div>
       {stage && <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-stage-title">
-        <h2 className={styles.title} id="review-stage-title">班表彙整</h2>
-        {stage.batchUnits.length > 1 && <p>本次彙整涵蓋 {stage.batchUnits.join("、")}</p>}
-        {stage.childTotal > 0 && <p>{stage.childReady}/{stage.childTotal} 下層單位已送出</p>}
+        <div className={styles.heading}>
+          <h2 className={styles.title} id="review-stage-title">{unit.name}班表簽核</h2>
+          <span className={panel.count}>{reviewUnitStatusLabels[stage.status]}</span>
+        </div>
         {stage.reason && <p className={styles.meta}>{stage.reason}</p>}
         {(stage.canSubmit || stage.caseId) && <div className={styles.actions}>
-          {stage.canSubmit && <ApprovalAction request={{ action: "aggregate", unitId: stage.unitId, month }}
-            needsHospitalAction={stage.needsHospitalAction} subject={stage.batchUnits.join("、") || unit.name} />}
-          {stage.caseId && stage.caseId !== overview.caseId && <Button className={styles.action}
-            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}`} />}>查看彙整紀錄</Button>}
+          {stage.canSubmit && <ApprovalAction request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month }}
+            needsHospitalAction={stage.needsHospitalAction} subject={unit.name} />}
+          {stage.caseId && <Button className={styles.action}
+            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
         </div>}
       </section>}
     </>

@@ -25,9 +25,9 @@ import styles from "./roster-approval.module.css"
 const actionDescription: Record<ApprovalPost["action"], string> = {
   memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
   memberWithdraw: "取回後可以繼續編輯此人的班表。",
-  aggregate: "送出後會鎖定這次彙整的班表，並送到流程中的下一層。",
+  aggregate: "送出後會鎖定此單位的班表，並送到流程中的下一關。",
   returnMember: "退回後，這位人員的班表可再次編輯及送出。",
-  withdraw: "取回後會保留送出紀錄，並開立新草稿供你修改。",
+  withdraw: "取回後會保留送出紀錄，並恢復此單位的草稿。",
   approve: "確認班表內容後核准本關。",
   return: "保留本次送出的版本，並退回原單位處理。",
   reject: "結束本案件並保留紀錄，原單位可重新編排。",
@@ -238,15 +238,15 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
 
   return (
     <div className={styles.monthToolbar} aria-busy={pending}>
-      <LoadingFeedback message={pending ? "正在讀取班表彙整進度…" : undefined} />
+      <LoadingFeedback message={pending ? "正在讀取單位簽核進度…" : undefined} />
       <form action="/roster/approvals" method="get" aria-label="選擇班表月份" onSubmit={(event) => {
         event.preventDefault()
         if (validRosterMonth(value)) navigate(value)
         else setInvalid(true)
       }}>
-        <Field>
+        <Field className={styles.monthField}>
           <FieldLabel className={panel.label}>班表月份</FieldLabel>
-          <div className={monthStyles.monthNav}>
+          <div className={`${monthStyles.monthNav} ${styles.monthControls}`}>
             <Button type="button" className={monthStyles.navButton} aria-label="上個月"
               disabled={pending || !validRosterMonth(previous)} onClick={() => navigate(previous)}>
               <ChevronLeft size={20} aria-hidden="true" />

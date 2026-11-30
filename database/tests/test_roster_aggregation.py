@@ -39,7 +39,7 @@ def submit_person(conn, actor, unit, employee, revision):
 
 def aggregate(conn, actor, unit, decision=None):
     fields = {} if decision is None else {"hospitalAction": decision}
-    return request(conn, actor, "aggregate", unitId=unit, month=MONTH.strftime("%Y-%m"), **fields)
+    return request(conn, actor, "aggregate", scope="unit", unitId=unit, month=MONTH.strftime("%Y-%m"), **fields)
 
 
 def member(conn, actor, unit, employee):
@@ -87,7 +87,7 @@ def org():
 
 
 @pytest.mark.parametrize("hospital_action", ["approve", "notify"])
-def test_personal_submissions_roll_up_and_activate_together(org, hospital_action):
+def test_unit_submissions_follow_independent_route(org, hospital_action):
     conn, rehab, pediatrics, hospital, acting, manager, first, second, admin = org
 
     assert save_off_day(conn, admin, pediatrics, first, 0)["status"] == 403
@@ -114,25 +114,30 @@ def test_personal_submissions_roll_up_and_activate_together(org, hospital_action
     assert [step["employee"] for step in route] == ["Test group head", "Test acting supervisor", "Test vice president"]
     assert route[-1]["action"] == "decide"
     assert aggregate(conn, acting, rehab, hospital_action)["status"] == 409
+    assert request(conn, manager, "aggregate", unitId=pediatrics, month="2026-12")["status"] == 409
     lower = aggregate(conn, manager, pediatrics)["caseId"]
     assert request(conn, first, "memberWithdraw", submissionId=first_id)["status"] == 409
     assert request(conn, hospital, "approve", caseId=lower, position=2).get("status") in (403, 409)
     assert aggregate(conn, acting, rehab).get("status") in (409, 422)
-    upper = aggregate(conn, acting, rehab, hospital_action)["caseId"]
+    pending = request(conn, acting, "reviewCase", caseId=lower)
+    assert pending["canReview"] and pending["needsHospitalAction"]
+    assert request(conn, acting, "approve", caseId=lower, position=pending["position"])["status"] == 422
+    assert request(conn, acting, "approve", caseId=lower, position=pending["position"],
+                   hospitalAction=hospital_action)["effective"] == (hospital_action == "notify")
     child_case = request(conn, manager, "detail", caseId=lower)
-    assert child_case["steps"][-1]["status"] == "approved"
+    assert child_case["steps"][1]["status"] == "approved"
     assert not any(card["caseId"] == lower for card in request(conn, acting, "queue", month="2026-12")["cards"])
     versions = "SELECT status FROM hr.roster_version WHERE department_id IN (%s, %s) AND month_start = %s ORDER BY department_id"
     if hospital_action == "approve":
-        assert conn.execute(versions, (pediatrics, rehab, MONTH)).fetchall() == [("submitted",), ("submitted",)]
-        case = request(conn, hospital, "detail", caseId=upper)
+        assert conn.execute(versions, (pediatrics, rehab, MONTH)).fetchall() == [("submitted",)]
+        case = request(conn, hospital, "detail", caseId=lower)
         active = next(step for step in case["steps"] if step["status"] == "waiting")
-        assert request(conn, hospital, "approve", caseId=upper, position=active["position"])["effective"]
+        assert request(conn, hospital, "approve", caseId=lower, position=active["position"])["effective"]
 
-    assert conn.execute(versions, (pediatrics, rehab, MONTH)).fetchall() == [("effective",), ("effective",)]
+    assert conn.execute(versions, (pediatrics, rehab, MONTH)).fetchall() == [("effective",)]
     assert member(conn, first, pediatrics, first)["status"] == "effective"
     assert conn.execute("""SELECT count(*) FROM hr.roster_approval_event
-      WHERE case_id = %s AND action = 'notify'""", (upper,)).fetchone() == (int(hospital_action == "notify"),)
+      WHERE case_id = %s AND action = 'notify'""", (lower,)).fetchone() == (int(hospital_action == "notify"),)
 
 
 def test_new_tables_require_server_entry_points(org):
@@ -174,9 +179,9 @@ def test_no_lower_supervisor_requires_hospital_approval(org):
     assert len(route) == 1
     assert route[0]["employee"] == "Test vice president"
     assert route[0]["action"] == "approve"
-    assert aggregate(conn, admin, 1)["status"] == 403
-    assert aggregate(conn, hospital, 1, "notify")["status"] == 422
-    receipt = aggregate(conn, hospital, 1)
+    assert aggregate(conn, admin, unit)["status"] == 403
+    assert aggregate(conn, hospital, unit, "notify")["status"] == 422
+    receipt = aggregate(conn, hospital, unit)
     assert not receipt["effective"]
     assert request(conn, hospital, "approve", caseId=receipt["caseId"], position=1)["effective"]
     assert member(conn, employee, unit, employee)["status"] == "effective"
@@ -192,7 +197,7 @@ def test_changed_assignment_cannot_capture_the_same_submission_twice(org):
     assert aggregate(conn, manager, pediatrics)["caseId"]
     conn.execute("""UPDATE hr.department_manager SET end_date = (statement_timestamp() AT TIME ZONE 'Asia/Taipei')::date - 1
         WHERE department_id = %s AND employee_id = %s""", (pediatrics, manager))
-    assert aggregate(conn, acting, rehab, "notify")["status"] == 409
+    assert aggregate(conn, acting, pediatrics, "notify")["status"] == 409
     assert conn.execute("SELECT count(*) FROM hr.roster_approval_case_member WHERE submission_id = ANY(%s::bigint[])", (submissions,)).fetchone() == (3,)
 
 
@@ -207,19 +212,28 @@ def test_root_cannot_return_a_submission_from_an_unassigned_hierarchy(org):
     assert member(conn, employee, unit, employee)["status"] == "submitted"
 
 
-def test_hospital_return_reopens_parent_without_losing_child_receipts(org):
+def test_hospital_return_reopens_only_the_selected_unit(org):
     conn, rehab, pediatrics, hospital, acting, manager, first, second, _ = org
     for revision, employee in enumerate((first, second, acting)):
         assert save_off_day(conn, employee, pediatrics, employee, revision)["revision"] == revision + 1
         assert submit_person(conn, employee, pediatrics, employee, revision + 1)["submissionId"]
+    sibling = conn.execute("INSERT INTO hr.department(name,parent_id) VALUES ('Test sibling',%s) RETURNING department_id",
+                           (rehab,)).fetchone()[0]
+    employee = conn.execute("""INSERT INTO hr.employee(employee_no,name,department_id,hire_date)
+      VALUES ('RA-SIBLING','Test sibling employee',%s,'2000-01-01') RETURNING employee_id""", (sibling,)).fetchone()[0]
+    assert save_off_day(conn, employee, sibling, employee, 0)["revision"] == 1
     lower = aggregate(conn, manager, pediatrics)["caseId"]
-    upper = aggregate(conn, acting, rehab, "approve")["caseId"]
+    assert aggregate(conn, acting, sibling, "notify")["status"] == 409
+    assert request(conn, acting, "approve", caseId=lower, position=2, hospitalAction="approve")["caseId"] == lower
+    sibling_submission = submit_person(conn, employee, sibling, employee, 1)["submissionId"]
+    assert aggregate(conn, acting, sibling, "notify")["effective"]
     assert request(conn, hospital, "queue", month="2027-01")["cards"] == []
-    assert request(conn, hospital, "return", caseId=upper, position=2, reason="Please review the package")["caseId"] == upper
-    assert request(conn, manager, "detail", caseId=lower)["steps"][-1]["status"] == "waiting"
-    assert not member(conn, first, pediatrics, first)["canEdit"]
-    corrected = aggregate(conn, acting, rehab, "notify")
-    assert corrected["effective"] and corrected["caseId"] != upper
+    assert request(conn, hospital, "return", caseId=lower, position=3, reason="Please review the unit")["caseId"] == lower
+    assert request(conn, manager, "detail", caseId=lower)["steps"][-1]["status"] == "returned"
+    assert member(conn, first, pediatrics, first)["canEdit"]
+    assert member(conn, first, pediatrics, first)["status"] == "returned"
+    assert member(conn, employee, sibling, employee)["status"] == "effective"
+    assert member(conn, employee, sibling, employee)["submissionId"] == sibling_submission
 
 
 def test_review_lists_source_units_and_rejects_administrator_only_access(org):
@@ -244,20 +258,23 @@ def test_review_lists_source_units_and_rejects_administrator_only_access(org):
     preview = request(conn, hospital, "reviewMonth", month="2026-12", unitId=pharmacy)
     assert [(p["employeeId"], p["status"]) for p in preview["people"]] == [(pharmacist, "draft")]
     assert [(d["employeeId"], d["kind"]) for d in preview["days"]] == [(pharmacist, "off")]
-    assert set(preview["stage"]["batchUnits"]) == {"Test Pharmacy", "Test Surgery"}
+    assert preview["stage"]["unitId"] == pharmacy
+    assert preview["stage"]["total"] == 1
     assert not preview["stage"]["canSubmit"]
-    for unit, employee in ids.values():
-        assert submit_person(conn, employee, unit, employee, 1)["submissionId"]
+    assert submit_person(conn, pharmacist, pharmacy, pharmacist, 1)["submissionId"]
 
     preview = request(conn, hospital, "reviewMonth", month="2026-12", unitId=pharmacy)
     assert preview["stage"]["canSubmit"]
     assert preview["people"][0]["status"] == "submitted"
     assert preview["people"][0]["returnSubmissionId"]
-    case = aggregate(conn, hospital, 1)["caseId"]
+    index = request(conn, hospital, "reviewUnits", month="2026-12")
+    progress = {u["id"]: (u["status"], u["received"], u["total"]) for u in index["units"]}
+    assert progress == {pharmacy: ("ready", 1, 1), ids["SURG"][0]: ("draft", 0, 1)}
+    case = aggregate(conn, hospital, pharmacy)["caseId"]
     assert request(conn, admin, "reviewCase", caseId=case)["status"] == 404
     assert request(conn, hospital, "reviewMonth", month="2026-12", unitId=1, caseId=case)["status"] == 404
     case_data = request(conn, hospital, "reviewCase", caseId=case)
-    assert {u["id"] for u in case_data["units"]} == {unit for unit, _ in ids.values()}
+    assert [u["id"] for u in case_data["units"]] == [pharmacy]
     frozen = request(conn, hospital, "reviewMonth", month="2026-12", unitId=pharmacy, caseId=case)
     assert frozen["people"][0]["status"] == "submitted" and "returnSubmissionId" not in frozen["people"][0]
     assert frozen["days"] == preview["days"] and frozen["stage"] is None
@@ -275,9 +292,9 @@ def test_acting_supervisor_sees_unit_when_assigned_case_reaches_their_stage(org)
     assert request(conn, hospital, "reviewCase", caseId=child)["status"] == 404
     assert [u["id"] for u in request(conn, acting, "reviewUnits", month="2026-12")["units"]] == [pediatrics]
     selected = request(conn, acting, "reviewMonth", unitId=pediatrics, month="2026-12")
-    assert selected["stage"]["unitId"] == rehab and selected["stage"]["canSubmit"]
+    assert selected["stage"] is None and selected["assignedCaseId"] == child
     assert len(selected["people"]) == 3 and len(selected["days"]) == 3
-    final = aggregate(conn, acting, rehab, "notify")["caseId"]
+    final = request(conn, acting, "approve", caseId=child, position=2, hospitalAction="notify")["caseId"]
     hospital_review = request(conn, hospital, "reviewUnits", month="2026-12")
     assert hospital_review["units"] == []
     assert hospital_review["cards"][0]["notice"]

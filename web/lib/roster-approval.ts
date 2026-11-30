@@ -40,7 +40,7 @@ export type ApprovalDetail = ApprovalCard & {
   steps: ApprovalStep[]
   needsHospitalAction: boolean
   canReturn?: boolean
-  workflowMode?: "aggregate"
+  workflowMode?: "aggregate" | "unit"
   initiatedBy: string | null
   initiatorRole: string | null
   events: { id: string; actor: string; action: string; at: string; reason: string | null; operatedBy?: string; operatorNo?: string }[]
@@ -63,7 +63,7 @@ export type ApprovalPost =
   | { action: "withdraw"; caseId: string }
   | { action: "memberSubmit"; unitId: number; employeeId: number; month: string; revision: number }
   | { action: "memberWithdraw"; submissionId: string }
-  | { action: "aggregate"; unitId: number; month: string; hospitalAction?: HospitalAction }
+  | { action: "aggregate"; scope: "unit"; unitId: number; month: string; hospitalAction?: HospitalAction }
   | { action: "returnMember"; submissionId: string; reason: string }
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
@@ -77,13 +77,16 @@ export type ApprovalRequest = ApprovalPost
   | { action: "detail"; caseId: string }
 export type ApprovalFailure = { error: string; status: number }
 
+export type ReviewUnitStatus = ApprovalMemberStatus | "ready"
+export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number }
+
 export type ReviewIndex = {
   canOpen: boolean
-  units: RosterUnit[]
+  units: ReviewUnit[]
   cards: (ApprovalCard & { sourceUnits: string[] })[]
 }
 
-export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: RosterUnit[] }
+export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: ReviewUnit[] }
 
 export type ReviewMonth = {
   unit: RosterUnit
@@ -91,15 +94,13 @@ export type ReviewMonth = {
   days: RosterDay[]
   shifts: RosterShiftType[]
   caseId: string | null
+  assignedCaseId: string | null
   stage: {
     unitId: number
-    status: ApprovalMemberStatus
+    status: ReviewUnitStatus
     caseId: string | null
     canSubmit: boolean
     needsHospitalAction: boolean
-    childReady: number
-    childTotal: number
-    batchUnits: string[]
     reason: string | null
   } | null
 }
@@ -113,16 +114,16 @@ export const isHospitalAction = (value: unknown): value is HospitalAction => val
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return
-  const { action, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction } =
+  const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction } =
     value as Record<string, unknown>
   if (action === "memberSubmit" && integer(unitId, 1) && integer(employeeId, 1) &&
       validRosterMonth(month) && integer(revision, 0)) {
     return { action, unitId, employeeId, month, revision }
   }
   if (action === "memberWithdraw" && approvalCaseId(submissionId)) return { action, submissionId }
-  if (action === "aggregate" && integer(unitId, 1) && validRosterMonth(month) &&
+  if (action === "aggregate" && scope === "unit" && integer(unitId, 1) && validRosterMonth(month) &&
       (hospitalAction === undefined || isHospitalAction(hospitalAction))) {
-    return { action, unitId, month, hospitalAction }
+    return { action, scope, unitId, month, hospitalAction }
   }
   if (action === "returnMember" && approvalCaseId(submissionId) &&
       typeof reason === "string" && reason.trim() && Array.from(reason).length <= 500) {
@@ -147,7 +148,11 @@ export const approvalStatusLabels: Record<string, string> = {
 export const approvalActionLabels: Record<string, string> = {
   submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會",
   reopen: "重開上層關卡",
-  memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出彙整班表", returnMember: "退回",
+  memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出單位班表", returnMember: "退回",
+}
+
+export const reviewUnitStatusLabels: Record<ReviewUnitStatus, string> = {
+  draft: "待交齊", ready: "可送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
 }
 export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = {
   draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",

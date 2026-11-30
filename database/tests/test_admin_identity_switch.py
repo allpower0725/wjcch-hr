@@ -70,11 +70,11 @@ def test_unbound_person_and_supervisors_complete_an_audited_roster_workflow(org)
     assert switch_request(conn, admin_login, token, "status")["status"] == 409
     assert switch_request(conn, admin_login, manager_token, "reviewAccess")["canOpen"]
     lower = switch_request(conn, admin_login, manager_token, "aggregate", switchId=manager_key,
-                           unitId=unit, month="2026-12")["caseId"]
+                           scope="unit", unitId=unit, month="2026-12")["caseId"]
     acting_token, acting_key = start(conn, admin_login, acting)
     assert request(conn, hospital, "reviewCase", caseId=lower)["status"] == 404
-    upper = switch_request(conn, admin_login, acting_token, "aggregate", switchId=acting_key,
-                           unitId=rehab, month="2026-12", hospitalAction="approve")["caseId"]
+    upper = switch_request(conn, admin_login, acting_token, "approve", switchId=acting_key,
+                           caseId=lower, position=2, hospitalAction="approve")["caseId"]
     hospital_token, hospital_key = start(conn, admin_login, hospital)
     pending = switch_request(conn, admin_login, hospital_token, "reviewCase", caseId=upper)
     assert pending["canReview"]
@@ -88,7 +88,7 @@ def test_unbound_person_and_supervisors_complete_an_audited_roster_workflow(org)
       ORDER BY a.action_id""").fetchall()
     assert [row[:3] for row in audit] == [(admin, first, "saveDraft"), (admin, first, "deleteDraft"),
         (admin, first, "saveDraft"), (admin, first, "memberSubmit"), (admin, manager, "aggregate"),
-        (admin, acting, "aggregate"), (admin, hospital, "approve")]
+        (admin, acting, "approve"), (admin, hospital, "approve")]
     assert audit[1][3] == [MONTH] and str(audit[-1][4]) == upper
     assert conn.execute("""SELECT a.member_submission_id::text FROM hr.roster_member_submission_event AS e
       JOIN hr.admin_identity_switch_action AS a ON a.action_id=e.identity_switch_action_id

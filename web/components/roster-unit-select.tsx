@@ -4,13 +4,14 @@ import { useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Check, ChevronDown } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import type { RosterUnit } from "../lib/roster-db"
+import { reviewUnitStatusLabels, type ReviewUnit } from "../lib/roster-approval"
 import type { RosterView } from "../lib/roster-calendar"
 import { LoadingFeedback } from "./loading-state"
 import styles from "./roster-workspace.module.css"
+import reviewStyles from "./roster-approval.module.css"
 
 export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId }: {
-  units: RosterUnit[]
+  units: ReviewUnit[]
   selectedId: number
   month: string
   date: string
@@ -24,8 +25,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   const selected = units.find((unit) => unit.id === selectedId)
   const items = units.map((unit) => ({ value: String(unit.id), label: unit.label }))
 
-  return (
-    <>
+  const select = (
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
         const search = new URLSearchParams({ unit: next, month, date })
@@ -39,14 +39,25 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
           <ChevronDown className={styles.chevron} size={16} aria-hidden="true" />
         </SelectTrigger>
         <SelectContent className={styles.options} sideOffset={8} collisionPadding={12}>
-          {items.map((item) => (
-            <SelectItem className={styles.option} key={item.value} value={item.value}>
-              <span className={styles.value}>{item.label}</span>
+          {units.map((unit) => (
+            <SelectItem className={styles.option} key={unit.id} value={String(unit.id)} label={unit.label}>
+              <span className={review ? reviewStyles.reviewOption : styles.value}>
+                <span className={styles.value}>{unit.label}</span>
+                {review && unit.status && <span className={reviewStyles.reviewProgress}>
+                  {unit.received !== undefined && unit.total !== undefined && `${unit.received}/${unit.total} 人已送出 · `}
+                  {reviewUnitStatusLabels[unit.status]}
+                </span>}
+              </span>
               <SelectItemIndicator className={styles.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
+  )
+
+  return (
+    <>
+      {review ? <div className={reviewStyles.reviewUnitField}>{select}</div> : select}
       <LoadingFeedback message={pending ? review ? "讀取單位月班表…" : "載入排班人員…" : undefined} />
     </>
   )
