@@ -4,7 +4,6 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
-import { LogoutButton } from "../../components/auth-client"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { RosterDraftEditor } from "../../components/roster-draft-editor"
@@ -30,7 +29,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   if (!identity) return <PortalEntry feature={rosterFeature} database hosted={hosted} />
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
-    return <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+    return <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <main id="main-content" className="site-width workspace"><h1>月班表編輯</h1></main>
     </AppShell>
   }
@@ -70,7 +69,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   )
 
   return (
-    <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+    <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           {selected ? (

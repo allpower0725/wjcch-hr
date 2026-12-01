@@ -1,12 +1,61 @@
 import Image from "next/image"
-import { FlaskConical } from "lucide-react"
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
+import { ChevronDown, UserRound, X } from "lucide-react"
 import type { ReactNode } from "react"
 import type { IdentitySwitchView } from "../lib/admin-identity"
+import { roleLabels, type Role } from "../lib/features"
 import { RosterIdentityBanner, RosterIdentityScope } from "./admin-identity-controls"
+import { LogoutButton } from "./auth-client"
 import { PortalLink } from "./loading-state"
 
-export function AppShell({ children, actions, account, hosted = false, database = false, identitySwitch }: {
-  children: ReactNode; actions?: ReactNode; account?: ReactNode; hosted?: boolean; database?: boolean; identitySwitch?: IdentitySwitchView
+export type PortalEmployee = {
+  employeeNo: string
+  name: string
+  department: string
+  role: Role
+  scope: string
+}
+
+function AccountInfo({ employee }: { employee: PortalEmployee }) {
+  return (
+    <Popover openOnHover delay={200} closeDelay={180} presentation="auto">
+      <PopoverTrigger className="account-trigger">
+        <UserRound size={21} aria-hidden="true" />
+        <span className="sr-only">個人資訊</span>
+        <span className="account-trigger-details">
+          <strong>{employee.name}</strong>
+          <span>{employee.department}</span>
+        </span>
+        <ChevronDown size={16} className="account-chevron" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent className="account-popover" align="end" sideOffset={8} collisionPadding={12}>
+        <div className="account-panel-header">
+          <PopoverTitle className="account-title">個人資訊</PopoverTitle>
+          <PopoverClose className="account-close" aria-label="關閉個人資訊">
+            <X size={20} aria-hidden="true" />
+          </PopoverClose>
+        </div>
+        <div className="account-summary">
+          <strong>{employee.name}</strong>
+          <span>{employee.department}</span>
+        </div>
+        <dl className="identity-data">
+          <div><dt>員工帳號</dt><dd>{employee.employeeNo}</dd></div>
+          <div><dt>權限角色</dt><dd>{roleLabels[employee.role]}</dd></div>
+          <div><dt>資料範圍</dt><dd>{employee.scope}</dd></div>
+          <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
+        </dl>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function AppShell({ children, employee, hosted = false, database = false, identitySwitch }: {
+  children: ReactNode
+  employee: PortalEmployee | null
+  hosted?: boolean
+  database?: boolean
+  identitySwitch?: IdentitySwitchView
 }) {
   return (
     <>
@@ -17,10 +66,10 @@ export function AppShell({ children, actions, account, hosted = false, database 
             <Image src="/hospital-logo.svg" width={240} height={45} alt="烏日澄清醫院" unoptimized />
             <span className="brand-name">人力資源管理系統</span>
           </PortalLink>
-          <div className="header-actions">
-            {account ?? <span className={actions ? "prototype-label header-with-actions" : "prototype-label"}><FlaskConical size={16} aria-hidden="true" /> {hosted ? "HTTPS 測試站" : database ? "本機串接測試" : "本機原型"}</span>}
-            {actions}
-          </div>
+          {employee && <div className="header-actions">
+            <AccountInfo employee={employee} />
+            <LogoutButton database={database} />
+          </div>}
         </div>
       </header>
       {identitySwitch && <RosterIdentityBanner view={identitySwitch} />}

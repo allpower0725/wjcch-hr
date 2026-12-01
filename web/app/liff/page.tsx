@@ -25,7 +25,7 @@ export default async function LiffPage({ searchParams }: PageProps<"/liff">) {
   if (!liffId || !process.env.LINE_LOGIN_CHANNEL_ID?.trim()) return <HostedLiffLanding />
 
   return (
-    <AppShell hosted>
+    <AppShell employee={null} hosted>
       <main id="main-content" tabIndex={-1} className="site-width binding-layout">
         <LiffVerification liffId={liffId} binding={!!mode}
           tunnel={mode === "tunnel"} pilot={isLinePilot(mode)} scenario={scenario} returnTo={feature ? `/${feature.slug}` : "/"} />

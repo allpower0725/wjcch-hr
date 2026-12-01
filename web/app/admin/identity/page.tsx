@@ -5,7 +5,6 @@ import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
 import { IdentitySwitchForm } from "../../../components/admin-identity-controls"
-import { LogoutButton } from "../../../components/auth-client"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { AppShell } from "../../../components/shell"
@@ -33,7 +32,7 @@ export default async function AdminIdentityPage() {
   if ("error" in targets && targets.status === 403) notFound()
 
   return (
-    <AppShell database hosted={hosted} identitySwitch={view} actions={<LogoutButton database />}>
+    <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={view}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <header className={styles.pageHeader}>

@@ -70,16 +70,6 @@ p { text-wrap: pretty; }
   letter-spacing: 0.055em;
 }
 .header-actions { gap: 12px; }
-.prototype-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  color: #385e85;
-  font-size: var(--text-small);
-  font-weight: 650;
-  white-space: nowrap;
-}
 .site-footer {
   display: flex;
   justify-content: space-between;
@@ -496,7 +486,6 @@ p { text-wrap: pretty; }
   .brand-name { display: none; }
   .header-actions { gap: 7px; }
   .account-trigger-details, .account-chevron { display: none; }
-  .header-with-actions svg { display: none; }
   .site-footer { flex-wrap: wrap; }
   .portal-entry { display: block; padding-block: clamp(34px, 9vh, 70px); }
   .entry-heading h1 { font-size: clamp(2.4rem, 9vw, 3.5rem); }
@@ -506,7 +495,6 @@ p { text-wrap: pretty; }
   .workspace { padding-block: 22px 35px; }
 }
 @media (max-width: 460px) {
-  .header-with-actions { display: none; }
   .feature-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .feature-card { min-height: 72px; padding: 9px 12px; }
 }

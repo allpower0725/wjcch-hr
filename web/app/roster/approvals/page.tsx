@@ -4,7 +4,6 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
-import { LogoutButton } from "../../../components/auth-client"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { ApprovalAction, ApprovalMonthNavigation, ApprovalSteps } from "../../../components/roster-approval-actions"
@@ -46,7 +45,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const title = fromInbox ? inboxTitle : rosterApprovalFeature.title
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
-    return <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+    return <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <main id="main-content" className="site-width workspace"><h1>{title}</h1></main>
     </AppShell>
   }
@@ -87,7 +86,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const back = caseId ? `/roster/approvals?month=${month}` : "/"
 
   return (
-    <AppShell database hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database />}>
+    <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
           <header className={panel.pageHeader}>

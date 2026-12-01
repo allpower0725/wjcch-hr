@@ -1,13 +1,12 @@
-import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users, X } from "lucide-react"
-import { LineBinding, LogoutButton } from "./auth-client"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
+import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
-import { AppShell } from "./shell"
-import { canOpenFeature, features, identitySwitchFeature, roleLabels, rosterApprovalFeature, rosterFeature, type Feature, type Role } from "../lib/features"
+import { AppShell, type PortalEmployee } from "./shell"
+import { canOpenFeature, features, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 
-type PortalIdentity = { employee: { employeeNo: string; name: string; department: string; role: Role; scope: string } }
+type PortalIdentity = { employee: PortalEmployee }
 
 const featureIcons = {
   clock: Clock3, calendar: CalendarDays, clipboard: ClipboardList, user: UserRound,
@@ -16,7 +15,7 @@ const featureIcons = {
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
   return (
-    <AppShell hosted>
+    <AppShell employee={null} hosted>
       <main id="main-content" tabIndex={-1} className="site-width binding-layout">
         <section className="auth-card" aria-labelledby="liff-title">
           <div className="auth-heading">
@@ -39,7 +38,7 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
   const returnTo = feature ? `/${feature.slug}` : "/"
   const lineEntry = database ? `/liff?returnTo=${encodeURIComponent(returnTo)}` : `${returnTo}?entry=line`
   return (
-    <AppShell database={database} hosted={hosted}>
+    <AppShell employee={null} hosted={hosted}>
       <AnimatedMain className="site-width portal-entry" scene="entry">
         <div className="entry-copy">
           <div className="entry-heading" data-reveal>
@@ -84,7 +83,7 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
 
 export function LineEntry({ scenario, feature, database = false }: { scenario: string; feature?: Feature; database?: boolean }) {
   return (
-    <AppShell database={database}>
+    <AppShell employee={null}>
       <main id="main-content" tabIndex={-1} className="site-width binding-layout">
         <LineBinding key={scenario + (feature?.slug ?? "/")} database={database} scenario={scenario} returnTo={feature ? "/" + feature.slug : "/"} />
       </main>
@@ -107,40 +106,6 @@ function FeatureCard({ feature }: { feature: Feature }) {
   )
 }
 
-function AccountInfo({ employee }: { employee: PortalIdentity["employee"] }) {
-  return (
-    <Popover openOnHover delay={200} closeDelay={180} presentation="auto">
-      <PopoverTrigger className="account-trigger">
-        <UserRound size={21} aria-hidden="true" />
-        <span className="sr-only">個人資訊</span>
-        <span className="account-trigger-details">
-          <strong>{employee.name}</strong>
-          <span>{employee.department}</span>
-        </span>
-        <ChevronDown size={16} className="account-chevron" aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent className="account-popover" align="end" sideOffset={8} collisionPadding={12}>
-        <div className="account-panel-header">
-          <PopoverTitle className="account-title">個人資訊</PopoverTitle>
-          <PopoverClose className="account-close" aria-label="關閉個人資訊">
-            <X size={20} aria-hidden="true" />
-          </PopoverClose>
-        </div>
-        <div className="account-summary">
-          <strong>{employee.name}</strong>
-          <span>{employee.department}</span>
-        </div>
-        <dl className="identity-data">
-          <div><dt>員工帳號</dt><dd>{employee.employeeNo}</dd></div>
-          <div><dt>權限角色</dt><dd>{roleLabels[employee.role]}</dd></div>
-          <div><dt>資料範圍</dt><dd>{employee.scope}</dd></div>
-          <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
-        </dl>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
   showIdentitySwitch = false, identitySwitch }: {
   identity: PortalIdentity
@@ -156,8 +121,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   const management = available.filter((item) => item.group !== "personal")
 
   return (
-    <AppShell database={database} hosted={hosted} identitySwitch={identitySwitch}
-      account={<AccountInfo employee={employee} />} actions={<LogoutButton database={database} />}>
+    <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
         <section className="features" aria-labelledby="personal-title">
@@ -187,7 +151,7 @@ export function FeaturePage({ identity, feature, database = false, hosted = fals
   const Icon = authorized ? featureIcons[feature.icon] : ShieldCheck
 
   return (
-    <AppShell database={database} hosted={hosted} actions={<LogoutButton database={database} />}>
+    <AppShell employee={identity.employee} database={database} hosted={hosted}>
       <AnimatedMain key={feature.slug} className="site-width workspace" scene="feature">
         <nav className="breadcrumbs" aria-label="目前位置">
           <PortalLink href="/">工作台首頁</PortalLink><ChevronRight size={15} aria-hidden="true" />
