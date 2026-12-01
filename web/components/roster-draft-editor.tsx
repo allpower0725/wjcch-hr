@@ -13,7 +13,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
+import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
@@ -131,6 +131,12 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     else loadView(nextView)
   }
 
+  function changeOverview(value: string | null) {
+    if (value !== "month" && value !== "week") return
+    setOverview(value)
+    setView(value)
+  }
+
   function changeMonth(target: string) {
     if (monthPending) return
     if (!validRosterMonth(target)) {
@@ -236,7 +242,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             <SegmentedControlItem value="overview">班表一覽</SegmentedControlItem>
             <SegmentedControlItem value="edit">班表編輯</SegmentedControlItem>
           </SegmentedControl>
-          <div className={styles.toolbar}>
+          <div className={editMode ? styles.toolbar : `${styles.toolbar} ${styles.overviewToolbar}`}>
             <Field className={styles.monthField}>
               <FieldLabel className="sr-only">班表月份</FieldLabel>
               <div className={styles.monthNav}>
@@ -261,17 +267,18 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                   onClick={() => changeMonth(monthNext)}><ChevronRight size={20} aria-hidden="true" /></Button>
               </div>
             </Field>
-            {!editMode && (
-              <SegmentedControl className={`${styles.switch} ${styles.periodSwitch}`} aria-label="班表一覽期間" value={overview} onValueChange={(value) => {
-                if (value === "month" || value === "week") {
-                  setOverview(value)
-                  setView(value)
-                }
-              }}>
+            {!editMode && <>
+              <SegmentedControl className={`${styles.switch} ${styles.periodSwitch}`} aria-label="班表一覽期間"
+                value={overview} onValueChange={changeOverview}>
                 <SegmentedControlItem value="month">月</SegmentedControlItem>
                 <SegmentedControlItem value="week">週</SegmentedControlItem>
               </SegmentedControl>
-            )}
+              <Button className={`${styles.navButton} ${styles.periodToggle}`}
+                aria-label={overview === "month" ? "目前為月檢視，切換為週檢視" : "目前為週檢視，切換為月檢視"}
+                onClick={() => changeOverview(overview === "month" ? "week" : "month")}>
+                {overview === "month" ? "月" : "週"}<ArrowLeftRight size={14} aria-hidden="true" />
+              </Button>
+            </>}
             {monthIssue && <p id="roster-month-error" className={`notice error ${styles.monthIssue}`} role="alert">{monthIssue}</p>}
           </div>
           {editMode && (
