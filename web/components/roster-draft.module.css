@@ -261,6 +261,31 @@
   line-height: 1.2;
 }
 
+.day[data-today] {
+  text-decoration: none;
+}
+
+.day[data-today] .dateNumber,
+.dayLink[aria-current="date"] .dateNumber {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.375em;
+  block-size: 1.375em;
+  border: 1px solid var(--blue);
+  border-radius: 50%;
+  background: rgb(56 109 167 / 23%);
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (forced-colors: active) {
+  .day[data-today] .dateNumber,
+  .dayLink[aria-current="date"] .dateNumber {
+    border-color: CanvasText;
+  }
+}
+
 .day[data-weekend="true"] {
   background: #f2f2fa;
 }
@@ -574,6 +599,12 @@
   .weekDates .weekDayDate {
     font-variant-numeric: proportional-nums;
     letter-spacing: -0.045em;
+  }
+
+  .weekDates .dayLink[aria-current="date"] .dateNumber {
+    inline-size: 1.125em;
+    block-size: 1.125em;
+    margin-inline-start: -0.125em;
   }
 }
 

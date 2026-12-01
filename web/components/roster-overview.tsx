@@ -11,8 +11,9 @@ import { validRosterDate, type RosterShiftType } from "../lib/roster-draft"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
 
-export function RosterWeek({ date, people, days, shifts, navigationPending, selectDate }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate }: {
   date: string
+  today: string
   people: RosterPerson[]
   days: RosterDays
   shifts: RosterShiftType[]
@@ -24,9 +25,12 @@ export function RosterWeek({ date, people, days, shifts, navigationPending, sele
   const next = offsetDate(date, 7)
   const dateButton = (day: string) => (
     <Button key={day} className={styles.dayLink} aria-label={rosterDateLabel(day)} aria-pressed={day === date}
+      aria-current={day === today ? "date" : undefined}
       disabled={navigationPending || !validRosterDate(day)} focusableWhenDisabled={navigationPending} onClick={() => selectDate(day)}>
       <span>{"日一二三四五六"[dateWeekday(day)]}</span>
-      <span className={styles.weekDayDate}>{shortRosterDate(day)}</span>
+      <span className={styles.weekDayDate}>
+        {Number(day.slice(5, 7))}/<span className={styles.dateNumber}>{Number(day.slice(8))}</span>
+      </span>
     </Button>
   )
   return (

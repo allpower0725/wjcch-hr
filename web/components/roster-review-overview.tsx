@@ -12,8 +12,9 @@ import panel from "./roster-workspace.module.css"
 import calendar from "./roster-draft.module.css"
 import styles from "./roster-approval.module.css"
 
-export function RosterReviewOverview({ month, initialDate, overview }: {
+export function RosterReviewOverview({ month, today, initialDate, overview }: {
   month: string
+  today: string
   initialDate: string
   overview: ReviewMonth
 }) {
@@ -31,7 +32,7 @@ export function RosterReviewOverview({ month, initialDate, overview }: {
             <h2 className={styles.title} id="review-month-title">{unit.name}月班表一覽</h2>
             {stage && <span className={panel.count}>{received}/{people.length} 人已送出</span>}
           </div>
-          <Calendar mode="single" month={month} value={date} locale="zh-TW" weekdayFormat="narrow"
+          <Calendar mode="single" month={month} today={today} value={date} locale="zh-TW" weekdayFormat="narrow"
             showOutsideDays={false} onValueChange={(value) => {
               if (typeof value === "string" && value.startsWith(`${month}-`)) setDate(value)
             }}>
@@ -44,7 +45,7 @@ export function RosterReviewOverview({ month, initialDate, overview }: {
                 return <CalendarDay value={cell.date} className={calendar.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
                   aria-label={`${rosterDateLabel(cell.date)}，${count}/${people.length} 人已填`}>
                   <span className={calendar.dayContent}>
-                    {Number(cell.date.slice(8))}
+                    <span className={calendar.dateNumber}>{Number(cell.date.slice(8))}</span>
                     <span className={`${calendar.dayCount} ${styles.reviewDayCount}`} data-filled={count > 0}>
                       {count}/{people.length}
                     </span>

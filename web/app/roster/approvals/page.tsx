@@ -103,7 +103,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
           {error && "error" in error && <p className="notice error" role="alert">{error.error}</p>}
           {index && !selected && <p className={`${panel.panel} ${styles.meta}`}>這個月份沒有您需要送出或簽核的單位。</p>}
           {overview && !("error" in overview) && <RosterReviewOverview
-            key={`${month}/${overview.unit.id}/${caseId ?? ""}`} overview={overview} initialDate={initialDate} month={month} />}
+            key={`${month}/${overview.unit.id}/${caseId ?? ""}`} overview={overview} initialDate={initialDate} month={month} today={today} />}
           {shownCase && <ApprovalCase detail={shownCase} showSummary={!fromInbox} />}
           {index && <ApprovalInbox cards={index.cards} month={month} />}
         </div>

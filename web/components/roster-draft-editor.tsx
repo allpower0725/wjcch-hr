@@ -40,11 +40,12 @@ const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, e
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
 
-export function RosterDraftEditor({ unit, units, month, back, people, viewerId, draft, approval, approvalError,
+export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
   initialView, initialDate, initialPerson, monthExplicit, initialOverview }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
+  today: string
   back: ReactNode
   people: RosterPerson[]
   viewerId: number
@@ -306,9 +307,9 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
                 : "草稿儲存尚未啟用"}</p>
             </div>
           )}
-          {weekly ? <RosterWeek date={activeDate} people={people} days={grouped} shifts={current.shifts}
+          {weekly ? <RosterWeek date={activeDate} today={today} people={people} days={grouped} shifts={current.shifts}
             navigationPending={monthPending} selectDate={navigate} /> : (
-            <Calendar key={batch ?? view} mode={batch ? "multiple" : "single"} month={month}
+            <Calendar key={batch ?? view} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={datesValue} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false}
               unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : undefined}
               onValueChange={calendarChanged}>
@@ -323,7 +324,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
                     <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
                       aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${count}/${people.length} 人已填，${lanes.length} 人排定工作時段`}`}>
                       <span className={styles.dayContent}>
-                        {Number(cell.date.slice(8))}
+                        <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
                         {editMode ? <>
                           <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
                             {entry ? shiftBadges[entry.code] ?? entry.code : editable ? "＋" : "—"}

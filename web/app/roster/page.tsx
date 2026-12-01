@@ -75,7 +75,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
         <div className={styles.workspace} data-reveal>
           {selected ? (
             <RosterDraftEditor key={`${identitySwitch?.switchId ?? "self"}/${selected.id}/${month}/${initialDate}`}
-              unit={selected} units={roster.units} month={month} back={back} people={roster.people}
+              unit={selected} units={roster.units} month={month} today={today} back={back} people={roster.people}
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialView} initialPerson={initialPerson}
