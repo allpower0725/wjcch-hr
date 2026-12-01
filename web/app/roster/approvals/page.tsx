@@ -16,6 +16,7 @@ import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db
 import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
   type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
+import { offsetMonth } from "../../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../../lib/roster-draft"
 import panel from "../../../components/roster-workspace.module.css"
@@ -54,7 +55,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
   if (unit !== undefined && (typeof unit !== "string" || !/^[1-9][0-9]{0,9}$/.test(unit) || Number(unit) > 2147483647)) notFound()
   const today = taipeiDate()
-  const defaultMonth = requestedMonth ?? today.slice(0, 7)
+  const defaultMonth = requestedMonth ?? offsetMonth(today.slice(0, 7), 1)
   const employeeNo = identity.employee.employeeNo
   const details = caseId
     ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId }, employeeNo).catch(() => unavailable)
@@ -90,7 +91,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
           <header className={panel.pageHeader}>
-            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={caseId ? "返回主管簽核" : "返回工作台"}>
+            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={caseId ? `返回${rosterApprovalFeature.title}` : "返回工作台"}>
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
             <h1 className={panel.title}>{title}</h1>

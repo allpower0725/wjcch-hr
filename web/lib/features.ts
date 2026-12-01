@@ -12,7 +12,7 @@ export const rosterFeature = {
 } as const
 
 export const rosterApprovalFeature = {
-  slug: "roster/approvals", title: "主管簽核", description: "查看單位月班表與簽核待辦", icon: "clipboard", group: "management",
+  slug: "roster/approvals", title: "班表簽核", description: "查看單位月班表與簽核待辦", icon: "clipboard", group: "management",
 } as const
 
 export const identitySwitchFeature = {
