@@ -935,7 +935,28 @@
   font-weight: 650;
 }
 
-.time,
+.timeParts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.timePart {
+  justify-content: space-between;
+  gap: 0;
+  padding-inline: 0.375rem;
+}
+
+.timePart svg {
+  flex: none;
+}
+
+.timeOptions[data-presentation="popover"] {
+  inline-size: max(var(--anchor-width, 5.5rem), 5.5rem);
+}
+
 .note {
   inline-size: 100%;
   min-inline-size: 0;
