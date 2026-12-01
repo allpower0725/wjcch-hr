@@ -26,7 +26,7 @@ const timestamp = new Intl.DateTimeFormat("zh-TW", {
 })
 const unavailable = { status: 503, error: "暫時無法讀取班表簽核。" }
 const noticeLabel = "院級知會"
-const inboxTitle = "班表待辦與知會"
+const inboxTitle = "班表簽核與知會"
 
 export async function generateMetadata({ searchParams }: PageProps<"/roster/approvals">): Promise<Metadata> {
   const { case: caseId, from } = await searchParams
@@ -105,26 +105,36 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
           {overview && !("error" in overview) && <RosterReviewOverview
             key={`${month}/${overview.unit.id}/${caseId ?? ""}`} overview={overview} initialDate={initialDate} month={month} today={today} />}
           {shownCase && <ApprovalCase detail={shownCase} showSummary={!fromInbox} />}
-          {index && <ApprovalInbox cards={index.cards} month={month} />}
+          {index && <ApprovalInbox index={index} month={month} />}
         </div>
       </AnimatedMain>
     </AppShell>
   )
 }
 
-function ApprovalInbox({ cards, month }: { cards: ReviewIndex["cards"]; month: string }) {
+function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex; month: string }) {
+  const readyUnits = units.filter((unit) => unit.status === "ready")
+  const count = readyUnits.length + cards.length
+
   return (
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-inbox-title">
       <div className={styles.heading}>
         <h2 className={styles.title} id="approval-inbox-title">{inboxTitle}</h2>
-        <span className={panel.count}>{cards.length} 件</span>
+        <span className={panel.count}>{count} 件</span>
       </div>
-      {cards.length === 0 ? <p>這個月份沒有待簽核或知會的班表。</p> : <ul className={styles.items}>
+      {count === 0 ? <p>這個月份沒有可送出、待簽核或知會的班表。</p> : <ul className={styles.items}>
+        {readyUnits.map((unit) => <li key={`unit-${unit.id}`} className={styles.item}>
+          <PortalLink href={`/roster/approvals?month=${month}&unit=${unit.id}#review-stage-title`}>
+            {unit.name}
+          </PortalLink>
+          <p>可送出{unit.received !== undefined && unit.total !== undefined && ` · ${unit.received}/${unit.total} 人已送出`}</p>
+        </li>)}
         {cards.map((card) => <li key={card.caseId} className={styles.item}>
           <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}&from=inbox`}>
             {card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit}
           </PortalLink>
-          <p>{card.notice ? noticeLabel : approvalStatusLabels[card.status]} · 第 {card.version} 版{card.late && " · 逾期送出"}</p>
+          <p>{card.notice ? noticeLabel : card.status === "submitted" ? "待簽核" : approvalStatusLabels[card.status]}
+            {" · 第 "}{card.version} 版{card.late && " · 逾期送出"}</p>
           {card.blockReason && <p className={styles.warning}>{card.blockReason}</p>}
         </li>)}
       </ul>}

@@ -21,7 +21,19 @@
 }
 .reviewUnitField > [data-slot="select-trigger"] { flex: 1 1 min(100%, 8rem); inline-size: auto; }
 .reviewOption { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; min-inline-size: 0; }
-.reviewProgress { color: var(--blue-hover); font-size: 1rem; overflow-wrap: anywhere; }
+.reviewProgress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  color: var(--blue-hover);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.reviewStatusIcon { flex: none; color: #596675; }
+.reviewStatusIcon:is([data-status="submitted"], [data-status="effective"]) { color: #23734d; }
+.reviewStatusIcon[data-status="awaitingUnit"] { color: #8a581b; }
+.reviewStatusIcon[data-status="returned"] { color: #9b3940; }
 .reviewDayCount { max-inline-size: 100%; overflow-wrap: anywhere; }
 @container roster (min-width: 52rem) {
   .reviewOverview { grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); }
