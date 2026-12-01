@@ -19,7 +19,7 @@ import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import {
-  dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth, paidRosterRanges,
+  dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth,
   presetSegments, rangeLabel, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftTitle, segmentRanges,
   shortRosterDate, workWindow, type RosterView,
 } from "../lib/roster-calendar"
@@ -451,7 +451,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
   const timeConflict = error.startsWith("時段與 ")
   const timeError = highlighted?.message ?? (timeConflict ? error : undefined)
   const totals = selected?.kind === "work" && !timeIssue
-    ? rosterHours(paidRosterRanges(selected.code, segmentRanges(segments))) : undefined
+    ? rosterHours(segmentRanges(segments)) : undefined
 
   useGSAP(() => {
     const body = fields.current
@@ -563,7 +563,6 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
               </div>
             </div>
             <p className={styles.shiftHelp}>加給時段為每日 18:00–次日 08:00。</p>
-            {code === "A" && <p className={styles.shiftHelp}>A 班扣除 12:00–13:00 午休。</p>}
             {code === "B" && <p className={styles.shiftHelp} aria-live="polite">
               兩頭班每段起訖各打卡一次{totals ? "，目前共 " + segments.length * 2 + " 次。" : "。"}
             </p>}
@@ -652,7 +651,7 @@ function ShiftOptions({ heading, shifts }: { heading: string; shifts: RosterShif
           <span className={styles.shiftChoice}>
             <strong>{rosterShiftTitle(shift)}</strong>
             {shift.defaults.length > 0 && <span>
-              {shift.defaults.map(rangeLabel).join("、")}（{durationLabel(rosterHours(paidRosterRanges(shift.code, shift.defaults)).work)}）
+              {shift.defaults.map(rangeLabel).join("、")}（{durationLabel(rosterHours(shift.defaults).work)}）
             </span>}
           </span>
           <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>

@@ -76,23 +76,6 @@ export function presetSegments(shift: RosterShiftType): RosterSegment[] {
   }))
 }
 
-export function paidRosterRanges(code: string, ranges: MinuteRange[]): MinuteRange[] {
-  if (code !== "A") return ranges
-  return ranges.flatMap(({ start, end }) => {
-    const paid: MinuteRange[] = []
-    let cursor = start
-    for (let day = Math.floor(start / dayMinutes) * dayMinutes; day < end; day += dayMinutes) {
-      const lunchStart = day + 12 * 60
-      const lunchEnd = day + 13 * 60
-      if (lunchEnd <= cursor || lunchStart >= end) continue
-      if (cursor < lunchStart) paid.push({ start: cursor, end: lunchStart })
-      cursor = lunchEnd
-    }
-    if (cursor < end) paid.push({ start: cursor, end })
-    return paid
-  })
-}
-
 export function rosterHours(ranges: MinuteRange[]) {
   let work = 0
   let allowance = 0
@@ -121,7 +104,7 @@ export function workWindow(days: Map<string, RosterDay> | undefined, date: strin
   return [-1, 0, 1].flatMap((offset) => {
     const entry = days?.get(offsetDate(date, offset))
     if (entry?.kind !== "work") return []
-    return paidRosterRanges(entry.code, segmentRanges(entry.segments)).flatMap((segment) => {
+    return segmentRanges(entry.segments).flatMap((segment) => {
       const first = Math.max(start, segment.start + offset * dayMinutes)
       const last = Math.min(end, segment.end + offset * dayMinutes)
       return first < last ? [{ start: first, end: last }] : []
