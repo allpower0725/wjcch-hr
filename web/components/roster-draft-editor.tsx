@@ -40,7 +40,8 @@ const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, e
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
 
-export function RosterDraftEditor({ unit, units, month, back, people, viewerId, draft, approval, approvalError, initialView, initialDate, initialPerson }: {
+export function RosterDraftEditor({ unit, units, month, back, people, viewerId, draft, approval, approvalError,
+  initialView, initialDate, initialPerson, monthExplicit, initialOverview }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -53,6 +54,8 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
   initialView: RosterView
   initialDate: string
   initialPerson?: number
+  monthExplicit: boolean
+  initialOverview: "month" | "week"
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -62,7 +65,7 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
     people.find((person) => person.employeeId === viewerId)?.employeeId ?? people[0]?.employeeId,
   )
   const [view, setView] = useState<RosterView>(initialView)
-  const [overview, setOverview] = useState<"month" | "week">(initialView === "week" ? "week" : "month")
+  const [overview, setOverview] = useState(initialOverview)
   const [activeDate, setActiveDate] = useState(initialDate)
   const [monthInput, setMonthInput] = useState(month)
   const [monthIssue, setMonthIssue] = useState("")
@@ -98,15 +101,31 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
     setBatchDates([])
   }
 
-  function navigate(date: string) {
-    if (monthPending || !validRosterDate(date)) return
-    if (date.startsWith(month + "-")) {
-      setActiveDate(date)
-      return
+  function loadView(nextView: RosterView, date?: string) {
+    const query = new URLSearchParams({ unit: String(unit.id), view: nextView })
+    if (date) {
+      query.set("month", date.slice(0, 7))
+      query.set("date", date)
     }
-    const query = new URLSearchParams({ unit: String(unit.id), month: date.slice(0, 7), date, view })
+    if (nextView === "edit" && overview === "week") query.set("overview", "week")
     if (employeeId) query.set("person", String(employeeId))
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
+  }
+
+  function navigate(date: string) {
+    if (monthPending || !validRosterDate(date)) return
+    if (date.startsWith(month + "-")) setActiveDate(date)
+    else loadView(view, date)
+  }
+
+  function changeView(value: string | null) {
+    if (monthPending || (value !== "edit" && value !== "overview")) return
+    const nextView = value === "edit" ? "edit" : overview
+    if (nextView === view) return
+    stopBatch()
+    setStatus("")
+    if (monthExplicit) setView(nextView)
+    else loadView(nextView)
   }
 
   function changeMonth(target: string) {
@@ -205,16 +224,12 @@ export function RosterDraftEditor({ unit, units, month, back, people, viewerId, 
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
       </header>
       <div className={styles.unitControl} inert={saving}>
-        <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={view} />
+        <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={view} monthExplicit={monthExplicit} />
       </div>
       <div className={styles.surface} data-view={view} aria-busy={monthPending || saving} inert={saving}>
         <section className={panel.panel} aria-label="選擇排班日期">
           <SegmentedControl aria-label="班表檢視方式" className={styles.switch}
-            value={editMode ? "edit" : "overview"} onValueChange={(value) => {
-              stopBatch()
-              setStatus("")
-              if (value === "edit" || value === "overview") setView(value === "edit" ? "edit" : overview)
-            }}>
+            value={editMode ? "edit" : "overview"} onValueChange={changeView}>
             <SegmentedControlItem value="overview">班表一覽</SegmentedControlItem>
             <SegmentedControlItem value="edit">班表編輯</SegmentedControlItem>
           </SegmentedControl>

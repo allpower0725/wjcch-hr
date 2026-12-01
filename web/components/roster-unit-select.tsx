@@ -10,7 +10,7 @@ import { LoadingFeedback } from "./loading-state"
 import styles from "./roster-workspace.module.css"
 import reviewStyles from "./roster-approval.module.css"
 
-export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId }: {
+export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId, monthExplicit = true }: {
   units: ReviewUnit[]
   selectedId: number
   month: string
@@ -18,6 +18,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   view?: RosterView
   review?: boolean
   caseId?: string
+  monthExplicit?: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -28,7 +29,8 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   const select = (
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
-        const search = new URLSearchParams({ unit: next, month, date })
+        const search = new URLSearchParams({ unit: next, date })
+        if (monthExplicit) search.set("month", month)
         if (view) search.set("view", view)
         if (caseId) search.set("case", caseId)
         startTransition(() => router.replace(`${review ? "/roster/approvals" : "/roster"}?${search}`, { scroll: false }))
