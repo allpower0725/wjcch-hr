@@ -87,18 +87,6 @@ export type ReviewIndex = {
   cards: (ApprovalCard & { sourceUnits: string[] })[]
 }
 
-export type ReviewYear = {
-  year: number
-  years: number[]
-  readyUnits: (ReviewUnit & { month: string })[]
-  cards: ReviewIndex["cards"]
-}
-
-export const approvalInboxTitle = "班表簽核與知會"
-
-export const validApprovalYear = (value: unknown): value is string =>
-  typeof value === "string" && /^[1-9][0-9]{3}$/.test(value)
-
 export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: ReviewUnit[] }
 
 export type ReviewMonth = {
