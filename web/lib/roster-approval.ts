@@ -48,6 +48,7 @@ export type ApprovalDetail = ApprovalCard & {
 }
 
 export type HospitalAction = "approve" | "notify"
+export type HospitalRecipient = { employee: string; title: string | null }
 export type ApprovalStep = {
   position: number
   employee: string | null
@@ -101,6 +102,7 @@ export type ReviewMonth = {
     caseId: string | null
     canSubmit: boolean
     needsHospitalAction: boolean
+    hospitalRecipient?: HospitalRecipient | null
     reason: string | null
   } | null
 }

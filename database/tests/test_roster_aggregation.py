@@ -150,6 +150,42 @@ def test_new_tables_require_server_entry_points(org):
         assert not conn.execute("SELECT has_table_privilege('hr_collector', %s, 'SELECT,INSERT,UPDATE,DELETE')", (f"hr.{relation}",)).fetchone()[0]
 
 
+@pytest.mark.parametrize("hospital_action", ["approve", "notify"])
+def test_unit_stage_shows_the_recipient_used_at_submission(org, hospital_action):
+    conn, _, _, hospital, _, manager, _, _, admin = org
+    unit = conn.execute("""INSERT INTO hr.department(name,parent_id) VALUES ('Test hospital recipient unit',1)
+        RETURNING department_id""").fetchone()[0]
+    title = conn.execute("INSERT INTO hr.job_title(name) VALUES ('Test hospital vice president') RETURNING job_title_id").fetchone()[0]
+    employee = conn.execute("""INSERT INTO hr.employee(employee_no,name,department_id,hire_date)
+        VALUES ('RA-PREVIEW','Test roster member',%s,'2000-01-01') RETURNING employee_id""", (unit,)).fetchone()[0]
+    deputy = conn.execute("""INSERT INTO hr.employee(employee_no,name,department_id,job_title_id,hire_date)
+        VALUES ('RA-DEPUTY','Test designated deputy',1,%s,'2000-01-01') RETURNING employee_id""", (title,)).fetchone()[0]
+    conn.execute("""INSERT INTO hr.department_manager(department_id,employee_id,role,start_date)
+        VALUES (%s,%s,'acting','2000-01-01'),(1,%s,'deputy','2000-01-01')""", (unit, manager, deputy))
+
+    def review(actor):
+        return request(conn, actor, "reviewMonth", unitId=unit, month=MONTH.strftime("%Y-%m"))
+
+    assert save_off_day(conn, employee, unit, employee, 0)["revision"] == 1
+    assert review(manager)["stage"]["hospitalRecipient"] is None
+    assert submit_person(conn, employee, unit, employee, 1)["submissionId"]
+    unassigned = review(manager)["stage"]
+    assert unassigned["canSubmit"] and unassigned["needsHospitalAction"]
+    assert unassigned["hospitalRecipient"] is None
+    assert review(hospital)["stage"] is None
+
+    conn.execute("""INSERT INTO hr.approval_policy(department_id,case_type,hospital_role,updated_by)
+        VALUES (%s,'roster','deputy',%s)""", (unit, admin))
+    recipient = review(manager)["stage"]["hospitalRecipient"]
+    assert recipient == {"employee": "Test designated deputy", "title": "Test hospital vice president"}
+    receipt = aggregate(conn, manager, unit, hospital_action)
+    assert receipt["effective"] == (hospital_action == "notify")
+    steps = request(conn, manager, "reviewCase", caseId=receipt["caseId"])["steps"]
+    terminal = next(step for step in steps if 1 in step["departmentIds"])
+    assert terminal["action"] == hospital_action
+    assert {key: terminal[key] for key in recipient} == recipient
+
+
 def test_return_reopens_only_the_selected_person(org):
     conn, _, pediatrics, _, acting, manager, first, second, _ = org
     assert save_off_day(conn, first, pediatrics, first, 0)["revision"] == 1

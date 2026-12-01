@@ -78,7 +78,7 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
         {stage.reason && <p className={styles.meta}>{stage.reason}</p>}
         {(stage.canSubmit || stage.caseId) && <div className={styles.actions}>
           {stage.canSubmit && <ApprovalAction request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month }}
-            needsHospitalAction={stage.needsHospitalAction} subject={unit.name} />}
+            needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient} subject={unit.name} />}
           {stage.caseId && <Button className={styles.action}
             render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
         </div>}

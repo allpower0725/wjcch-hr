@@ -138,10 +138,14 @@ function ApprovalCase({ detail, showSummary }: { detail: ReviewCase; showSummary
   const canReturn = detail.canReturn ?? canReview
   const unitCase = detail.workflowMode === "unit"
   const aggregate = detail.workflowMode === "aggregate"
+  const hospitalStep = detail.needsHospitalAction
+    ? detail.steps.find((step) => step.action === "decide" && step.departmentIds?.includes(1))
+    : undefined
+  const hospitalRecipient = hospitalStep?.employee ? { employee: hospitalStep.employee, title: hospitalStep.title } : null
   const actions = (position !== null && (canReview || canReturn) || detail.canWithdraw) ? (
     <div className={styles.actions}>
       {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
-        needsHospitalAction={detail.needsHospitalAction} />}
+        needsHospitalAction={detail.needsHospitalAction} hospitalRecipient={hospitalRecipient} />}
       {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
       {!aggregate && !unitCase && canReview && position !== null &&
         <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}

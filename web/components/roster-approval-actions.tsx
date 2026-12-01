@@ -13,7 +13,7 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
   approvalActionLabels, approvalMemberStatusLabels, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
-  type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction,
+  type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
 import { validRosterMonth } from "../lib/roster-draft"
@@ -33,16 +33,17 @@ const actionDescription: Record<ApprovalPost["action"], string> = {
   reject: "結束本案件並保留紀錄，原單位可重新編排。",
 }
 
-const hospitalActions: { value: HospitalAction; label: string; description: string }[] = [
-  { value: "approve", label: "院級簽核", description: "院級核准後生效" },
-  { value: "notify", label: "院級知會", description: "完成必要簽核後生效" },
+const hospitalActions: { value: HospitalAction; label: string; recipientLabel: string; description: string }[] = [
+  { value: "approve", label: "院級簽核", recipientLabel: "簽核人", description: "院級核准後生效" },
+  { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
-export function ApprovalAction({ request, disabled, late, needsHospitalAction, subject }: {
+export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject }: {
   request: ApprovalPost
   disabled?: boolean
   late?: boolean
   needsHospitalAction?: boolean
+  hospitalRecipient?: HospitalRecipient | null
   subject?: string
 }) {
   const router = useRouter()
@@ -134,8 +135,11 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, s
                 <Radio value={option.value} aria-label={option.label} aria-describedby={`${titleId}-${option.value}`}>
                   <RadioIndicator />
                 </Radio>
-                <span>{option.label}<span className={styles.optionDescription} id={`${titleId}-${option.value}`}>
-                  {option.description}
+                <span>{option.label}<span id={`${titleId}-${option.value}`}>
+                  <span className={styles.optionRecipient}>{hospitalRecipient
+                    ? `${option.recipientLabel} ${hospitalRecipient.employee} · ${hospitalRecipient.title || "院級主管"}`
+                    : hospitalRecipient === null ? "院級承接人待分派" : "暫時無法取得院級承接人"}</span>
+                  <span className={styles.optionDescription}>{option.description}</span>
                 </span></span>
               </label>)}
             </RadioGroup>

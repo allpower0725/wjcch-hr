@@ -105,6 +105,7 @@
 }
 .radioOption [data-slot="radio"] { flex: 0 0 auto; }
 .radioGroup[data-disabled] .radioOption { cursor: default; opacity: 0.6; }
+.optionRecipient { display: block; font-weight: 650; }
 .optionDescription { display: block; font-weight: 400; color: var(--muted); }
 .subject, .subheading { font-weight: 700; }
 .subheading { margin: 0; }
