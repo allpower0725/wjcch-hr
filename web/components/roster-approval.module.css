@@ -125,6 +125,10 @@
 .monthField { column-gap: 0.375rem; }
 .monthControls { flex: 0 1 min(15.75rem, calc(100% - 4.875rem)); min-inline-size: min(100%, 12rem); }
 
+@container roster (max-width: 40rem) {
+  .monthControls { flex: 1 0 100%; }
+}
+
 .steps {
   display: grid;
   gap: 0.375rem;

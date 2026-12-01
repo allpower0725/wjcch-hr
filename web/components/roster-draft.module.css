@@ -48,6 +48,12 @@
   }
 }
 
+@container roster (max-width: 40rem) {
+  .monthField {
+    inline-size: 100%;
+  }
+}
+
 .monthNav,
 .weekNav {
   display: grid;
