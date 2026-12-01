@@ -12,11 +12,12 @@ import panel from "./roster-workspace.module.css"
 import calendar from "./roster-draft.module.css"
 import styles from "./roster-approval.module.css"
 
-export function RosterReviewOverview({ month, today, initialDate, overview }: {
+export function RosterReviewOverview({ month, today, initialDate, overview, year }: {
   month: string
   today: string
   initialDate: string
   overview: ReviewMonth
+  year?: string
 }) {
   const [date, setDate] = useState(initialDate)
   const { people, unit, stage } = overview
@@ -80,7 +81,7 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
           {stage.canSubmit && <ApprovalAction request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month }}
             needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient} subject={unit.name} />}
           {stage.caseId && <Button className={styles.action}
-            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
+            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}${year ? `&year=${year}` : ""}`} />}>查看簽核紀錄</Button>}
         </div>}
       </section>}
     </>

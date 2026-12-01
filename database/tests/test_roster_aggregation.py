@@ -24,22 +24,22 @@ def request(conn, actor, action, **fields):
     ).fetchone()[0]
 
 
-def save_off_day(conn, actor, unit, employee, revision):
+def save_off_day(conn, actor, unit, employee, revision, month=MONTH):
     return conn.execute(
         """SELECT hr.roster_draft_save(%s, %s, %s, %s, %s, ARRAY[%s::date],
           'off', '{}'::integer[], '{}'::integer[], 'R', NULL, false)""",
-        (actor, unit, employee, MONTH, revision, MONTH),
+        (actor, unit, employee, month, revision, month),
     ).fetchone()[0]
 
 
-def submit_person(conn, actor, unit, employee, revision):
+def submit_person(conn, actor, unit, employee, revision, month=MONTH):
     return request(conn, actor, "memberSubmit", unitId=unit, employeeId=employee,
-                   month=MONTH.strftime("%Y-%m"), revision=revision)
+                   month=month.strftime("%Y-%m"), revision=revision)
 
 
-def aggregate(conn, actor, unit, decision=None):
+def aggregate(conn, actor, unit, decision=None, month=MONTH):
     fields = {} if decision is None else {"hospitalAction": decision}
-    return request(conn, actor, "aggregate", scope="unit", unitId=unit, month=MONTH.strftime("%Y-%m"), **fields)
+    return request(conn, actor, "aggregate", scope="unit", unitId=unit, month=month.strftime("%Y-%m"), **fields)
 
 
 def member(conn, actor, unit, employee):
@@ -84,6 +84,42 @@ def org():
                   (%s, %s, 'acting', '2000-01-01')""", (hospital, rehab, acting, pediatrics, manager))
             conn.execute("INSERT INTO hr.system_admin_grant(employee_id, source) VALUES (%s, 'maintenance')", (admin,))
             yield conn, rehab, pediatrics, hospital, acting, manager, first, second, admin
+
+
+def test_review_year_selects_oldest_pending_year_and_keeps_item_scope(org):
+    conn, _, pediatrics, hospital, acting, manager, first, second, admin = org
+    cases = {}
+    for month, decision in [(MONTH, "approve"), (date(2027, 1, 1), "approve"),
+                            (date(2027, 2, 1), "notify"), (date(2027, 3, 1), None)]:
+        for revision, employee in enumerate((first, second, acting)):
+            saved = save_off_day(conn, employee, pediatrics, employee, revision, month)
+            assert saved["revision"] == revision + 1
+            assert submit_person(conn, employee, pediatrics, employee, revision + 1, month)["submissionId"]
+        if decision is not None:
+            case = aggregate(conn, manager, pediatrics, month=month)["caseId"]
+            step = request(conn, acting, "reviewCase", caseId=case)["position"]
+            assert request(conn, acting, "approve", caseId=case, position=step, hospitalAction=decision)["caseId"] == case
+            cases[month.strftime("%Y-%m")] = case
+
+    def year(actor, picked=None):
+        return conn.execute("SELECT hr.roster_review_year(%s,%s,2027)", (actor, picked)).fetchone()[0]
+
+    default = year(hospital)
+    assert default["year"] == 2026
+    assert default["years"] == [2027, 2026]
+    assert [(c["month"], c["caseId"], c["notice"]) for c in default["cards"]] == [
+        ("2026-12", cases["2026-12"], False)]
+    selected = year(hospital, 2027)
+    assert [(c["month"], c["caseId"], c["notice"]) for c in selected["cards"]] == [
+        ("2027-01", cases["2027-01"], False), ("2027-02", cases["2027-02"], True)]
+    assert not selected["readyUnits"]
+    assert not year(manager, 2027)["cards"]
+    assert [(u["month"], u["id"], u["received"], u["total"]) for u in year(manager, 2027)["readyUnits"]] == [
+        ("2027-03", pediatrics, 3, 3)]
+    assert year(hospital, 2025) == {"year": 2025, "years": [2027, 2026, 2025], "readyUnits": [], "cards": []}
+    assert year(hospital, 10000)["status"] == 400
+    assert year(first)["status"] == 403
+    assert year(admin)["status"] == 403
 
 
 @pytest.mark.parametrize("hospital_action", ["approve", "notify"])

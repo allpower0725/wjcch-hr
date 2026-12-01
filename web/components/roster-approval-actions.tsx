@@ -7,8 +7,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
@@ -226,7 +227,7 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
   )
 }
 
-export function ApprovalMonthNavigation({ month }: { month: string }) {
+export function ApprovalMonthNavigation({ month, year }: { month: string; year?: string }) {
   const router = useRouter()
   const issueId = useId()
   const [value, setValue] = useState(month)
@@ -237,7 +238,9 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
 
   function navigate(target: string) {
     if (validRosterMonth(target) && target !== month && !pending) {
-      startNavigation(() => router.push(`/roster/approvals?month=${target}`))
+      const search = new URLSearchParams({ month: target })
+      if (year) search.set("year", year)
+      startNavigation(() => router.push(`/roster/approvals?${search}`))
     }
   }
 
@@ -249,6 +252,7 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
         if (validRosterMonth(value)) navigate(value)
         else setInvalid(true)
       }}>
+        {year && <input type="hidden" name="year" value={year} />}
         <Field className={styles.monthField}>
           <FieldLabel className={panel.label}>班表月份</FieldLabel>
           <div className={`${monthStyles.monthNav} ${styles.monthControls}`}>
@@ -279,5 +283,41 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
         {invalid && <p id={issueId} className={styles.warning} role="alert">請輸入有效的班表月份，例如 2026-11。</p>}
       </form>
     </div>
+  )
+}
+
+export function ApprovalYearNavigation({ year, years, month, unit }: {
+  year: number
+  years: number[]
+  month: string
+  unit?: number
+}) {
+  const router = useRouter()
+  const [pending, startNavigation] = useTransition()
+  const value = String(year)
+  const items = years.map((option) => ({ value: String(option), label: `${option} 年` }))
+
+  return (
+    <search className={styles.reviewUnitField} aria-label="班表簽核與知會年度篩選" aria-busy={pending}>
+      <Select items={items} value={value} presentation="auto" disabled={pending} onValueChange={(next) => {
+        if (pending || !next || next === value) return
+        const search = new URLSearchParams({ month, year: next })
+        if (unit !== undefined) search.set("unit", String(unit))
+        startNavigation(() => router.push(`/roster/approvals?${search}`, { scroll: false }))
+      }}>
+        <SelectLabel className={panel.label}>年度</SelectLabel>
+        <SelectTrigger className={panel.trigger}>
+          <SelectValue className={panel.triggerValue} />
+          <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
+        </SelectTrigger>
+        <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
+          {items.map((item) => <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
+            <span>{item.label}</span>
+            <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
+          </SelectItem>)}
+        </SelectContent>
+      </Select>
+      <LoadingFeedback message={pending ? "正在讀取年度班表簽核與知會…" : undefined} />
+    </search>
   )
 }

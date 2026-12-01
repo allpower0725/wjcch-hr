@@ -41,7 +41,7 @@ function orderRosterUnits(units: ReviewUnit[]) {
   }).map(({ unit }) => unit)
 }
 
-export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId, monthExplicit = true }: {
+export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId, monthExplicit = true, year }: {
   units: ReviewUnit[]
   selectedId: number
   month: string
@@ -50,6 +50,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   review?: boolean
   caseId?: string
   monthExplicit?: boolean
+  year?: string
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -65,6 +66,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
         if (monthExplicit) search.set("month", month)
         if (view) search.set("view", view)
         if (caseId) search.set("case", caseId)
+        if (review && year) search.set("year", year)
         startTransition(() => router.replace(`${review ? "/roster/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>
         <SelectLabel className={styles.label}>{review ? "簽核單位" : "排班單位"}</SelectLabel>
