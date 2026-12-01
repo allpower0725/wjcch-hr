@@ -87,7 +87,7 @@ export function IdentitySwitchForm({ people }: { people: SwitchPerson[] }) {
 
   return (
     <form className={`${panel.panel} ${styles.form}`} onSubmit={start} aria-busy={pending}>
-      <Combobox items={items} value={target} onValueChange={setTarget} disabled={pending}>
+      <Combobox value={target} onValueChange={setTarget} disabled={pending}>
         <ComboboxLabel className={panel.label}>驗收對象</ComboboxLabel>
         <div className={styles.inputRow}>
           <ComboboxInput className={action.input} placeholder="輸入姓名、員編或單位" />
