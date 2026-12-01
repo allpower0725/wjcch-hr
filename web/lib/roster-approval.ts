@@ -168,7 +168,7 @@ export function approvalRoleLabel(role: string) {
     case "employee":
     case "staff": return "一般員工"
     case "head": return "主管"
-    case "acting": return "代理主管"
+    case "acting": return "代理簽核"
     case "deputy": return "院級主管"
     default: return role
   }

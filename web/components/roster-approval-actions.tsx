@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
-  approvalActionLabels, approvalMemberStatusLabels, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
+  approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
@@ -207,8 +207,9 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
     <ol className={styles.steps}>
       {steps.map((step) => {
         const current = step.current || step.status === "current"
-        const person = [step.employee ?? "待分派", step.title,
-          step.roles?.includes("acting") && step.title !== "代理主管" && "代理主管"].filter(Boolean).join(" · ")
+        const actingLabel = step.roles?.includes("acting") ? approvalRoleLabel("acting") : null
+        const title = actingLabel && step.title === "代理主管" ? actingLabel : step.title
+        const person = [step.employee ?? "待分派", title, actingLabel !== title && actingLabel].filter(Boolean).join(" · ")
         const actionLabel = aggregation && step.action === "approve" && step.departmentIds && !step.departmentIds.includes(1)
           ? "彙整" : approvalStepActionLabels[step.action]
         return <li key={step.position} className={styles.step} aria-current={current ? "step" : undefined}>
