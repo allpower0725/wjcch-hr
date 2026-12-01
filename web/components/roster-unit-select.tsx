@@ -19,6 +19,28 @@ const reviewStatusIcons = {
   effective: ShieldCheck,
 } satisfies Record<ReviewUnitStatus, typeof CircleCheck>
 
+const rosterDepartmentOrder = ["管理部", "護理部", "醫療部"]
+
+function orderRosterUnits(units: ReviewUnit[]) {
+  const branchOrder = new Map(rosterDepartmentOrder.map((name, index) => [name, index]))
+  const ranked = units.map((unit) => {
+    const path = unit.id === 1 ? [-1] : unit.label.split("／").map((_, index, parts) => {
+      const branch = parts.slice(0, index + 1).join("／")
+      const rank = branchOrder.get(branch) ?? branchOrder.size
+      branchOrder.set(branch, rank)
+      return rank
+    })
+    return { unit, path }
+  })
+  return ranked.sort((left, right) => {
+    for (let index = 0; index < Math.min(left.path.length, right.path.length); index += 1) {
+      const difference = left.path[index] - right.path[index]
+      if (difference !== 0) return difference
+    }
+    return left.path.length - right.path.length
+  }).map(({ unit }) => unit)
+}
+
 export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId, monthExplicit = true }: {
   units: ReviewUnit[]
   selectedId: number
@@ -33,7 +55,8 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   const [pending, startTransition] = useTransition()
   const value = String(selectedId)
   const selected = units.find((unit) => unit.id === selectedId)
-  const items = units.map((unit) => ({ value: String(unit.id), label: unit.label }))
+  const options = review ? units : orderRosterUnits(units)
+  const items = options.map((unit) => ({ value: String(unit.id), label: unit.label }))
 
   const select = (
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
@@ -50,7 +73,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
           <ChevronDown className={styles.chevron} size={16} aria-hidden="true" />
         </SelectTrigger>
         <SelectContent className={styles.options} sideOffset={8} collisionPadding={12}>
-          {units.map((unit) => {
+          {options.map((unit) => {
             const status = review ? unit.status : undefined
             const StatusIcon = status && reviewStatusIcons[status]
             return (
