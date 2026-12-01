@@ -5,8 +5,8 @@ import type { IdentitySwitchView } from "../lib/admin-identity"
 import { RosterIdentityBanner, RosterIdentityScope } from "./admin-identity-controls"
 import { PortalLink } from "./loading-state"
 
-export function AppShell({ children, actions, hosted = false, database = false, identitySwitch }: {
-  children: ReactNode; actions?: ReactNode; hosted?: boolean; database?: boolean; identitySwitch?: IdentitySwitchView
+export function AppShell({ children, actions, account, hosted = false, database = false, identitySwitch }: {
+  children: ReactNode; actions?: ReactNode; account?: ReactNode; hosted?: boolean; database?: boolean; identitySwitch?: IdentitySwitchView
 }) {
   return (
     <>
@@ -18,7 +18,7 @@ export function AppShell({ children, actions, hosted = false, database = false, 
             <span className="brand-name">人力資源管理系統</span>
           </PortalLink>
           <div className="header-actions">
-            <span className={actions ? "prototype-label header-with-actions" : "prototype-label"}><FlaskConical size={16} aria-hidden="true" /> {hosted ? "HTTPS 測試站" : database ? "本機串接測試" : "本機原型"}</span>
+            {account ?? <span className={actions ? "prototype-label header-with-actions" : "prototype-label"}><FlaskConical size={16} aria-hidden="true" /> {hosted ? "HTTPS 測試站" : database ? "本機串接測試" : "本機原型"}</span>}
             {actions}
           </div>
         </div>

@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Fingerprint, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users, X } from "lucide-react"
 import { LineBinding, LogoutButton } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
@@ -106,6 +107,40 @@ function FeatureCard({ feature }: { feature: Feature }) {
   )
 }
 
+function AccountInfo({ employee }: { employee: PortalIdentity["employee"] }) {
+  return (
+    <Popover openOnHover delay={200} closeDelay={180} presentation="auto">
+      <PopoverTrigger className="account-trigger">
+        <UserRound size={21} aria-hidden="true" />
+        <span className="sr-only">個人資訊</span>
+        <span className="account-trigger-details">
+          <strong>{employee.name}</strong>
+          <span>{employee.department}</span>
+        </span>
+        <ChevronDown size={16} className="account-chevron" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent className="account-popover" align="end" sideOffset={8} collisionPadding={12}>
+        <div className="account-panel-header">
+          <PopoverTitle className="account-title">個人資訊</PopoverTitle>
+          <PopoverClose className="account-close" aria-label="關閉個人資訊">
+            <X size={20} aria-hidden="true" />
+          </PopoverClose>
+        </div>
+        <div className="account-summary">
+          <strong>{employee.name}</strong>
+          <span>{employee.department}</span>
+        </div>
+        <dl className="identity-data">
+          <div><dt>員工帳號</dt><dd>{employee.employeeNo}</dd></div>
+          <div><dt>權限角色</dt><dd>{roleLabels[employee.role]}</dd></div>
+          <div><dt>資料範圍</dt><dd>{employee.scope}</dd></div>
+          <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
+        </dl>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
   showIdentitySwitch = false, identitySwitch }: {
   identity: PortalIdentity
@@ -121,25 +156,10 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   const management = available.filter((item) => item.group !== "personal")
 
   return (
-    <AppShell database={database} hosted={hosted} identitySwitch={identitySwitch} actions={<LogoutButton database={database} />}>
+    <AppShell database={database} hosted={hosted} identitySwitch={identitySwitch}
+      account={<AccountInfo employee={employee} />} actions={<LogoutButton database={database} />}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
-        <nav className="breadcrumbs" aria-label="目前位置"><span aria-current="page">工作台首頁</span></nav>
-        <div className="overview">
-          <section className="welcome" data-reveal>
-            <span className="entry-status"><MessageCircle size={15} aria-hidden="true" /> {hosted ? "LINE 身分已驗證" : "LINE 模擬工作階段"}</span>
-            <h1>您好，{employee.name}</h1>
-            <p className="welcome-unit"><Building2 size={17} aria-hidden="true" />{employee.department}</p>
-          </section>
-          <section className="identity-card" aria-labelledby="identity-title" data-reveal>
-            <h2 id="identity-title"><Fingerprint size={20} aria-hidden="true" />目前身分</h2>
-            <dl className="identity-data">
-              <div><dt>員工帳號</dt><dd>{employee.employeeNo}</dd></div>
-              <div><dt>權限角色</dt><dd>{roleLabels[employee.role]}</dd></div>
-              <div><dt>資料範圍</dt><dd>{employee.scope}</dd></div>
-              <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
-            </dl>
-          </section>
-        </div>
+        <h1 className="dashboard-title">工作台首頁</h1>
         <section className="features" aria-labelledby="personal-title">
           <h2 id="personal-title">個人服務</h2>
           <div className="feature-grid">
@@ -149,7 +169,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
         {(management.length > 0 || showRosterApproval || showIdentitySwitch) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
-            {management.length > 0 && <p className="section-note">資料範圍為{employee.scope}。案件簽核依實際關卡分派。</p>}
+            {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
             <div className="feature-grid">
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
               {showIdentitySwitch && <FeatureCard feature={identitySwitchFeature} />}
