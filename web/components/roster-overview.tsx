@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, X } from "lucide-react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { RosterPerson } from "../lib/roster-db"
 import {
   concurrentStaffing, dateWeekday, dayMinutes, durationLabel, monthDates, offsetDate, rangeLabel, rosterDateLabel,
@@ -24,12 +24,10 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   const previous = offsetDate(date, -7)
   const next = offsetDate(date, 7)
   const dateButton = (day: string) => (
-    <Button key={day} className={`basic-button ${styles.dayLink}`} data-tone="primary" aria-label={rosterDateLabel(day)} aria-pressed={day === date}
+    <Button key={day} className={styles.dayLink} aria-label={rosterDateLabel(day)} aria-pressed={day === date}
       aria-current={day === today ? "date" : undefined}
       disabled={navigationPending || !validRosterDate(day)} focusableWhenDisabled={navigationPending} onClick={() => selectDate(day)}>
-      <span className={styles.dayLabel}>
-        <CalendarDays size={12} aria-hidden="true" />{"日一二三四五六"[dateWeekday(day)]}
-      </span>
+      <span>{"日一二三四五六"[dateWeekday(day)]}</span>
       <span className={styles.weekDayDate}>
         {Number(day.slice(5, 7))}/<span className={styles.dateNumber}>{Number(day.slice(8))}</span>
       </span>
@@ -38,12 +36,12 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   return (
     <section className={styles.weekSection} aria-label="每週班表">
       <div className={styles.weekNav}>
-        <Button className="basic-button basic-button--icon" aria-label="上一週" disabled={navigationPending || !validRosterDate(previous)}
+        <Button className={styles.navButton} aria-label="上一週" disabled={navigationPending || !validRosterDate(previous)}
           focusableWhenDisabled={navigationPending} onClick={() => selectDate(previous)}>
           <ChevronLeft size={22} aria-hidden="true" />
         </Button>
         <h3 className={styles.weekRange}>{shortRosterDate(week[0])}–{shortRosterDate(week[6])}</h3>
-        <Button className="basic-button basic-button--icon" aria-label="下一週" disabled={navigationPending || !validRosterDate(next)}
+        <Button className={styles.navButton} aria-label="下一週" disabled={navigationPending || !validRosterDate(next)}
           focusableWhenDisabled={navigationPending} onClick={() => selectDate(next)}>
           <ChevronRight size={22} aria-hidden="true" />
         </Button>
@@ -177,7 +175,7 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
   }), { work: 0, allowance: 0 })
   return (
     <Dialog presentation="auto">
-      <DialogTrigger render={<Button />} className="basic-button"><Clock3 size={18} aria-hidden="true" />月結時數</DialogTrigger>
+      <DialogTrigger render={<Button />} className={styles.secondary}>月結時數</DialogTrigger>
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>月結時數</DialogTitle>
         <DialogDescription className={styles.description}>{unitName} · {month} · 排定工時</DialogDescription>
@@ -192,7 +190,7 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
           <tfoot><tr><th scope="row">單位合計</th><td>{durationLabel(unit.work)}</td><td>{durationLabel(unit.allowance)}</td></tr></tfoot>
         </table>
         <p className={styles.description}>跨月班次按實際工作日期分月。每日加給時段為 18:00–次日 08:00。</p>
-        <DialogClose render={<Button />} className="basic-button"><X size={18} aria-hidden="true" />關閉</DialogClose>
+        <DialogClose render={<Button />} className={styles.secondary}>關閉</DialogClose>
       </DialogContent>
     </Dialog>
   )

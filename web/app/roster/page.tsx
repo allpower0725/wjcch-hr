@@ -63,7 +63,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
   const back = (
-    <Button className="basic-button basic-button--icon" render={<PortalLink href="/" />} aria-label="返回工作台">
+    <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
       <ArrowLeft size={22} aria-hidden="true" />
     </Button>
   )

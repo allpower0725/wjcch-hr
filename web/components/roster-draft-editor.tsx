@@ -13,8 +13,8 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Eraser, PencilLine, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
+import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
+  CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
@@ -239,18 +239,14 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
         <section className={panel.panel} aria-label="選擇排班日期">
           <SegmentedControl aria-label="班表檢視方式" className={styles.switch}
             value={editMode ? "edit" : "overview"} onValueChange={changeView}>
-            <SegmentedControlItem className="basic-button" data-tone="primary" value="overview">
-              <CalendarDays size={18} aria-hidden="true" />班表一覽
-            </SegmentedControlItem>
-            <SegmentedControlItem className="basic-button" data-tone="primary" value="edit">
-              <PencilLine size={18} aria-hidden="true" />班表編輯
-            </SegmentedControlItem>
+            <SegmentedControlItem value="overview">班表一覽</SegmentedControlItem>
+            <SegmentedControlItem value="edit">班表編輯</SegmentedControlItem>
           </SegmentedControl>
           <div className={editMode ? styles.toolbar : `${styles.toolbar} ${styles.overviewToolbar}`}>
             <Field className={styles.monthField}>
               <FieldLabel className="sr-only">班表月份</FieldLabel>
               <div className={styles.monthNav}>
-                <Button className="basic-button basic-button--icon" aria-label="上個月" disabled={monthPending || !validRosterMonth(monthPrevious)}
+                <Button className={styles.navButton} aria-label="上個月" disabled={monthPending || !validRosterMonth(monthPrevious)}
                   focusableWhenDisabled={monthPending}
                   onClick={() => changeMonth(monthPrevious)}><ChevronLeft size={20} aria-hidden="true" /></Button>
                 <Input className={styles.monthInput} type="month" name="month" min="1000-01" max="9999-12"
@@ -266,7 +262,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                     if ((input.type === "text" && input.value !== month) || !validRosterMonth(input.value)) changeMonth(input.value)
                   }}
                   onKeyDown={(event) => { if (event.key === "Enter" && event.currentTarget.type === "text") changeMonth(event.currentTarget.value) }} />
-                <Button className="basic-button basic-button--icon" aria-label="下個月" disabled={monthPending || !validRosterMonth(monthNext)}
+                <Button className={styles.navButton} aria-label="下個月" disabled={monthPending || !validRosterMonth(monthNext)}
                   focusableWhenDisabled={monthPending}
                   onClick={() => changeMonth(monthNext)}><ChevronRight size={20} aria-hidden="true" /></Button>
               </div>
@@ -274,17 +270,13 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             {!editMode && <>
               <SegmentedControl className={`${styles.switch} ${styles.periodSwitch}`} aria-label="班表一覽期間"
                 value={overview} onValueChange={changeOverview}>
-                <SegmentedControlItem className="basic-button" data-tone="primary" value="month">
-                  <CalendarDays size={16} aria-hidden="true" />月
-                </SegmentedControlItem>
-                <SegmentedControlItem className="basic-button" data-tone="primary" value="week">
-                  <CalendarRange size={16} aria-hidden="true" />週
-                </SegmentedControlItem>
+                <SegmentedControlItem value="month">月</SegmentedControlItem>
+                <SegmentedControlItem value="week">週</SegmentedControlItem>
               </SegmentedControl>
-              <Button className={`basic-button basic-button--icon ${styles.periodToggle}`}
+              <Button className={`${styles.navButton} ${styles.periodToggle}`}
                 aria-label={overview === "month" ? "目前為月檢視，切換為週檢視" : "目前為週檢視，切換為月檢視"}
                 onClick={() => changeOverview(overview === "month" ? "week" : "month")}>
-                <ArrowLeftRight size={14} aria-hidden="true" />{overview === "month" ? "月" : "週"}
+                {overview === "month" ? "月" : "週"}<ArrowLeftRight size={14} aria-hidden="true" />
               </Button>
             </>}
             {monthIssue && <p id="roster-month-error" className={`notice error ${styles.monthIssue}`} role="alert">{monthIssue}</p>}
@@ -300,7 +292,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                     setStatus("")
                   }}>
                   <SelectLabel className={`${panel.label} ${styles.personLabel}`}>排班人員</SelectLabel>
-                  <SelectTrigger className={`basic-button ${styles.select} ${styles.personTrigger}`}>
+                  <SelectTrigger className={`${styles.select} ${styles.personTrigger}`}>
                     <SelectValue className={panel.triggerValue} /><ChevronDown size={20} aria-hidden="true" />
                   </SelectTrigger>
                   <SelectContent className={panel.options} sideOffset={8}>
@@ -314,9 +306,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                 </Select>
               </div>
               {editable && <div className={styles.batchTools}>
-                {batch ? <Button className="basic-button" onClick={stopBatch}>
-                  <X size={18} aria-hidden="true" />結束批次{batch === "add" ? "新增" : "刪除"}
-                </Button> : <>
+                {batch ? <Button className={styles.secondary} onClick={stopBatch}>結束批次{batch === "add" ? "新增" : "刪除"}</Button> : <>
                   <BatchGuide kind="add" disabled={!employee} start={() => setBatch("add")} />
                   <BatchGuide kind="delete" disabled={!employee} start={() => setBatch("delete")} />
                 </>}
@@ -339,19 +329,14 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                   const count = editMode ? 0 : people.filter((person) => grouped.get(person.employeeId)?.has(cell.date)).length
                   const lanes = editMode ? [] : people.map((person) => workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes))
                     .filter((slots) => slots.length)
-                  const Icon = batch === "delete" ? Trash2 : !editMode || !editable ? CalendarDays : entry ? PencilLine : Plus
                   return (
-                    <CalendarDay value={cell.date} className={`basic-button ${styles.day}`} data-tone={batch === "delete" ? "danger" : "primary"}
-                      data-weekend={dateWeekday(cell.date) % 6 === 0}
+                    <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
                       aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${count}/${people.length} 人已填，${lanes.length} 人排定工作時段`}`}>
                       <span className={styles.dayContent}>
-                        <span className={styles.dayLabel}>
-                          <Icon size={12} aria-hidden="true" />
-                          <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
-                        </span>
+                        <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
                         {editMode ? <>
                           <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
-                            {entry ? shiftBadges[entry.code] ?? entry.code : "—"}
+                            {entry ? shiftBadges[entry.code] ?? entry.code : editable ? "＋" : "—"}
                           </span>
                           {!batch && entry?.kind === "work" && <span className={styles.dayTimes}>{segmentRanges(entry.segments).map(rangeLabel).join("、")}</span>}
                         </> : <>
@@ -375,13 +360,13 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             <div className={styles.batchPanel}>
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
               <div className={styles.actionRow}>
-                <Button className="basic-button" onClick={() => setBatchDates(monthDays.filter((date) =>
+                <Button data-tone="neutral" onClick={() => setBatchDates(monthDays.filter((date) =>
                   batch === "add" ? dateWeekday(date) >= 1 && dateWeekday(date) <= 5 : personDays?.has(date),
                 ))}><CalendarDays size={17} aria-hidden="true" /><span>{batch === "add" ? "選取週間" : "選取已排"}</span></Button>
-                <Button className="basic-button" disabled={!batchDates.length} onClick={() => setBatchDates([])}>
+                <Button data-tone="neutral" disabled={!batchDates.length} onClick={() => setBatchDates([])}>
                   <Eraser size={17} aria-hidden="true" /><span>清除選取</span>
                 </Button>
-                {batch === "add" ? <Button className="basic-button" data-tone="primary" disabled={!batchDates.length} onClick={() => openEditor(batchDates)}>
+                {batch === "add" ? <Button data-tone="primary" disabled={!batchDates.length} onClick={() => openEditor(batchDates)}>
                   <CalendarPlus size={17} aria-hidden="true" /><span>設定班次（{batchDates.length} 日）</span>
                 </Button> : <AlertDialog onOpenChange={(open, details) => {
                   if (!open && details.returnValue === "confirm") {
@@ -391,7 +376,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                     })
                   }
                 }}>
-                  <AlertDialogTrigger render={<Button />} className="basic-button" data-tone="danger" disabled={saving || !batchDates.length}>
+                  <AlertDialogTrigger render={<Button />} data-tone="danger" disabled={saving || !batchDates.length}>
                     <Trash2 size={17} aria-hidden="true" /><span>刪除所選（{batchDates.length} 日）</span>
                   </AlertDialogTrigger>
                   <AlertDialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
@@ -401,10 +386,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                     </AlertDialogDescription>
                     <p>{batchDates.map(shortRosterDate).join("、")}</p>
                     <div className={styles.actions}>
-                      <AlertDialogClose className="basic-button"><X size={18} aria-hidden="true" />取消</AlertDialogClose>
-                      <AlertDialogClose className="basic-button" data-tone="danger" value="confirm">
-                        <Trash2 size={18} aria-hidden="true" />確認刪除
-                      </AlertDialogClose>
+                      <AlertDialogClose className={styles.cancel}>取消</AlertDialogClose>
+                      <AlertDialogClose className={styles.danger} value="confirm">確認刪除</AlertDialogClose>
                     </div>
                   </AlertDialogContent>
                 </AlertDialog>}
@@ -443,24 +426,19 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
 
 function BatchGuide({ kind, disabled, start }: { kind: BatchMode; disabled: boolean; start(): void }) {
   const deleting = kind === "delete"
-  const Icon = deleting ? Trash2 : CalendarPlus
   return (
     <Dialog presentation="auto" onOpenChange={(open, details) => {
       if (!open && details.returnValue === "start") start()
     }}>
-      <DialogTrigger render={<Button />} className="basic-button" data-tone={deleting ? "danger" : "primary"} disabled={disabled}>
-        <Icon size={18} aria-hidden="true" />{deleting ? "批次刪除" : "批次新增"}
-      </DialogTrigger>
+      <DialogTrigger render={<Button />} className={styles.secondary} disabled={disabled}>{deleting ? "批次刪除" : "批次新增"}</DialogTrigger>
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>{deleting ? "批次刪除班次" : "批次新增班次"}</DialogTitle>
         <DialogDescription className={styles.description}>
           {deleting ? "選取有排班記錄的日期，核對筆數後清為未排。" : "一次為同一位人員排多個日期。已排日期會保留，勾選覆蓋才會替換。"}
         </DialogDescription>
         <div className={styles.actions}>
-          <DialogClose className="basic-button"><X size={18} aria-hidden="true" />取消</DialogClose>
-          <DialogClose className="basic-button" data-tone="primary" value="start">
-            <CalendarDays size={18} aria-hidden="true" />開始選日期
-          </DialogClose>
+          <DialogClose className={styles.cancel}>取消</DialogClose>
+          <DialogClose className={styles.secondary} value="start">開始選日期</DialogClose>
         </div>
       </DialogContent>
     </Dialog>
@@ -572,11 +550,11 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
               <strong>目前班次</strong>
               <p>{rosterEntrySummary(initial, shifts)}</p>
             </div>
-            <Button type="button" className="basic-button" data-tone="danger" disabled={saving} onClick={async () => {
+            <Button type="button" className={styles.clearShift} disabled={saving} onClick={async () => {
               setError("")
               const problem = await save(null, false, false)
               if (problem) setError(problem)
-            }}><Trash2 size={18} aria-hidden="true" />清為未排</Button>
+            }}>清為未排</Button>
           </div>
         )}
         <Select items={choices.map((shift) => ({ value: shift.code, label: rosterShiftTitle(shift) }))}
@@ -587,7 +565,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
           applyDefaults(choice)
         }}>
           <SelectLabel className={panel.label}>班別</SelectLabel>
-          <SelectTrigger ref={shiftTrigger} className={`basic-button ${styles.select}`} aria-required="true"
+          <SelectTrigger ref={shiftTrigger} className={styles.select} aria-required="true"
             aria-invalid={missingShift} aria-describedby={missingShift ? errorId : undefined}>
             <SelectValue /><ChevronDown size={20} aria-hidden="true" />
           </SelectTrigger>
@@ -616,8 +594,8 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
             <div className={styles.shiftTiming} data-time-invalid={timeConflict || undefined}>
               <div className={styles.shiftTimingHeader}>
                 <h3 className={styles.sectionHeading}>排定時段</h3>
-                {selected.defaults.length > 0 && <Button type="button" className="basic-button" onClick={() => applyDefaults(selected)}>
-                  <RotateCcw size={18} aria-hidden="true" />套用班別預設
+                {selected.defaults.length > 0 && <Button type="button" className={styles.timingAction} onClick={() => applyDefaults(selected)}>
+                  套用班別預設
                 </Button>}
               </div>
               <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
@@ -635,15 +613,15 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
                         issueId={description} change={(value) => changeSegment(segment.key, value)} />
                       <TimeFields kind="end" index={index} date={date} segment={segment}
                         issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      {segments.length > 1 && <Button type="button" className={`basic-button ${styles.alignStart}`} data-tone="danger" onClick={() => {
+                      {segments.length > 1 && <Button type="button" className={styles.timingAction} onClick={() => {
                         updateForm()
                         setSegments((items) => items.filter((item) => item.key !== segment.key))
-                      }}><Trash2 size={18} aria-hidden="true" />移除第 {index + 1} 段</Button>}
+                      }}>移除第 {index + 1} 段</Button>}
                     </fieldset>
                   </Fragment>
                 )
               })}
-              <Button type="button" className={`basic-button ${styles.alignStart}`} onClick={() => {
+              <Button type="button" className={styles.timingAction} onClick={() => {
                 updateForm()
                 setSegments((items) => [...items, { key: items[items.length - 1].key + 1, ...blankSegment }])
               }}><Plus size={18} aria-hidden="true" />新增時段</Button>
@@ -675,13 +653,13 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
           }}>{(!timeConflict && error) || dismissMessage}</p>}
       </div>
       <div className={styles.actionRow + " " + styles.formActions}>
-        <DialogClose render={<Button focusableWhenDisabled />} className="basic-button" disabled={saving}>
+        <DialogClose render={<Button focusableWhenDisabled />} data-tone="neutral" disabled={saving}>
           <X size={17} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
         </DialogClose>
-        <Button className="basic-button" data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
+        <Button data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
           <Save size={17} aria-hidden="true" /><span>儲存班次</span>
         </Button>
-        {canContinue && <Button className="basic-button" data-tone="primary" type="submit" value="next" disabled={saving} focusableWhenDisabled>
+        {canContinue && <Button data-tone="next" type="submit" value="next" disabled={saving} focusableWhenDisabled>
           <ArrowRight size={17} aria-hidden="true" /><span>儲存並編下一日</span>
         </Button>}
       </div>
@@ -733,7 +711,7 @@ function TimeFields({ kind, index, date, segment, issueId, change }: {
           if (value === "same" || value === "next") change({ [nextDay]: value === "next" })
         }}>
         <SelectLabel className="sr-only">{title}日期，第 {index + 1} 段</SelectLabel>
-        <SelectTrigger className={`basic-button ${styles.select} ${styles.dateSelect}`} aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
+        <SelectTrigger className={`${styles.select} ${styles.dateSelect}`} aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
           <SelectValue /><ChevronDown size={16} aria-hidden="true" />
         </SelectTrigger>
         <SelectContent className={panel.options} sideOffset={4}>
@@ -771,7 +749,7 @@ function TimePart({ label, name, placeholder, value, options, issueId, onChange 
       itemToLabel={(item) => item} presentation="auto" required
       onValueChange={(next) => { if (next !== null) onChange(next) }}>
       <SelectLabel className="sr-only">{label}</SelectLabel>
-      <SelectTrigger className={`basic-button ${styles.select} ${styles.timePart}`}
+      <SelectTrigger className={`${styles.select} ${styles.timePart}`}
         aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
         <SelectValue /><ChevronDown size={14} aria-hidden="true" />
       </SelectTrigger>

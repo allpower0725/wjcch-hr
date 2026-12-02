@@ -1,7 +1,6 @@
 "use client"
 
-import { Button } from "@ui-sdk/react/button"
-import { CircleAlert, MessageCircle, RotateCcw, ShieldCheck } from "lucide-react"
+import { ArrowRight, CircleAlert, ShieldCheck } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { LineBinding } from "./auth-client"
 import { LoadingFeedback } from "./loading-state"
@@ -117,15 +116,13 @@ export function LiffVerification({ liffId, binding = false, returnTo = "/", scen
       {state.status === "login" && (
         <div className="flow-form">
           {state.reauthorize && <p className="form-note">請重新取得 LINE 授權，再完成驗證。</p>}
-          <Button className="basic-button basic-button--auth" data-tone="primary" onClick={() => void login(state.reauthorize)}>
-            {state.reauthorize ? "重新取得 LINE 授權" : "使用 LINE 驗證"}<MessageCircle size={18} aria-hidden="true" />
-          </Button>
+          <button className="button primary" onClick={() => void login(state.reauthorize)}>
+            {state.reauthorize ? "重新取得 LINE 授權" : "使用 LINE 驗證"}<ArrowRight size={18} aria-hidden="true" />
+          </button>
         </div>
       )}
       {state.status === "error" && (
-        <Button className="basic-button" data-tone="primary" onClick={() => window.location.reload()}>
-          <RotateCcw size={18} aria-hidden="true" />重試
-        </Button>
+        <button className="button primary" onClick={() => window.location.reload()}>重試<ArrowRight size={18} aria-hidden="true" /></button>
       )}
     </div>
   )

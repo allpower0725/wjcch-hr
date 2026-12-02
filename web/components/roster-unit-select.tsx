@@ -68,7 +68,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
         startTransition(() => router.replace(`${review ? "/roster/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>
         <SelectLabel className={styles.label}>{review ? "簽核單位" : "排班單位"}</SelectLabel>
-        <SelectTrigger className={`basic-button ${styles.trigger}`} title={selected?.label}>
+        <SelectTrigger className={styles.trigger} title={selected?.label}>
           <SelectValue className={styles.triggerValue}>{() => selected?.name}</SelectValue>
           <ChevronDown className={styles.chevron} size={16} aria-hidden="true" />
         </SelectTrigger>

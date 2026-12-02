@@ -16,10 +16,10 @@ export type PortalEmployee = {
   scope: string
 }
 
-function AccountInfo({ employee, home }: { employee: PortalEmployee; home: boolean }) {
+function AccountInfo({ employee }: { employee: PortalEmployee }) {
   return (
     <Popover openOnHover delay={200} closeDelay={180} presentation="auto">
-      <PopoverTrigger className={home ? "account-trigger" : "basic-button basic-button--icon"}>
+      <PopoverTrigger className="account-trigger">
         <UserRound size={21} aria-hidden="true" />
         <span className="sr-only">個人資訊</span>
         <span className="account-trigger-details">
@@ -31,7 +31,7 @@ function AccountInfo({ employee, home }: { employee: PortalEmployee; home: boole
       <PopoverContent className="account-popover" align="end" sideOffset={8} collisionPadding={12}>
         <div className="account-panel-header">
           <PopoverTitle className="account-title">個人資訊</PopoverTitle>
-          <PopoverClose className={home ? "account-close" : "basic-button basic-button--icon"} aria-label="關閉個人資訊">
+          <PopoverClose className="account-close" aria-label="關閉個人資訊">
             <X size={20} aria-hidden="true" />
           </PopoverClose>
         </div>
@@ -50,13 +50,12 @@ function AccountInfo({ employee, home }: { employee: PortalEmployee; home: boole
   )
 }
 
-export function AppShell({ children, employee, hosted = false, database = false, identitySwitch, home = false }: {
+export function AppShell({ children, employee, hosted = false, database = false, identitySwitch }: {
   children: ReactNode
   employee: PortalEmployee | null
   hosted?: boolean
   database?: boolean
   identitySwitch?: IdentitySwitchView
-  home?: boolean
 }) {
   return (
     <>
@@ -68,12 +67,12 @@ export function AppShell({ children, employee, hosted = false, database = false,
             <span className="brand-name">人力資源管理系統</span>
           </PortalLink>
           {employee && <div className="header-actions">
-            <AccountInfo employee={employee} home={home} />
-            <LogoutButton database={database} home={home} />
+            <AccountInfo employee={employee} />
+            <LogoutButton database={database} />
           </div>}
         </div>
       </header>
-      {identitySwitch && <RosterIdentityBanner view={identitySwitch} home={home} />}
+      {identitySwitch && <RosterIdentityBanner view={identitySwitch} />}
       <RosterIdentityScope view={identitySwitch}>{children}</RosterIdentityScope>
       <footer className="site-footer site-width">
         <span>人力資源管理系統</span>
