@@ -183,12 +183,13 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
 }) {
   const isDraft = member.status === "draft" || member.status === "returned"
   const late = isDraft && approval.late
+  const statusLabel = member.status === "submitted" ? "已送出 · 尚未生效" : approvalMemberStatusLabels[member.status]
 
   return (
     <section className={`${panel.panel} ${styles.footer}`} aria-label={`${employeeName}的班表送出進度`}>
       <div className={styles.heading}>
         <h2 className={styles.title}>班表送出</h2>
-        <span className={panel.count} role="status">{approvalMemberStatusLabels[member.status]}</span>
+        <span className={panel.count} role="status">{statusLabel}</span>
       </div>
       <p>截止日 <time dateTime={approval.dueDate}>{approval.dueDate}</time> 24:00
         {late && <span className={styles.warning}> · 已逾期，仍可送出</span>}</p>
@@ -221,13 +222,15 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
         const person = [step.employee ?? "待分派", title, actingLabel !== title && actingLabel].filter(Boolean).join(" · ")
         const actionLabel = aggregation && step.action === "approve" && step.departmentIds && !step.departmentIds.includes(1)
           ? "彙整" : approvalStepActionLabels[step.action]
+        const statusLabel = current ? "目前關卡"
+          : step.action !== "decide" && step.employee ? approvalStatusLabels[step.status] : undefined
+        const stepLabel = !current && step.action === "approve" && step.status === "waiting" && step.employee
+          ? `待${actionLabel}` : [actionLabel, statusLabel].filter(Boolean).join(" · ")
         return <li key={step.position} className={styles.step} aria-current={current ? "step" : undefined}>
           <div className={styles.stepBody}>
             <strong>{step.units.join("、")}</strong>
             <p>{person}</p>
-            <p className={styles.meta}>{actionLabel}{current && " · 目前關卡"}
-              {!current && step.action !== "decide" && step.employee && approvalStatusLabels[step.status] &&
-                ` · ${approvalStatusLabels[step.status]}`}</p>
+            <p className={styles.meta}>{stepLabel}</p>
           </div>
         </li>
       })}

@@ -133,8 +133,9 @@ function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex;
           <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}&from=inbox`}>
             {card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit}
           </PortalLink>
-          <p>{card.notice ? noticeLabel : card.status === "submitted" ? "待簽核" : approvalStatusLabels[card.status]}
-            {" · 第 "}{card.version} 版{card.late && " · 逾期送出"}</p>
+          <p>第 {card.version} 版{card.notice ? ` · ${noticeLabel}` : card.status === "submitted"
+            ? "待您簽核 · 尚未生效" : ` · ${approvalStatusLabels[card.status]}`}
+            {card.late && " · 逾期送出"}</p>
           {card.blockReason && <p className={styles.warning}>{card.blockReason}</p>}
         </li>)}
       </ul>}
