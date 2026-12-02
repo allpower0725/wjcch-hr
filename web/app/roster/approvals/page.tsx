@@ -4,7 +4,6 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
-import { ApprovalInboxCount } from "../../../components/approval-inbox-count"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { ApprovalAction, ApprovalMonthNavigation, ApprovalSteps } from "../../../components/roster-approval-actions"
@@ -128,7 +127,7 @@ function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex;
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-inbox-title">
       <div className={styles.heading}>
         <h2 className={styles.title} id="approval-inbox-title">{inboxTitle}</h2>
-        <ApprovalInboxCount count={count} />
+        <span className={panel.count}>{count} 件</span>
       </div>
       {count === 0 ? <p>這個月份沒有可送出、待簽核或知會的班表。</p> : <ul className={styles.items}>
         {readyUnits.map((unit) => <li key={`unit-${unit.id}`} className={styles.item}>
