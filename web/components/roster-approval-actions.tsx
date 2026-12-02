@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, CircleX, CornerUpLeft, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
@@ -21,6 +21,11 @@ import { LoadingFeedback } from "./loading-state"
 import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
+
+const actionIcons = {
+  memberSubmit: Send, aggregate: Send, approve: Check, returnMember: CornerUpLeft,
+  return: CornerUpLeft, withdraw: Undo2, memberWithdraw: Undo2, reject: CircleX,
+} satisfies Record<ApprovalPost["action"], typeof Send>
 
 const actionDescription: Record<ApprovalPost["action"], string> = {
   memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
@@ -59,7 +64,8 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   const pending = inFlight || refreshing
   const action = request.action
   const label = approvalActionLabels[action]
-  const primary = action === "memberSubmit" || action === "aggregate" || action === "approve"
+  const Icon = actionIcons[action]
+  const tone = action === "reject" ? "danger" : action === "memberSubmit" || action === "aggregate" || action === "approve" ? "primary" : undefined
   const reasonRequired = action === "returnMember" || action === "return" || action === "reject"
   const chooseHospitalAction = Boolean(needsHospitalAction && (action === "approve" || action === "aggregate"))
 
@@ -115,9 +121,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       else resetDialog()
     }}>
       <LoadingFeedback message={pending ? "正在處理班表簽核…" : undefined} />
-      <DialogTrigger render={<Button />} type="button" className={styles.action} data-primary={primary}
+      <DialogTrigger render={<Button />} type="button" className="basic-button" data-tone={tone}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
-        disabled={disabled || pending}>{label}</DialogTrigger>
+        disabled={disabled || pending}><Icon size={18} aria-hidden="true" />{label}</DialogTrigger>
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
         {subject && <p className={styles.subject}>{subject}</p>}
@@ -151,9 +157,12 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
           </Field>}
           {error && <p role="alert" className="notice error">{error}</p>}
           <div className={styles.actions}>
-            <DialogClose render={<Button />} type="button" className={styles.action} disabled={pending}>取消</DialogClose>
-            <Button type="submit" className={styles.action} data-primary="true" disabled={pending}
-              focusableWhenDisabled>確認{label}</Button>
+            <DialogClose render={<Button />} type="button" className="basic-button" disabled={pending}>
+              <X size={18} aria-hidden="true" />取消
+            </DialogClose>
+            <Button type="submit" className="basic-button" data-tone={tone === "danger" ? tone : "primary"} disabled={pending} focusableWhenDisabled>
+              <Icon size={18} aria-hidden="true" />確認{label}
+            </Button>
           </div>
         </form>
       </DialogContent>
@@ -252,7 +261,7 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
         <Field className={styles.monthField}>
           <FieldLabel className={panel.label}>班表月份</FieldLabel>
           <div className={`${monthStyles.monthNav} ${styles.monthControls}`}>
-            <Button type="button" className={monthStyles.navButton} aria-label="上個月"
+            <Button type="button" className="basic-button basic-button--icon" aria-label="上個月"
               disabled={pending || !validRosterMonth(previous)} onClick={() => navigate(previous)}>
               <ChevronLeft size={20} aria-hidden="true" />
             </Button>
@@ -270,7 +279,7 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
                 if (!validRosterMonth(input.value)) setInvalid(true)
                 else if (input.type === "text") navigate(input.value)
               }} />
-            <Button type="button" className={monthStyles.navButton} aria-label="下個月"
+            <Button type="button" className="basic-button basic-button--icon" aria-label="下個月"
               disabled={pending || !validRosterMonth(next)} onClick={() => navigate(next)}>
               <ChevronRight size={20} aria-hidden="true" />
             </Button>

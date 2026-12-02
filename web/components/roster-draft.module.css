@@ -9,17 +9,12 @@
   line-height: 1.35;
 }
 
-.select {
+.select:global(.basic-button) {
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid #71879e;
-  border-radius: 0.625rem;
-  background: #f5f9fe;
+  justify-content: space-between;
+  flex-wrap: nowrap;
   color: var(--ink);
-  font: inherit;
   text-align: start;
 }
 
@@ -116,20 +111,7 @@
 
 .switch [data-slot="segmented-control-item"] {
   min-inline-size: 0;
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.5rem;
-  color: var(--muted);
-  font: inherit;
-  font-weight: 650;
-  white-space: normal;
-}
-
-.switch [data-checked] {
-  background: var(--white);
-  color: var(--blue-hover);
-  box-shadow: 0 1px 3px #17355324;
+  padding-inline: 0.375rem;
 }
 
 .toolbar {
@@ -206,31 +188,7 @@
   text-align: center;
 }
 
-.navButton,
-.cancel {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-inline-size: 3rem;
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid #8ba2ba;
-  border-radius: 0.75rem;
-  background: var(--white);
-  color: var(--blue-hover);
-  font: inherit;
-  font-weight: 650;
-}
-
-.navButton {
-  inline-size: 48px;
-  min-inline-size: 48px;
-  min-block-size: 48px;
-  padding: 0;
-}
-
-.periodToggle {
+.periodToggle:global(.basic-button) {
   display: none;
 }
 
@@ -239,10 +197,8 @@
     display: none;
   }
 
-  .periodToggle {
+  .periodToggle:global(.basic-button) {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
     gap: 0.125rem;
   }
 }
@@ -261,9 +217,6 @@
     padding-inline: 0.125rem;
   }
 
-  .periodToggle svg {
-    display: none;
-  }
 }
 
 .calendar {
@@ -291,16 +244,11 @@
   font-weight: 650;
 }
 
-.day {
+.day:global(.basic-button) {
   inline-size: 100%;
   min-inline-size: 0;
   block-size: 100%;
   padding: 0;
-  border: 2px solid transparent;
-  border-radius: 0.625rem;
-  background: #f7faff;
-  color: var(--ink);
-  font: inherit;
   font-variant-numeric: tabular-nums;
 }
 
@@ -314,8 +262,12 @@
   line-height: 1.2;
 }
 
-.day[data-today] {
-  text-decoration: none;
+.dayLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 0.125rem;
 }
 
 .day[data-today] .dateNumber,
@@ -339,27 +291,10 @@
   }
 }
 
-.day[data-weekend="true"] {
-  background: #f2f2fa;
+.day[data-weekend="true"]:not(:hover, [data-selected]) {
+  background: #f6f6fb;
 }
-
-.day[data-outside] {
-  background: transparent;
-}
-
-.day:hover,
-.day[data-selected] {
-  background: var(--blue-pale);
-}
-
-.day[data-selected] {
-  border-color: var(--blue);
-  color: var(--blue-hover);
-  font-weight: 700;
-}
-
 .day:focus-visible {
-  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -454,29 +389,6 @@
   overflow-wrap: break-word;
 }
 
-.secondary,
-.danger {
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid #71879e;
-  border-radius: 0.75rem;
-  background: var(--white);
-  color: var(--blue-hover);
-  font: inherit;
-  font-weight: 650;
-  white-space: normal;
-}
-
-.danger {
-  border-color: #a64b55;
-  color: #882d32;
-}
-
-.secondary:disabled,
-.danger:disabled {
-  opacity: 0.6;
-}
 
 .detailHeader {
   display: flex;
@@ -709,20 +621,13 @@
   background: #ecf4ff;
 }
 
-.dayLink {
+.dayLink:global(.basic-button) {
   display: grid;
   place-content: center;
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 3rem;
-  block-size: auto;
+  gap: 0.125rem;
   padding: 0.125rem;
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
-  background: #f3f6fb;
-  color: var(--blue-hover);
-  font: inherit;
-  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
@@ -732,10 +637,6 @@
   overflow-wrap: anywhere;
 }
 
-.dayLink[aria-pressed="true"] {
-  border-color: var(--blue);
-  background: var(--blue-pale);
-}
 
 @container roster (min-width: 54rem) {
   .weekDates,
@@ -847,39 +748,8 @@
   margin-block-start: 0.125rem;
 }
 
-.timingAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.alignStart {
   justify-self: start;
-  gap: 0.25rem;
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.625rem;
-  background: var(--blue-pale);
-  color: var(--blue-hover);
-  font: inherit;
-  font-weight: 650;
-}
-
-.timingAction:hover {
-  background: #dfedfd;
-}
-
-.clearShift {
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid #a64b55;
-  border-radius: 0.625rem;
-  background: var(--white);
-  color: #882d32;
-  font: inherit;
-}
-
-.clearShift:hover:not(:disabled) {
-  background: #fbeef0;
 }
 
 .dialog {
@@ -1045,75 +915,14 @@
 
 .actionRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 0.3125rem;
-}
-
-.actionRow > button {
-  --action-background: #e3ebf5;
-  --action-hover: #d5e2f2;
-  --action-text: var(--blue-hover);
-
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: center;
-  justify-content: center;
-  gap: 0.1875rem 0.375rem;
-  min-inline-size: 48px;
-  min-block-size: 3rem;
-  block-size: auto;
-  padding: 0.375rem;
-  border: 0;
-  border-radius: 0.625rem;
-  background: var(--action-background);
-  color: var(--action-text);
-  font: inherit;
-  font-weight: 650;
-  line-height: 1.25;
-  text-align: center;
-  white-space: normal;
-}
-
-.actionRow > button > svg {
-  flex: none;
-}
-
-.actionRow > button > span {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
 
 .actionRow > [data-tone="primary"],
 .actionRow > [data-tone="danger"] {
   flex: 1 1 auto;
-}
-
-.actionRow > [data-tone="primary"] {
-  --action-background: var(--blue);
-  --action-hover: var(--blue-hover);
-  --action-text: var(--white);
-}
-
-.actionRow > [data-tone="next"] {
-  --action-background: #d7e8fb;
-  --action-hover: #c8def7;
-}
-
-.actionRow > [data-tone="danger"] {
-  --action-background: #973b41;
-  --action-hover: #7d292e;
-  --action-text: var(--white);
-}
-
-.actionRow > button:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--action-hover);
-}
-
-.actionRow > button:disabled,
-.actionRow > button[aria-disabled="true"],
-.clearShift:disabled {
-  opacity: 0.6;
 }
 
 .formActions {

@@ -28,7 +28,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (!isLocalPrototypeHost(host)) return <HostedLiffLanding showEntry />
 
   const { entry, demo } = await searchParams
-  if (entry === "line") return <LineEntry scenario={demoSubject(demo) ?? "first"} />
+  if (entry === "line") return <LineEntry scenario={demoSubject(demo) ?? "first"} home />
 
   const identity = await currentIdentity()
   return identity ? <Dashboard identity={identity} /> : <PortalEntry />

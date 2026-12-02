@@ -90,7 +90,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
           <header className={panel.pageHeader}>
-            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={caseId ? `返回${rosterApprovalFeature.title}` : "返回工作台"}>
+            <Button className="basic-button basic-button--icon" render={<PortalLink href={back} />} aria-label={caseId ? `返回${rosterApprovalFeature.title}` : "返回工作台"}>
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
             <h1 className={panel.title}>{title}</h1>

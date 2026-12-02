@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
-import { ArrowRight, CircleAlert, Fingerprint, Link2, LogOut, ShieldCheck } from "lucide-react"
+import { Button } from "@ui-sdk/react/button"
+import { ArrowRight, CircleAlert, Fingerprint, Link2, LogOut, RotateCcw, ShieldCheck, X } from "lucide-react"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
 import { bindingFailureLimit, bindingMinutes } from "../lib/binding-policy"
@@ -45,7 +46,8 @@ const bindingMessages = {
   cancel: "正在取消綁定…",
 }
 
-export function LineBinding({ scenario, returnTo, database = false, verifiedAttempts, tunnel = false, pilot = false }: {
+export function LineBinding({ scenario, returnTo, database = false, verifiedAttempts, tunnel = false, pilot = false, home = false }: {
+  home?: boolean
   scenario: string; returnTo: string; database?: boolean; verifiedAttempts?: number; tunnel?: boolean; pilot?: boolean;
 }) {
   const verifiedByLiff = verifiedAttempts !== undefined
@@ -178,6 +180,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
     setError("")
   }
 
+  const primaryButton = home ? "button primary" : "basic-button basic-button--auth"
   const title = {
     open: "確認 LINE 身分", match: "驗證員工身分", bind: "確認 LINE 綁定",
   }[flow.step]
@@ -203,7 +206,9 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
         </div>
         {flow.step === "open" && (
           pending ? <p className="form-note">正在檢查 LINE 綁定狀態…</p> :
-            <button className="button primary" type="button" onClick={restart}>重新確認 LINE 身分<ArrowRight size={18} aria-hidden="true" /></button>
+            <Button className={primaryButton} data-tone="primary" onClick={restart}>
+              重新確認 LINE 身分{home ? <ArrowRight size={18} aria-hidden="true" /> : <RotateCcw size={18} aria-hidden="true" />}
+            </Button>
         )}
         {flow.step === "match" && (
           <form className="flow-form" action={endpoint} method="POST" onSubmit={verify} onInput={clearFieldError} autoComplete="off">
@@ -225,9 +230,9 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
               <input id="binding-birthdate" type="date" name="birthDate" required enterKeyHint="done"
                 aria-invalid={matchFailed} aria-describedby={matchFailed ? "verification-error" : undefined} />
             </div>
-            <button className="button primary" type="submit" aria-disabled={pending}>
-              {pending ? "比對中…" : "比對員工資料"}<ArrowRight size={18} aria-hidden="true" />
-            </button>
+            <Button className={primaryButton} data-tone="primary" type="submit" disabled={pending} focusableWhenDisabled>
+              {pending ? "比對中…" : "比對員工資料"}{home ? <ArrowRight size={18} aria-hidden="true" /> : <Fingerprint size={18} aria-hidden="true" />}
+            </Button>
             <p className="form-note" role="status">綁定限時 {bindingMinutes} 分鐘。目前剩餘 {remainingAttempts} 次比對機會。</p>
           </form>
         )}
@@ -238,20 +243,23 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
               <div><dt>員工帳號</dt><dd>{flow.employee.employeeNo}</dd></div>
               <div><dt>所屬單位</dt><dd>{flow.employee.department}</dd></div>
             </dl>
-            <button className="button primary" type="button" aria-disabled={pending} onClick={() => void send({ action: "confirm-binding" })}>
+            <Button className={primaryButton} data-tone="primary" disabled={pending} focusableWhenDisabled onClick={() => void send({ action: "confirm-binding" })}>
               {pending ? "綁定中…" : "確認並綁定"}<Link2 size={18} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
         )}
         {flow.step !== "open" && (
-          <button className="text-link" type="button" aria-disabled={pending} onClick={() => void send({ action: "cancel" })}>取消綁定</button>
+          <Button className={home ? "text-link" : "basic-button basic-button--cancel"} disabled={pending} focusableWhenDisabled
+            onClick={() => void send({ action: "cancel" })}>
+            {!home && <X size={18} aria-hidden="true" />}取消綁定
+          </Button>
         )}
       </div>
     </div>
   )
 }
 
-export function LogoutButton({ database = false }: { database?: boolean }) {
+export function LogoutButton({ database = false, home }: { database?: boolean; home: boolean }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
 
@@ -275,9 +283,9 @@ export function LogoutButton({ database = false }: { database?: boolean }) {
   return (
     <div className="logout-control">
       <LoadingFeedback message={pending ? "正在登出…" : undefined} />
-      <button className="logout" aria-disabled={pending} onClick={logout}>
+      <Button className={home ? "logout" : "basic-button"} disabled={pending} focusableWhenDisabled onClick={() => void logout()}>
         <LogOut size={17} aria-hidden="true" />{pending ? "登出中…" : "登出"}
-      </button>
+      </Button>
       {error && <span className="logout-error" role="alert">登出失敗，請重試。</span>}
     </div>
   )

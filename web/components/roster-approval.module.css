@@ -49,7 +49,7 @@
 .title { font-size: 1.125rem; }
 .warning { color: #842e34; font-weight: 650; }
 
-.action {
+.homeBannerAction {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,10 +67,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.action[data-primary="true"] { background: var(--blue); color: var(--white); border-color: transparent; }
-.action:hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(0.94); }
-.action:disabled, .action[aria-disabled="true"] { opacity: 0.6; }
-.action:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.homeBannerAction:hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(0.94); }
+.homeBannerAction:disabled, .homeBannerAction[aria-disabled="true"] { opacity: 0.6; }
+.homeBannerAction:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .input {
   inline-size: 100%;
   resize: vertical;

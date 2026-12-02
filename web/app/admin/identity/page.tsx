@@ -36,7 +36,7 @@ export default async function AdminIdentityPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
+            <Button className="basic-button basic-button--icon" render={<PortalLink href="/" />} aria-label="返回工作台">
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
             <h1 className={styles.title}>身分切換</h1>

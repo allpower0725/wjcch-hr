@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
+import { Button } from "@ui-sdk/react/button"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
@@ -49,9 +50,11 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
             </p>
           </div>
           <div className="entry-actions" data-reveal>
-            <PortalLink className="button primary" href={lineEntry}>
-              <MessageCircle size={20} aria-hidden="true" /> {hosted ? "使用 LINE 驗證" : "模擬從 LINE 進入"} <ArrowRight size={19} aria-hidden="true" />
-            </PortalLink>
+            <Button className={feature ? "basic-button" : "button primary"} data-tone={feature ? "primary" : undefined}
+              render={<PortalLink href={lineEntry} />}>
+              <MessageCircle size={20} aria-hidden="true" /> {hosted ? "使用 LINE 驗證" : "模擬從 LINE 進入"}
+              {!feature && <ArrowRight size={19} aria-hidden="true" />}
+            </Button>
             <p className="form-note">首次使用時，請先在 LINE 完成員工身分綁定。</p>
           </div>
           {!database && <details className="demo-scenarios">
@@ -81,11 +84,11 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
   )
 }
 
-export function LineEntry({ scenario, feature, database = false }: { scenario: string; feature?: Feature; database?: boolean }) {
+export function LineEntry({ scenario, feature, database = false, home = false }: { scenario: string; feature?: Feature; database?: boolean; home?: boolean }) {
   return (
     <AppShell employee={null}>
       <main id="main-content" tabIndex={-1} className="site-width binding-layout">
-        <LineBinding key={scenario + (feature?.slug ?? "/")} database={database} scenario={scenario} returnTo={feature ? "/" + feature.slug : "/"} />
+        <LineBinding key={scenario + (feature?.slug ?? "/")} database={database} scenario={scenario} returnTo={feature ? "/" + feature.slug : "/"} home={home} />
       </main>
     </AppShell>
   )
@@ -121,7 +124,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   const management = available.filter((item) => item.group !== "personal")
 
   return (
-    <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
+    <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch} home>
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
         <section className="features" aria-labelledby="personal-title">
@@ -174,7 +177,9 @@ export function FeaturePage({ identity, feature, database = false, hosted = fals
               </dl>
             </>
           ) : <p>您可以回到工作台，查看目前身分可使用的服務。</p>}
-          <PortalLink className="text-link" href="/"><ArrowLeft size={18} aria-hidden="true" />返回工作台</PortalLink>
+          <Button className="basic-button" render={<PortalLink href="/" />}>
+            <ArrowLeft size={18} aria-hidden="true" />返回工作台
+          </Button>
         </section>
       </AnimatedMain>
     </AppShell>

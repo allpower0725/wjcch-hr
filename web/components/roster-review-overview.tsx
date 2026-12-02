@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
+import { CalendarDays, ClipboardList } from "lucide-react"
 import { approvalMemberStatusLabels, reviewUnitStatusLabels, type ReviewMonth } from "../lib/roster-approval"
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
@@ -42,10 +43,14 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
                 const count = people.filter((person) => grouped.get(person.employeeId)?.has(cell.date)).length
                 const lanes = people.map((person) => workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes))
                   .filter((slots) => slots.length)
-                return <CalendarDay value={cell.date} className={calendar.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
+                return <CalendarDay value={cell.date} className={`basic-button ${calendar.day}`} data-tone="primary"
+                  data-weekend={dateWeekday(cell.date) % 6 === 0}
                   aria-label={`${rosterDateLabel(cell.date)}，${count}/${people.length} 人已填`}>
                   <span className={calendar.dayContent}>
-                    <span className={calendar.dateNumber}>{Number(cell.date.slice(8))}</span>
+                    <span className={calendar.dayLabel}>
+                      <CalendarDays size={12} aria-hidden="true" />
+                      <span className={calendar.dateNumber}>{Number(cell.date.slice(8))}</span>
+                    </span>
                     <span className={`${calendar.dayCount} ${styles.reviewDayCount}`} data-filled={count > 0}>
                       {count}/{people.length}
                     </span>
@@ -81,8 +86,10 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
             request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined }}
             needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
             subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} />}
-          {stage.caseId && <Button className={styles.action}
-            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
+          {stage.caseId && <Button className="basic-button"
+            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>
+            <ClipboardList size={18} aria-hidden="true" />查看簽核紀錄
+          </Button>}
         </div>}
       </section>}
     </>

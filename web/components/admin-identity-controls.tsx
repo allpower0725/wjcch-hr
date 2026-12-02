@@ -4,7 +4,7 @@ import { createContext, useContext, useState, type FormEvent, type ReactNode } f
 import { Button } from "@ui-sdk/react/button"
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator,
   ComboboxLabel, ComboboxList, ComboboxTrigger } from "@ui-sdk/react/combobox"
-import { Check, ChevronDown, LogOut, UserRoundCheck } from "lucide-react"
+import { Check, ChevronDown, LogOut, UserRoundCheck, UsersRound } from "lucide-react"
 import type { IdentitySwitchView, SwitchPerson } from "../lib/admin-identity"
 import { LoadingFeedback } from "./loading-state"
 import styles from "./admin-identity.module.css"
@@ -30,7 +30,7 @@ async function changeIdentity(input: { action: "start"; employeeId: number } | {
   window.location.assign("/")
 }
 
-export function RosterIdentityBanner({ view }: { view: IdentitySwitchView }) {
+export function RosterIdentityBanner({ view, home }: { view: IdentitySwitchView; home: boolean }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const person = "person" in view ? view.person : undefined
@@ -55,7 +55,7 @@ export function RosterIdentityBanner({ view }: { view: IdentitySwitchView }) {
           {person ? <p><strong>驗收身分</strong> {person.name} · {person.department}</p>
             : <p>{"error" in view ? view.error : "驗收身分已結束。"}</p>}
         </div>
-        <Button className={action.action} onClick={stop} disabled={pending}>
+        <Button className={home ? action.homeBannerAction : "basic-button"} onClick={stop} disabled={pending}>
           <LogOut size={16} aria-hidden="true" />切回本人
         </Button>
         {error && <p className={styles.error} role="alert">{error}</p>}
@@ -91,7 +91,7 @@ export function IdentitySwitchForm({ people }: { people: SwitchPerson[] }) {
         <ComboboxLabel className={panel.label}>驗收對象</ComboboxLabel>
         <div className={styles.inputRow}>
           <ComboboxInput className={action.input} placeholder="輸入姓名、員編或單位" />
-          <ComboboxTrigger render={<Button />} type="button" className={action.action} aria-label="顯示可切換的員工">
+          <ComboboxTrigger render={<Button />} type="button" className="basic-button basic-button--icon" aria-label="顯示可切換的員工">
             <ChevronDown size={18} aria-hidden="true" />
           </ComboboxTrigger>
         </div>
@@ -107,7 +107,9 @@ export function IdentitySwitchForm({ people }: { people: SwitchPerson[] }) {
       </Combobox>
       <p className={styles.help}>切換後，班表與簽核依所選員工的權限執行，處理紀錄會保留你的管理者身分。</p>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div><Button className={action.action} data-primary="true" type="submit" disabled={!target || pending}>切換驗收身分</Button></div>
+      <div><Button className="basic-button" data-tone="primary" type="submit" disabled={!target || pending}>
+        <UsersRound size={18} aria-hidden="true" />切換驗收身分
+      </Button></div>
       <LoadingFeedback message={pending ? "正在切換驗收身分…" : undefined} />
     </form>
   )
