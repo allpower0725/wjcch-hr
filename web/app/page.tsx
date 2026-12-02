@@ -21,7 +21,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       : access && "canOpen" in access && access.canOpen
     return identity
       ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
-          identitySwitch={switchView} showIdentitySwitch={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
+          identitySwitch={switchView} showAdminTools={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
           showRosterApproval={Boolean(canReview)} />
       : <PortalEntry database hosted={hosted} />
   }

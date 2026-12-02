@@ -1,16 +1,16 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { canOpenFeature, features, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
+import { canOpenFeature, dataInitializationFeature, features, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 
 type PortalIdentity = { employee: PortalEmployee }
 
 const featureIcons = {
   clock: Clock3, calendar: CalendarDays, clipboard: ClipboardList, user: UserRound,
-  chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2,
+  chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database,
 }
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
@@ -95,7 +95,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ? false : undefined} data-reveal>
+      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature || feature === dataInitializationFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -107,13 +107,13 @@ function FeatureCard({ feature }: { feature: Feature }) {
 }
 
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showIdentitySwitch = false, identitySwitch }: {
+  showAdminTools = false, identitySwitch }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
   showRoster?: boolean
   showRosterApproval?: boolean
-  showIdentitySwitch?: boolean
+  showAdminTools?: boolean
   identitySwitch?: IdentitySwitchView
 }) {
   const { employee } = identity
@@ -130,13 +130,14 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             {available.filter((item) => item.group === "personal").map((item) => <FeatureCard key={item.slug} feature={item} />)}
           </div>
         </section>
-        {(management.length > 0 || showRosterApproval || showIdentitySwitch) && (
+        {(management.length > 0 || showRosterApproval || showAdminTools) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
             {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
             <div className="feature-grid">
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
-              {showIdentitySwitch && <FeatureCard feature={identitySwitchFeature} />}
+              {showAdminTools && <FeatureCard feature={identitySwitchFeature} />}
+              {showAdminTools && <FeatureCard feature={dataInitializationFeature} />}
               {management.map((item) => <FeatureCard key={item.slug} feature={item} />)}
             </div>
           </section>
