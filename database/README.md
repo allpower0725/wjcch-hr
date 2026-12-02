@@ -155,3 +155,9 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 系統管理者可由工作台的「管理服務」進入「資料初始化」。執行「班表與簽核」前，請備份 [初始化函式列出的十張表](migrations/20261202032517_add_admin_roster_initialization.sql) 並在隔離庫驗證備份。初始化涵蓋全院所有月份，包括已生效班表與其簽核歷程。資料庫會在同一筆交易內執行清除，成功提交後若需復原，請先暫停排班與簽核寫入，再由維護者還原這十張表的資料。
 
 私密備份、驗證報告與開發封存都保留在 `.local/`，留在維護環境，不作為日常操作入口。
+
+## 班別時段版本
+
+班表日可引用已發布的班別時段版本，並以該日的台北日期還原時段。自訂班次的起訖存於 `hr.roster_shift_segment`。新的預設由維護者在交易中以 `hr` 執行 `hr.roster_publish_shift_type_version`，傳入班別代碼及各段從當日午夜起算的分鐘數。發布會切換該班別的目前版本，舊版仍可供原班表還原。
+
+套用版本化前備份 `hr.roster_shift_type`、`hr.roster_shift_type_segment`、`hr.roster_day` 及 `hr.roster_shift_segment`。若需回到原有結構，先用 `node database/tools/render-roster-shift-preset-rollback.cjs` 產生回復 SQL，在同版本的隔離庫驗證後，將 SQL 作為補償 migration 在單一交易執行。回復會重建每日時段、還原目前班別預設與原函式。核對每日起訖、送件快照和案件明細後，再恢復班表寫入。

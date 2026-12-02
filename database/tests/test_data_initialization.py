@@ -19,7 +19,7 @@ def test_roster_initialization_is_scoped_and_allows_new_submissions(org):
     assert initialize(conn, employee_login)["status"] == 403
 
     assert conn.execute("""SELECT hr.roster_draft_save(%s, %s, %s, %s, 0, ARRAY[%s::date],
-      'work', ARRAY[480,780], ARRAY[720,1020], 'A', NULL, false)""",
+      'work', ARRAY[480,790], ARRAY[720,1030], 'A', NULL, false)""",
                         (first, unit, first, MONTH, MONTH)).fetchone()[0]["revision"] == 1
     switch_token, switch_id = start(conn, admin_login, first)
     submitted = switch_request(conn, admin_login, switch_token, "memberSubmit", switchId=switch_id,
@@ -36,11 +36,13 @@ def test_roster_initialization_is_scoped_and_allows_new_submissions(org):
     assert stale["status"] == 409 and stale["counts"] == preview
 
     excluded = conn.execute("""SELECT (SELECT count(*) FROM hr.roster_shift_type),
+      (SELECT count(*) FROM hr.roster_shift_type_version), (SELECT count(*) FROM hr.roster_shift_type_segment),
       (SELECT count(*) FROM hr.approval_policy), (SELECT count(*) FROM hr.employee),
       (SELECT count(*) FROM hr.admin_identity_switch), (SELECT count(*) FROM hr.admin_identity_switch_action)""").fetchone()
     assert initialize(conn, admin_login, preview)["counts"] == preview
     assert initialize(conn, admin_login)["counts"] == dict.fromkeys(preview, 0)
     assert conn.execute("""SELECT (SELECT count(*) FROM hr.roster_shift_type),
+      (SELECT count(*) FROM hr.roster_shift_type_version), (SELECT count(*) FROM hr.roster_shift_type_segment),
       (SELECT count(*) FROM hr.approval_policy), (SELECT count(*) FROM hr.employee),
       (SELECT count(*) FROM hr.admin_identity_switch), (SELECT count(*) FROM hr.admin_identity_switch_action)""").fetchone() == excluded
 

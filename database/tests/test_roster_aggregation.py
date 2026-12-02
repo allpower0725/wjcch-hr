@@ -163,12 +163,12 @@ def test_batches_keep_drafts_and_merge_only_after_approval(org):
 
     def effective_people():
         return conn.execute("""SELECT d.employee_id,count(s.segment_no) FROM hr.roster_day AS d
-            JOIN hr.roster_version AS v USING(version_id) LEFT JOIN hr.roster_shift_segment AS s USING(roster_day_id)
+            JOIN hr.roster_version AS v USING(version_id) LEFT JOIN LATERAL hr.roster_day_segments(d) AS s ON true
             WHERE v.department_id=%s AND v.month_start=%s AND v.status='effective'
             GROUP BY d.employee_id ORDER BY d.employee_id""", (unit, MONTH)).fetchall()
 
     first_save = conn.execute("""SELECT hr.roster_draft_save(%s,%s,%s,%s,0,ARRAY[%s::date],
-        'work',ARRAY[480,780],ARRAY[720,1020],'X',NULL,false)""", (first, unit, first, MONTH, MONTH)).fetchone()[0]
+        'work',ARRAY[480,780],ARRAY[720,1020],'A',NULL,false)""", (first, unit, first, MONTH, MONTH)).fetchone()[0]
     assert first_save["revision"] == 1
     second_save = save_off_day(conn, second, unit, second, 1)
     first_submission = submit_person(conn, first, unit, first, second_save["revision"])["submissionId"]
@@ -207,6 +207,10 @@ def test_batches_keep_drafts_and_merge_only_after_approval(org):
     assert not request(conn, reviewer, "approve", caseId=final_case, position=2, hospitalAction="approve")["effective"]
     assert request(conn, hospital, "approve", caseId=final_case, position=3)["effective"]
     assert effective_people() == [(first, 2), (second, 0)]
+    assert conn.execute("""SELECT count(DISTINCT d.shift_type_version_id),count(s.roster_day_id)
+        FROM hr.roster_day AS d JOIN hr.roster_version AS v USING(version_id)
+        LEFT JOIN hr.roster_shift_segment AS s USING(roster_day_id)
+        WHERE v.department_id=%s AND d.employee_id=%s AND d.shift_code='A'""", (unit, first)).fetchone() == (1, 0)
     assert not overview()["stage"]["canSubmit"]
     assert member(conn, first, unit, first)["steps"][-1]["status"] == "notified"
     assert member(conn, reviewer, unit, reviewer)["canEdit"]
