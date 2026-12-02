@@ -16,7 +16,7 @@ import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatus
   type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
 import { offsetMonth } from "../../../lib/roster-calendar"
-import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../../lib/roster-draft"
 import panel from "../../../components/roster-workspace.module.css"
 import styles from "../../../components/roster-approval.module.css"
@@ -59,8 +59,11 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const details = caseId
     ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId }, employeeNo).catch(() => unavailable)
     : null
-  const list = caseId ? null
-    : await rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month: defaultMonth }, employeeNo).catch(() => unavailable)
+  const readHomeWorkspace = () => readRosterWorkspace(mode, employeeNo, null).catch(() => undefined)
+  const [list, initialWorkspace] = await Promise.all([
+    caseId ? null : rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month: defaultMonth }, employeeNo).catch(() => unavailable),
+    !caseId && unit === undefined ? readHomeWorkspace() : undefined,
+  ])
   if ((list && ("error" in list ? list.status === 403 || list.status === 404 : !list.canOpen)) ||
       (details && "error" in details && (details.status === 403 || details.status === 404))) notFound()
 
@@ -68,8 +71,12 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
   const index = list && !("error" in list) ? list : null
   const month = detail?.month ?? defaultMonth
   const units = detail?.units ?? index?.units ?? []
-  const selected = unit === undefined ? units[0] : units.find((item) => item.id === Number(unit))
-  if (unit !== undefined && !selected && (detail || index)) notFound()
+  const requestedUnit = unit === undefined ? undefined : units.find((item) => item.id === Number(unit))
+  if (detail && unit !== undefined && !requestedUnit) notFound()
+  const homeWorkspace = !caseId && !requestedUnit && units.length > 0
+    ? unit === undefined ? initialWorkspace : await readHomeWorkspace()
+    : undefined
+  const selected = requestedUnit ?? units.find((item) => item.id === homeWorkspace?.selectedUnitId) ?? units[0]
   const initialDate = validRosterDate(date) && date.startsWith(`${month}-`) ? date
     : today.startsWith(`${month}-`) ? today : `${month}-01`
   const overview = selected
@@ -97,7 +104,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
           </header>
           {!fromInbox && (selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
             {selected && <RosterUnitSelect units={units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />}
-            {!caseId ? <ApprovalMonthNavigation key={month} month={month} />
+            {!caseId ? <ApprovalMonthNavigation key={month} month={month} unitId={selected?.id} />
               : <p className={styles.caseMonth}><strong className={panel.label}>班表月份</strong><time dateTime={month}>{month.replace("-", "年")}月</time></p>}
           </section>}
           {error && "error" in error && <p className="notice error" role="alert">{error.error}</p>}

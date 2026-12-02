@@ -235,7 +235,7 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
   )
 }
 
-export function ApprovalMonthNavigation({ month }: { month: string }) {
+export function ApprovalMonthNavigation({ month, unitId }: { month: string; unitId?: number }) {
   const router = useRouter()
   const issueId = useId()
   const [value, setValue] = useState(month)
@@ -246,7 +246,9 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
 
   function navigate(target: string) {
     if (validRosterMonth(target) && target !== month && !pending) {
-      startNavigation(() => router.push(`/roster/approvals?month=${target}`))
+      const search = new URLSearchParams({ month: target })
+      if (unitId !== undefined) search.set("unit", String(unitId))
+      startNavigation(() => router.push(`/roster/approvals?${search}`))
     }
   }
 
@@ -258,6 +260,7 @@ export function ApprovalMonthNavigation({ month }: { month: string }) {
         if (validRosterMonth(value)) navigate(value)
         else setInvalid(true)
       }}>
+        {unitId !== undefined && <input type="hidden" name="unit" value={unitId} />}
         <Field className={styles.monthField}>
           <FieldLabel className={panel.label}>班表月份</FieldLabel>
           <div className={`${monthStyles.monthNav} ${styles.monthControls}`}>
