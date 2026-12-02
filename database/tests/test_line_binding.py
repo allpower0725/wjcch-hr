@@ -261,3 +261,93 @@ def test_binding_storage_and_functions_are_private(isolated_db):
         WHERE r.rolname IN ('hr_collector', 'anon', 'authenticated', 'service_role') AND n.nspname = 'hr'
           AND p.proname IN ('begin_line_login', 'verify_line_employee', 'confirm_line_binding', 'line_login_identity')
     """).fetchone() == (4, True)
+
+
+def test_cloud_enrollment_uses_actual_employee_and_current_assignment(isolated_db):
+    conn = isolated_db
+    employee, employee_no, employee_document, unit = synthetic_employee(conn)
+    manager, manager_no, manager_document, other_unit = synthetic_employee(conn)
+    peer, *_ = synthetic_employee(conn)
+    conn.execute("""
+        INSERT INTO hr.department(department_id, name) OVERRIDING SYSTEM VALUE
+        VALUES (1, 'Synthetic hospital') ON CONFLICT (department_id) DO NOTHING
+    """)
+    conn.execute("UPDATE hr.department SET parent_id = 1 WHERE department_id IN (%s, %s)", (unit, other_unit))
+    conn.execute("UPDATE hr.employee SET department_id = %s WHERE employee_id IN (%s, %s)", (unit, manager, peer))
+    conn.execute(
+        "INSERT INTO hr.department_manager(department_id, employee_id, role) VALUES (%s, %s, 'head')",
+        (unit, manager),
+    )
+
+    def enroll(document, expected_no):
+        pending, login = token_hash(), token_hash()
+        subject = f"U{uuid4().hex}"
+        assert conn.execute("SELECT outcome FROM hr.line_web_pilot_begin(%s, %s)", (subject, pending)).fetchone() == (
+            "binding_required",
+        )
+        assert conn.execute("SELECT hr.line_web_pilot_confirm(%s, %s)", (pending, login)).fetchone() == (
+            "match_required",
+        )
+        assert conn.execute(
+            "SELECT outcome, employee_no FROM hr.line_web_pilot_match(%s, %s, %s)",
+            (pending, document, BIRTH_DATE + timedelta(days=1)),
+        ).fetchone() == ("mismatch", None)
+        assert conn.execute(
+            "SELECT outcome, employee_no FROM hr.line_web_pilot_match(%s, %s, %s)",
+            (pending, document, BIRTH_DATE),
+        ).fetchone() == ("matched", expected_no)
+        return subject, pending, login
+
+    subject, employee_pending, employee_login = enroll(employee_document, employee_no)
+    _, manager_pending, manager_login = enroll(manager_document, manager_no)
+    for pending, login in ((employee_pending, employee_login), (manager_pending, manager_login)):
+        assert conn.execute("SELECT hr.line_web_pilot_confirm(%s, %s)", (pending, login)).fetchone() == (
+            "authenticated",
+        )
+    _, duplicate_pending, duplicate_login = enroll(employee_document, employee_no)
+    assert conn.execute("SELECT hr.line_web_pilot_confirm(%s, %s)", (duplicate_pending, duplicate_login)).fetchone() == (
+        "binding_conflict",
+    )
+    assert conn.execute("SELECT outcome FROM hr.line_web_pilot_begin(%s, %s)", (subject, token_hash())).fetchone() == (
+        "authenticated",
+    )
+
+    def scope(login, requested_unit=None):
+        return conn.execute("SELECT * FROM hr.roster_web_pilot_workspace(%s, %s)", (login, requested_unit)).fetchone()
+
+    assert conn.execute("SELECT hr.line_web_pilot_staff_role(%s)", (employee_login,)).fetchone() == ("employee",)
+    assert conn.execute("SELECT hr.line_web_pilot_staff_role(%s)", (manager_login,)).fetchone() == ("department",)
+    assert [person["employeeId"] for person in scope(employee_login)[3]] == [employee]
+    assert {person["employeeId"] for person in scope(manager_login)[3]} == {employee, manager, peer}
+    assert scope(manager_login, other_unit)[2:] == (None, [])
+    conn.execute("UPDATE hr.department_manager SET end_date = CURRENT_DATE - 1 WHERE employee_id = %s", (manager,))
+    assert conn.execute("SELECT hr.line_web_pilot_staff_role(%s)", (manager_login,)).fetchone() == ("employee",)
+    assert [person["employeeId"] for person in scope(manager_login)[3]] == [manager]
+
+    conn.execute(
+        "UPDATE hr.employee SET employment_status = 'resigned', resign_date = CURRENT_DATE WHERE employee_id = %s",
+        (employee,),
+    )
+    assert conn.execute("SELECT * FROM hr.line_web_pilot_identity(%s)", (employee_login,)).fetchone() is None
+    assert scope(employee_login) is None
+    assert conn.execute("SELECT outcome FROM hr.line_web_pilot_begin(%s, %s)", (subject, token_hash())).fetchone() == (
+        "ineligible",
+    )
+    conn.execute("SELECT hr.line_web_pilot_end(%s)", (manager_login,))
+    assert scope(manager_login) is None
+
+
+def test_cloud_line_functions_reject_sessions_from_other_providers(isolated_db):
+    conn = isolated_db
+    _, _, document, _ = synthetic_employee(conn)
+    pending, login = token_hash(), token_hash()
+    start(conn, f"synthetic-{uuid4()}", "line", pending)
+    assert conn.execute("SELECT outcome FROM hr.line_web_pilot_match(%s, %s, %s)", (pending, document, BIRTH_DATE)).fetchone() == (
+        "expired",
+    )
+    assert verify(conn, pending, document)[0] == "matched"
+    assert conn.execute("SELECT hr.line_web_pilot_confirm(%s, %s)", (pending, login)).fetchone() == (None,)
+    assert confirm(conn, pending, login) == "authenticated"
+    assert conn.execute("SELECT * FROM hr.line_web_pilot_identity(%s)", (login,)).fetchone() is None
+    conn.execute("SELECT hr.line_web_pilot_end(%s)", (login,))
+    assert logged_in(conn, login) is not None

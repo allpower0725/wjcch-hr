@@ -92,15 +92,15 @@ if ($tunnel.Name -eq 'ngrok.exe' -and $tunnel.CommandLine -match '127\.0\.0\.1:3
 2. 在手機登出，再從桌機的本機 HTTPS 入口使用同一個 LINE 帳號登入。兩端應顯示相同員編，登入時會略過首次比對。
 3. 結束驗收後，可停止 3101 服務。若要回到合成資料模式，先移除 `HR_LINE_PILOT`，再啟動原先的隧道版本。
 
-## Vercel 正式名冊驗收
+## Vercel 全院試用
 
-Vercel 專案 `web` 以 `web/` 為建置目錄。[開發用 LIFF Endpoint](https://web-three-coral-4cwibhtp88.vercel.app/liff) 與 [班表入口](https://web-three-coral-4cwibhtp88.vercel.app/roster) 共用既有 LINE 驗證。啟用後，獲准的 LINE 帳號首次登入須重新比對正式員工資料並確認 P271 綁定。完成後，由維護端核對有效綁定並新增初始管理者授權。
+Vercel 專案 `web` 以 `web/` 為建置目錄。[LIFF 入口](https://web-three-coral-4cwibhtp88.vercel.app/liff) 與 [班表入口](https://web-three-coral-4cwibhtp88.vercel.app/roster) 共用 LINE 驗證。首次登入以證件號碼和出生日期比對正式人事資料，確認後建立 LINE 綁定。在職與留職停薪員工可登入。主管權限依當下有效的主管指派判定，系統管理權限依既有授權判定。
 
 驗收不同員工或主管的班表權限時，以 P271 的 LINE 帳號登入，在首頁管理服務開啟「身分切換」，以姓名、員編或單位找出在職的驗收對象，再按「切換驗收身分」。對象可以尚未綁定 LINE。頁首會顯示本次驗收身分，按「切回本人」即可結束。切換的編輯、送出、彙整及簽核均以正式名冊的權限執行，並寫入正式庫，案件歷程會標明實際操作的管理者。管理者授權本身的測試仍可依 [P271 角色切換](../database/README.md#p271-角色切換) 操作。
 
-Vercel 專案的 Production 環境設定 `HR_LINE_PILOT_HOST`、`LINE_LIFF_ID` 和 `LINE_LOGIN_CHANNEL_ID`，並將 `HR_LINE_PILOT_SUBJECT_SHA256`、`HR_LINE_PILOT_DATABASE_URL` 和 `HR_LINE_PILOT_DATABASE_CA` 設為伺服器端設定。其中資料庫 URL 使用正式 Supabase 的交易連線池以及專用角色 `hr_web_pilot`，憑證驗證保持啟用。網頁與 LINE 都使用相同域名和短效登入 Cookie。Preview 部署與其他主機名稱不會啟用正式名冊。
+Vercel 專案的 Production 環境設定 `HR_LINE_PILOT_HOST`、`LINE_LIFF_ID` 和 `LINE_LOGIN_CHANNEL_ID`，並將 `HR_LINE_PILOT_DATABASE_URL` 和 `HR_LINE_PILOT_DATABASE_CA` 設為伺服器端設定。資料庫 URL 使用正式 Supabase 的交易連線池以及專用角色 `hr_web_pilot`，憑證驗證保持啟用。網頁與 LINE 都使用相同域名和短效登入 Cookie。Preview 部署與其他主機名稱不會啟用正式名冊。
 
-正式庫已套用 LINE 綁定、管理者授權及班表草稿 migration，逐支核對並登錄 `db_migrations.hr`。`database/tools/render-line-web-pilot.cjs` 使用 Node.js 24 提供 `lineWebPilotFunctions` 與 `rosterWebPilotDraftFunctions`，分別產生限定帳號的登入及名冊 SQL，以及草稿讀取與儲存 SQL。Vercel 專用角色 `hr_web_pilot` 僅可執行獲授權的函式。
+先在隔離庫驗證並套用 `open_line_employee_enrollment` migration，再部署 Vercel 網頁。Vercel 專用角色 `hr_web_pilot` 僅可執行獲授權的函式。若需回復單人驗收，回復上一版 Vercel 部署和原本的 `HR_LINE_PILOT_SUBJECT_SHA256` 設定，並從維護備份還原登入與名冊函式。若 LINE Login 頻道已發布，應從應用程式控制存取。
 
 「身分切換」需先套用 `add_admin_identity_switch` migration，再更新網頁部署。每次操作以原 LINE 登入工作階段、管理者授權和驗收對象核對權限。正式案件或班表版本可從 `hr.admin_identity_switch_action` 依月份、單位及案件編號追查。回復時先停用新版入口並結束作用中的切換，保留稽核資料供核對。
 

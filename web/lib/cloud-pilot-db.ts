@@ -1,6 +1,5 @@
 import "server-only"
 
-import { createHash } from "node:crypto"
 import { Pool, type QueryResultRow } from "pg"
 
 const projectRef = "tbulauezaixdjzdcqsem"
@@ -11,12 +10,7 @@ export function cloudPilotEnabled(host: string | null) {
   return process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production"
     && Boolean(host && host === process.env.HR_LINE_PILOT_HOST?.trim())
     && Boolean(process.env.HR_LINE_PILOT_DATABASE_URL && process.env.HR_LINE_PILOT_DATABASE_CA)
-    && /^[a-f0-9]{64}$/.test(process.env.HR_LINE_PILOT_SUBJECT_SHA256 ?? "")
     && Boolean(process.env.LINE_LIFF_ID && process.env.LINE_LOGIN_CHANNEL_ID)
-}
-
-export function isApprovedCloudPilotSubject(subject: string) {
-  return createHash("sha256").update(subject).digest("hex") === process.env.HR_LINE_PILOT_SUBJECT_SHA256
 }
 
 function makeCloudPilotPool() {

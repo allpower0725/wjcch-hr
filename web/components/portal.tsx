@@ -3,7 +3,7 @@ import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { canOpenFeature, dataInitializationFeature, features, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
+import { canOpenFeature, dataInitializationFeature, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 
 type PortalIdentity = { employee: PortalEmployee }
@@ -45,7 +45,7 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
             <p className="entry-label"><span />院內員工服務</p>
             <h1>人資工作台</h1>
             <p className="entry-description">
-              {feature ? "使用已綁定的 LINE 身分開啟「" + feature.title + "」。" : "使用已綁定的 LINE 身分，開啟院內打卡、班表與申請服務。"}
+              {feature ? "使用已綁定的 LINE 身分開啟「" + feature.title + "」。" : "使用 LINE 帳號登入人資工作台，使用院內班表服務。"}
             </p>
           </div>
           <div className="entry-actions" data-reveal>
@@ -117,20 +117,19 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   identitySwitch?: IdentitySwitchView
 }) {
   const { employee } = identity
-  const available = features.filter((item) => (item !== rosterFeature || showRoster) && canOpenFeature(employee.role, item))
-  const management = available.filter((item) => item.group !== "personal")
-
   return (
     <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
-        <section className="features" aria-labelledby="personal-title">
-          <h2 id="personal-title">個人服務</h2>
-          <div className="feature-grid">
-            {available.filter((item) => item.group === "personal").map((item) => <FeatureCard key={item.slug} feature={item} />)}
-          </div>
-        </section>
-        {(management.length > 0 || showRosterApproval || showAdminTools) && (
+        {showRoster && (
+          <section className="features" aria-labelledby="personal-title">
+            <h2 id="personal-title">個人服務</h2>
+            <div className="feature-grid">
+              <FeatureCard feature={rosterFeature} />
+            </div>
+          </section>
+        )}
+        {(showRosterApproval || showAdminTools) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
             {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
@@ -138,7 +137,6 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
               {showAdminTools && <FeatureCard feature={identitySwitchFeature} />}
               {showAdminTools && <FeatureCard feature={dataInitializationFeature} />}
-              {management.map((item) => <FeatureCard key={item.slug} feature={item} />)}
             </div>
           </section>
         )}

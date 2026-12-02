@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { cookies } from "next/headers"
 import { Pool, type QueryResultRow } from "pg"
-import { cloudPilotEnabled, isApprovedCloudPilotSubject, queryCloudPilot } from "./cloud-pilot-db"
+import { cloudPilotEnabled, queryCloudPilot } from "./cloud-pilot-db"
 import { linePilotQueries } from "./line-pilot-queries"
+import type { Role } from "./features"
 import { isLocalPrototypeHost, localLineTunnelOrigin } from "./prototype-host"
 
 export type LineTestMode = "local" | "tunnel" | "cloud" | "pilot" | "cloud-pilot"
@@ -73,7 +74,7 @@ function makePool(mode: ExistingLineMode) {
 const shared = globalThis as typeof globalThis & { hrLineTestPools?: Partial<Record<ExistingLineMode, Pool>> }
 
 type EmployeeRow = { employee_no: string; employee_name: string; department: string }
-type IdentityRow = EmployeeRow & { is_admin?: boolean }
+type IdentityRow = EmployeeRow & { is_admin?: boolean; staff_role?: "department" | "executive" | "employee" }
 type BindingRow = { outcome: string; deadline: Date | null; attempts_remaining: number | null }
 type MatchRow = BindingRow & Partial<EmployeeRow>
 
@@ -104,7 +105,6 @@ export function lineWebTokenHash(value: string | undefined) {
 
 export async function openLineTest(mode: LineTestMode, subject: string, hash: Buffer) {
   if (mode === "cloud-pilot") {
-    if (!isApprovedCloudPilotSubject(subject)) return { outcome: "pilot_denied", deadline: null, attempts_remaining: null }
     return await queryCloudPilot<BindingRow>("SELECT * FROM hr.line_web_pilot_begin($1, $2)", [subject, hash])
       ?? { outcome: "ineligible", deadline: null, attempts_remaining: null }
   }
@@ -150,16 +150,19 @@ export async function endLineTest(mode: LineTestMode, hash: Buffer | undefined) 
 export async function currentLineTestIdentity(mode: LineTestMode) {
   const hash = lineWebTokenHash((await cookies()).get(lineCookieNames(mode).session)?.value)
   if (!hash) return
-  const employee = mode === "cloud-pilot" ? await queryCloudPilot<IdentityRow>("SELECT * FROM hr.line_web_pilot_identity($1)", [hash])
+  const employee = mode === "cloud-pilot" ? await queryCloudPilot<IdentityRow>(
+    "SELECT i.*, hr.line_web_pilot_staff_role($1) AS staff_role FROM hr.line_web_pilot_identity($1) AS i", [hash],
+  )
     : mode === "pilot" ? await pilotQuery<IdentityRow>(linePilotQueries.identity, [hash])
     : await query<IdentityRow>(mode, mode === "local"
       ? "SELECT i.*, hr.line_web_local_admin_status($1) AS is_admin FROM hr.line_web_test_identity($1) AS i"
       : "SELECT * FROM hr.line_web_test_identity($1)", [hash])
   if (!employee) return
-  const isAdmin = employee.is_admin === true
+  const role: Role = employee.is_admin === true ? "admin" : employee.staff_role ?? "employee"
+  const scope = role === "admin" ? "全院單位" : role === "employee" ? "本人" : "授權單位"
 
   return { employee: {
     employeeNo: employee.employee_no, name: employee.employee_name, department: employee.department,
-    role: isAdmin ? "admin" as const : "employee" as const, scope: isAdmin ? "全院單位" : "本人",
+    role, scope,
   } }
 }
