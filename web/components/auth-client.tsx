@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Button } from "@ui-sdk/react/button"
 import { ArrowRight, CircleAlert, Fingerprint, Link2, LogOut, ShieldCheck } from "lucide-react"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
@@ -275,9 +276,9 @@ export function LogoutButton({ database = false }: { database?: boolean }) {
   return (
     <div className="logout-control">
       <LoadingFeedback message={pending ? "正在登出…" : undefined} />
-      <button className="logout" aria-disabled={pending} onClick={logout}>
+      <Button className="logout" disabled={pending} focusableWhenDisabled onClick={() => void logout()}>
         <LogOut size={17} aria-hidden="true" />{pending ? "登出中…" : "登出"}
-      </button>
+      </Button>
       {error && <span className="logout-error" role="alert">登出失敗，請重試。</span>}
     </div>
   )
