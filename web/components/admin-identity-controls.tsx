@@ -4,9 +4,10 @@ import { createContext, useContext, useState, type FormEvent, type ReactNode } f
 import { Button } from "@ui-sdk/react/button"
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator,
   ComboboxLabel, ComboboxList, ComboboxTrigger } from "@ui-sdk/react/combobox"
-import { Check, ChevronDown, LogOut, UserRoundCheck } from "lucide-react"
+import { Check, ChevronDown, LogOut, UserRoundCheck, UsersRound } from "lucide-react"
 import type { IdentitySwitchView, SwitchPerson } from "../lib/admin-identity"
 import { LoadingFeedback } from "./loading-state"
+import buttons from "./action-button.module.css"
 import styles from "./admin-identity.module.css"
 import panel from "./roster-workspace.module.css"
 import action from "./roster-approval.module.css"
@@ -107,7 +108,9 @@ export function IdentitySwitchForm({ people }: { people: SwitchPerson[] }) {
       </Combobox>
       <p className={styles.help}>切換後，班表與簽核依所選員工的權限執行，處理紀錄會保留你的管理者身分。</p>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div><Button className={action.action} data-primary="true" type="submit" disabled={!target || pending}>切換驗收身分</Button></div>
+      <div><Button className={buttons.basic} data-tone="primary" type="submit" disabled={!target || pending}>
+        <UsersRound size={17} aria-hidden="true" /><span>切換驗收身分</span>
+      </Button></div>
       <LoadingFeedback message={pending ? "正在切換驗收身分…" : undefined} />
     </form>
   )

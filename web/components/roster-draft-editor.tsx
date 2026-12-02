@@ -14,7 +14,7 @@ import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Eraser, Plus, Save, Trash2, X } from "lucide-react"
+  CircleAlert, Eraser, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
@@ -30,6 +30,7 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
+import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
 
@@ -360,13 +361,13 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             <div className={styles.batchPanel}>
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
               <div className={styles.actionRow}>
-                <Button data-tone="neutral" onClick={() => setBatchDates(monthDays.filter((date) =>
+                <Button className={batch === "add" ? buttons.basic : undefined} data-tone="neutral" onClick={() => setBatchDates(monthDays.filter((date) =>
                   batch === "add" ? dateWeekday(date) >= 1 && dateWeekday(date) <= 5 : personDays?.has(date),
                 ))}><CalendarDays size={17} aria-hidden="true" /><span>{batch === "add" ? "選取週間" : "選取已排"}</span></Button>
-                <Button data-tone="neutral" disabled={!batchDates.length} onClick={() => setBatchDates([])}>
+                <Button className={batch === "add" ? buttons.basic : undefined} data-tone="neutral" disabled={!batchDates.length} onClick={() => setBatchDates([])}>
                   <Eraser size={17} aria-hidden="true" /><span>清除選取</span>
                 </Button>
-                {batch === "add" ? <Button data-tone="primary" disabled={!batchDates.length} onClick={() => openEditor(batchDates)}>
+                {batch === "add" ? <Button className={buttons.basic} data-tone="primary" disabled={!batchDates.length} onClick={() => openEditor(batchDates)}>
                   <CalendarPlus size={17} aria-hidden="true" /><span>設定班次（{batchDates.length} 日）</span>
                 </Button> : <AlertDialog onOpenChange={(open, details) => {
                   if (!open && details.returnValue === "confirm") {
@@ -426,19 +427,26 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
 
 function BatchGuide({ kind, disabled, start }: { kind: BatchMode; disabled: boolean; start(): void }) {
   const deleting = kind === "delete"
+  const Icon = deleting ? Trash2 : CalendarPlus
   return (
     <Dialog presentation="auto" onOpenChange={(open, details) => {
       if (!open && details.returnValue === "start") start()
     }}>
-      <DialogTrigger render={<Button />} className={styles.secondary} disabled={disabled}>{deleting ? "批次刪除" : "批次新增"}</DialogTrigger>
+      <DialogTrigger render={<Button />} className={buttons.basic} data-tone={deleting ? "danger" : "primary"} disabled={disabled}>
+        <Icon size={17} aria-hidden="true" /><span>{deleting ? "批次刪除" : "批次新增"}</span>
+      </DialogTrigger>
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>{deleting ? "批次刪除班次" : "批次新增班次"}</DialogTitle>
         <DialogDescription className={styles.description}>
           {deleting ? "選取有排班記錄的日期，核對筆數後清為未排。" : "一次為同一位人員排多個日期。已排日期會保留，勾選覆蓋才會替換。"}
         </DialogDescription>
         <div className={styles.actions}>
-          <DialogClose className={styles.cancel}>取消</DialogClose>
-          <DialogClose className={styles.secondary} value="start">開始選日期</DialogClose>
+          <DialogClose className={deleting ? styles.cancel : buttons.basic} data-tone={deleting ? undefined : "neutral"}>
+            {!deleting && <X size={17} aria-hidden="true" />}<span>取消</span>
+          </DialogClose>
+          <DialogClose className={deleting ? styles.secondary : buttons.basic} data-tone={deleting ? undefined : "primary"} value="start">
+            {!deleting && <CalendarDays size={17} aria-hidden="true" />}<span>開始選日期</span>
+          </DialogClose>
         </div>
       </DialogContent>
     </Dialog>
@@ -538,6 +546,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
     }
   }
 
+  const timingButtonClass = batch ? `${styles.timingAction} ${buttons.basic}` : styles.timingAction
   const timingAlert = timeError && <p id={timeErrorId} className={styles.timeError}
     role="alert" tabIndex={-1} data-time-error><CircleAlert size={18} aria-hidden="true" />{timeError}</p>
 
@@ -594,8 +603,9 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
             <div className={styles.shiftTiming} data-time-invalid={timeConflict || undefined}>
               <div className={styles.shiftTimingHeader}>
                 <h3 className={styles.sectionHeading}>排定時段</h3>
-                {selected.defaults.length > 0 && <Button type="button" className={styles.timingAction} onClick={() => applyDefaults(selected)}>
-                  套用班別預設
+                {selected.defaults.length > 0 && <Button type="button" className={timingButtonClass}
+                  data-tone={batch ? "neutral" : undefined} onClick={() => applyDefaults(selected)}>
+                  {batch && <RotateCcw size={17} aria-hidden="true" />}<span>套用班別預設</span>
                 </Button>}
               </div>
               <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
@@ -613,10 +623,10 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
                         issueId={description} change={(value) => changeSegment(segment.key, value)} />
                       <TimeFields kind="end" index={index} date={date} segment={segment}
                         issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      {segments.length > 1 && <Button type="button" className={styles.timingAction} onClick={() => {
+                      {segments.length > 1 && <Button type="button" className={timingButtonClass} data-tone={batch ? "danger" : undefined} onClick={() => {
                         updateForm()
                         setSegments((items) => items.filter((item) => item.key !== segment.key))
-                      }}>移除第 {index + 1} 段</Button>}
+                      }}>{batch && <Trash2 size={17} aria-hidden="true" />}<span>移除第 {index + 1} 段</span></Button>}
                     </fieldset>
                   </Fragment>
                 )
@@ -653,10 +663,10 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
           }}>{(!timeConflict && error) || dismissMessage}</p>}
       </div>
       <div className={styles.actionRow + " " + styles.formActions}>
-        <DialogClose render={<Button focusableWhenDisabled />} data-tone="neutral" disabled={saving}>
+        <DialogClose render={<Button focusableWhenDisabled />} className={batch ? buttons.basic : undefined} data-tone="neutral" disabled={saving}>
           <X size={17} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
         </DialogClose>
-        <Button data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
+        <Button className={batch ? buttons.basic : undefined} data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
           <Save size={17} aria-hidden="true" /><span>儲存班次</span>
         </Button>
         {canContinue && <Button data-tone="next" type="submit" value="next" disabled={saving} focusableWhenDisabled>

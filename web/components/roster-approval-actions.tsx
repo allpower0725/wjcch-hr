@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, CornerUpLeft, Send } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
@@ -18,6 +18,7 @@ import {
 import { offsetMonth } from "../lib/roster-calendar"
 import { validRosterMonth } from "../lib/roster-draft"
 import { LoadingFeedback } from "./loading-state"
+import buttons from "./action-button.module.css"
 import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
@@ -38,13 +39,14 @@ const hospitalActions: { value: HospitalAction; label: string; recipientLabel: s
   { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
-export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject }: {
+export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject, outlined }: {
   request: ApprovalPost
   disabled?: boolean
   late?: boolean
   needsHospitalAction?: boolean
   hospitalRecipient?: HospitalRecipient | null
   subject?: string
+  outlined?: boolean
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -60,6 +62,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   const action = request.action
   const label = approvalActionLabels[action]
   const primary = action === "memberSubmit" || action === "aggregate" || action === "approve"
+  const Icon = action === "approve" ? Check : action === "return" ? CornerUpLeft : Send
   const reasonRequired = action === "returnMember" || action === "return" || action === "reject"
   const chooseHospitalAction = Boolean(needsHospitalAction && (action === "approve" || action === "aggregate"))
 
@@ -115,9 +118,12 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       else resetDialog()
     }}>
       <LoadingFeedback message={pending ? "正在處理班表簽核…" : undefined} />
-      <DialogTrigger render={<Button />} type="button" className={styles.action} data-primary={primary}
+      <DialogTrigger render={<Button />} type="button" className={outlined ? buttons.basic : styles.action}
+        data-primary={outlined ? undefined : primary} data-tone={outlined ? (primary ? "primary" : "neutral") : undefined}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
-        disabled={disabled || pending}>{label}</DialogTrigger>
+        disabled={disabled || pending}>
+        {outlined ? <><Icon size={17} aria-hidden="true" /><span>{label}</span></> : label}
+      </DialogTrigger>
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
         {subject && <p className={styles.subject}>{subject}</p>}
@@ -192,7 +198,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
       {isDraft && member.canSubmit && !hasEntries && <p className={styles.meta}>請至少排定一天的班次或休息日。</p>}
       {isDraft && (member.canEdit || member.canSubmit) && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberSubmit", unitId, employeeId, month, revision }}
-          disabled={disabled || !hasEntries || !member.canSubmit} late={late} subject={employeeName} />
+          disabled={disabled || !hasEntries || !member.canSubmit} late={late} subject={employeeName} outlined />
       </div>}
       {member.canWithdraw && member.submissionId && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberWithdraw", submissionId: member.submissionId }}

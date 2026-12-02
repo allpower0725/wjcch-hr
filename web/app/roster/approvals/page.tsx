@@ -155,8 +155,9 @@ function ApprovalCase({ detail, showSummary }: { detail: ReviewCase; showSummary
   const actions = (position !== null && (canReview || canReturn) || detail.canWithdraw) ? (
     <div className={styles.actions}>
       {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
-        needsHospitalAction={detail.needsHospitalAction} hospitalRecipient={hospitalRecipient} />}
-      {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} />}
+        needsHospitalAction={detail.needsHospitalAction} hospitalRecipient={hospitalRecipient} outlined={!showSummary} />}
+      {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }}
+        outlined={!showSummary} />}
       {!aggregate && !unitCase && canReview && position !== null &&
         <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} />}
       {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} />}

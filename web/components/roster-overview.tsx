@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
 import type { RosterPerson } from "../lib/roster-db"
 import {
   concurrentStaffing, dateWeekday, dayMinutes, durationLabel, monthDates, offsetDate, rangeLabel, rosterDateLabel,
@@ -9,6 +9,7 @@ import {
 } from "../lib/roster-calendar"
 import { validRosterDate, type RosterShiftType } from "../lib/roster-draft"
 import panel from "./roster-workspace.module.css"
+import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
 export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate }: {
@@ -175,7 +176,9 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
   }), { work: 0, allowance: 0 })
   return (
     <Dialog presentation="auto">
-      <DialogTrigger render={<Button />} className={styles.secondary}>月結時數</DialogTrigger>
+      <DialogTrigger render={<Button />} className={buttons.basic} data-tone="neutral">
+        <Clock3 size={17} aria-hidden="true" /><span>月結時數</span>
+      </DialogTrigger>
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>月結時數</DialogTitle>
         <DialogDescription className={styles.description}>{unitName} · {month} · 排定工時</DialogDescription>
