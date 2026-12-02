@@ -127,7 +127,7 @@ function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex;
           <PortalLink href={`/roster/approvals?month=${month}&unit=${unit.id}#review-stage-title`}>
             {unit.name}
           </PortalLink>
-          <p>可送出{unit.received !== undefined && unit.total !== undefined && ` · ${unit.received}/${unit.total} 人已送出`}</p>
+          <p>可送出{Boolean(unit.batchSize) && ` · 本批 ${unit.batchSize} 人`}</p>
         </li>)}
         {cards.map((card) => <li key={card.caseId} className={styles.item}>
           <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}&from=inbox`}>

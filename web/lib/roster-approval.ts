@@ -64,7 +64,7 @@ export type ApprovalPost =
   | { action: "withdraw"; caseId: string }
   | { action: "memberSubmit"; unitId: number; employeeId: number; month: string; revision: number }
   | { action: "memberWithdraw"; submissionId: string }
-  | { action: "aggregate"; scope: "unit"; unitId: number; month: string; hospitalAction?: HospitalAction }
+  | { action: "aggregate"; scope: "unit"; unitId: number; month: string; batchKey?: string; hospitalAction?: HospitalAction }
   | { action: "returnMember"; submissionId: string; reason: string }
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
@@ -79,7 +79,7 @@ export type ApprovalRequest = ApprovalPost
 export type ApprovalFailure = { error: string; status: number }
 
 export type ReviewUnitStatus = ApprovalMemberStatus | "ready" | "awaitingUnit"
-export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number }
+export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number; batchSize?: number }
 
 export type ReviewIndex = {
   canOpen: boolean
@@ -101,6 +101,8 @@ export type ReviewMonth = {
     status: ReviewUnitStatus
     caseId: string | null
     canSubmit: boolean
+    batchSize?: number
+    batchKey?: string | null
     needsHospitalAction: boolean
     hospitalRecipient?: HospitalRecipient | null
     reason: string | null
@@ -116,7 +118,7 @@ export const isHospitalAction = (value: unknown): value is HospitalAction => val
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return
-  const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction } =
+  const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction, batchKey } =
     value as Record<string, unknown>
   if (action === "memberSubmit" && integer(unitId, 1) && integer(employeeId, 1) &&
       validRosterMonth(month) && integer(revision, 0)) {
@@ -124,8 +126,9 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   }
   if (action === "memberWithdraw" && approvalCaseId(submissionId)) return { action, submissionId }
   if (action === "aggregate" && scope === "unit" && integer(unitId, 1) && validRosterMonth(month) &&
-      (hospitalAction === undefined || isHospitalAction(hospitalAction))) {
-    return { action, scope, unitId, month, hospitalAction }
+      (hospitalAction === undefined || isHospitalAction(hospitalAction)) &&
+      (batchKey === undefined || (typeof batchKey === "string" && /^[0-9a-f]{32}$/.test(batchKey)))) {
+    return { action, scope, unitId, month, batchKey, hospitalAction }
   }
   if (action === "returnMember" && approvalCaseId(submissionId) &&
       typeof reason === "string" && reason.trim() && Array.from(reason).length <= 500) {
@@ -154,7 +157,7 @@ export const approvalActionLabels: Record<string, string> = {
 }
 
 export const reviewUnitStatusLabels: Record<ReviewUnitStatus, string> = {
-  draft: "待交齊", ready: "可送出", awaitingUnit: "待單位送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
+  draft: "尚無可送出班表", ready: "可送出", awaitingUnit: "待單位送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
 }
 export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = {
   draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",

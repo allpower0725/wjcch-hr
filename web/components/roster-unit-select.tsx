@@ -55,7 +55,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   const [pending, startTransition] = useTransition()
   const value = String(selectedId)
   const selected = units.find((unit) => unit.id === selectedId)
-  const options = review ? units : orderRosterUnits(units)
+  const options = orderRosterUnits(units)
   const items = options.map((unit) => ({ value: String(unit.id), label: unit.label }))
 
   const select = (
@@ -84,6 +84,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
                     <span>
                       {unit.received !== undefined && unit.total !== undefined && `${unit.received}/${unit.total} 人已送出 · `}
                       {reviewUnitStatusLabels[status]}
+                      {status === "ready" && Boolean(unit.batchSize) && ` · 本批 ${unit.batchSize} 人`}
                     </span>
                     <StatusIcon className={reviewStyles.reviewStatusIcon} data-status={status} size={18} aria-hidden="true" />
                   </span>}

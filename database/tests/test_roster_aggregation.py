@@ -100,7 +100,7 @@ def test_unit_submissions_follow_independent_route(org, hospital_action):
     assert not member(conn, first, pediatrics, first)["canEdit"]
     assert member(conn, second, pediatrics, second)["canEdit"]
     assert save_off_day(conn, manager, pediatrics, first, 1)["status"] == 409
-    assert aggregate(conn, manager, pediatrics)["status"] == 409
+    assert request(conn, manager, "reviewMonth", unitId=pediatrics, month="2026-12")["stage"]["batchSize"] == 1
 
     assert save_off_day(conn, manager, pediatrics, second, 1)["revision"] == 2
     second_id = submit_person(conn, manager, pediatrics, second, 2)["submissionId"]
@@ -141,6 +141,74 @@ def test_unit_submissions_follow_independent_route(org, hospital_action):
     assert member(conn, first, pediatrics, first)["status"] == "effective"
     assert conn.execute("""SELECT count(*) FROM hr.roster_approval_event
       WHERE case_id = %s AND action = 'notify'""", (lower,)).fetchone() == (int(hospital_action == "notify"),)
+
+
+def test_batches_keep_drafts_and_merge_only_after_approval(org):
+    conn, _, unit, hospital, reviewer, manager, first, second, _ = org
+    month = MONTH.strftime("%Y-%m")
+
+    def overview(actor=manager, case_id=None):
+        return request(conn, actor, "reviewMonth", unitId=unit, month=month, caseId=case_id)
+
+    def draft():
+        return conn.execute("SELECT revision,days FROM hr.roster_workspace_draft(%s,%s,%s)",
+                            (unit, MONTH, Jsonb([{"employeeId": employee} for employee in (first, second, reviewer)]))).fetchone()
+
+    def send(key):
+        return request(conn, manager, "aggregate", scope="unit", unitId=unit, month=month, batchKey=key)
+
+    def effective_people():
+        return conn.execute("""SELECT d.employee_id,count(s.segment_no) FROM hr.roster_day AS d
+            JOIN hr.roster_version AS v USING(version_id) LEFT JOIN hr.roster_shift_segment AS s USING(roster_day_id)
+            WHERE v.department_id=%s AND v.month_start=%s AND v.status='effective'
+            GROUP BY d.employee_id ORDER BY d.employee_id""", (unit, MONTH)).fetchall()
+
+    first_save = conn.execute("""SELECT hr.roster_draft_save(%s,%s,%s,%s,0,ARRAY[%s::date],
+        'work',ARRAY[480,780],ARRAY[720,1020],'X',NULL,false)""", (first, unit, first, MONTH, MONTH)).fetchone()[0]
+    assert first_save["revision"] == 1
+    second_save = save_off_day(conn, second, unit, second, 1)
+    first_submission = submit_person(conn, first, unit, first, second_save["revision"])["submissionId"]
+    first_stage = overview()["stage"]
+    assert first_stage["canSubmit"] and first_stage["batchSize"] == 1
+    first_case = send(first_stage["batchKey"])["caseId"]
+    assert overview(reviewer, first_case)["people"][0]["employeeId"] == first
+    assert len(overview(reviewer, first_case)["people"]) == 1
+    assert request(conn, first, "memberWithdraw", submissionId=first_submission)["status"] == 409
+    assert not overview()["stage"]["canSubmit"] and effective_people() == []
+    revision, days = draft()
+    assert {day["employeeId"] for day in days} == {first, second}
+    assert member(conn, second, unit, second)["canEdit"]
+    revised = save_off_day(conn, reviewer, unit, reviewer, revision)["revision"]
+    assert submit_person(conn, second, unit, second, revised)["submissionId"]
+    assert send(first_stage["batchKey"])["status"] == 409
+    assert request(conn, reviewer, "approve", caseId=first_case, position=2, hospitalAction="notify")["effective"]
+    assert effective_people() == [(first, 2)]
+
+    second_stage = overview()["stage"]
+    assert second_stage["canSubmit"] and second_stage["batchSize"] == 1
+    assert send(first_stage["batchKey"])["status"] == 409
+    second_case = send(second_stage["batchKey"])["caseId"]
+    assert effective_people() == [(first, 2)]
+    assert request(conn, manager, "withdraw", caseId=second_case)["caseId"] == second_case
+    assert overview()["stage"]["canSubmit"]
+    second_case = send(overview()["stage"]["batchKey"])["caseId"]
+    assert request(conn, reviewer, "return", caseId=second_case, position=2, reason="請核對")["caseId"] == second_case
+    assert member(conn, first, unit, first)["status"] == "effective"
+    assert member(conn, second, unit, second)["status"] == "returned"
+    assert effective_people() == [(first, 2)]
+    revision, days = draft()
+    assert {day["employeeId"] for day in days} == {first, second, reviewer}
+    assert submit_person(conn, second, unit, second, revision)["submissionId"]
+    final_case = send(overview()["stage"]["batchKey"])["caseId"]
+    assert not request(conn, reviewer, "approve", caseId=final_case, position=2, hospitalAction="approve")["effective"]
+    assert request(conn, hospital, "approve", caseId=final_case, position=3)["effective"]
+    assert effective_people() == [(first, 2), (second, 0)]
+    assert not overview()["stage"]["canSubmit"]
+    assert member(conn, first, unit, first)["steps"][-1]["status"] == "notified"
+    assert member(conn, reviewer, unit, reviewer)["canEdit"]
+    assert overview(hospital, first_case)["people"][0]["employeeId"] == first
+    assert overview(hospital, final_case)["people"][0]["employeeId"] == second
+    assert len(overview(hospital, final_case)["people"]) == 1
 
 
 def test_new_tables_require_server_entry_points(org):

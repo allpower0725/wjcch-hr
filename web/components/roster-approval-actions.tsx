@@ -25,9 +25,9 @@ import styles from "./roster-approval.module.css"
 const actionDescription: Record<ApprovalPost["action"], string> = {
   memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
   memberWithdraw: "取回後可以繼續編輯此人的班表。",
-  aggregate: "送出後會鎖定此單位的班表，並送到流程中的下一關。",
+  aggregate: "本批會納入可送出的個人班表，並送到下一關。",
   returnMember: "退回後，這位人員的班表可再次編輯及送出。",
-  withdraw: "取回後會保留送出紀錄，並恢復此單位的草稿。",
+  withdraw: "取回後會保留送出紀錄，並將本批班表移回草稿。",
   approve: "確認班表內容後核准本關。",
   return: "保留本次送出的版本，並退回原單位處理。",
   reject: "結束本案件並保留紀錄，原單位可重新編排。",
