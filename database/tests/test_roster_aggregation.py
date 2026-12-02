@@ -117,6 +117,10 @@ def test_unit_submissions_follow_independent_route(org, hospital_action):
     assert route[-1]["action"] == "decide"
     assert aggregate(conn, acting, rehab, hospital_action)["status"] == 409
     assert request(conn, manager, "aggregate", unitId=pediatrics, month="2026-12")["status"] == 409
+    stage = request(conn, manager, "reviewMonth", unitId=pediatrics, month="2026-12")["stage"]
+    assert not stage["canApproveOnSubmit"]
+    assert request(conn, manager, "aggregate", scope="unit", unitId=pediatrics, month="2026-12",
+                   batchKey=stage["batchKey"], approveOnSubmit=True)["status"] == 409
     lower = aggregate(conn, manager, pediatrics)["caseId"]
     assert request(conn, first, "memberWithdraw", submissionId=first_id)["status"] == 409
     assert request(conn, hospital, "approve", caseId=lower, position=2).get("status") in (403, 409)
@@ -292,6 +296,41 @@ def test_no_lower_supervisor_requires_hospital_approval(org):
     assert not receipt["effective"]
     assert request(conn, hospital, "approve", caseId=receipt["caseId"], position=1)["effective"]
     assert member(conn, employee, unit, employee)["status"] == "effective"
+
+
+@pytest.mark.parametrize("unit_is_hospital", [True, False])
+def test_hospital_signer_can_submit_and_approve_same_batch(org, unit_is_hospital):
+    conn, _, _, hospital, _, _, _, _, admin = org
+    if unit_is_hospital:
+        unit = 1
+        employee = hospital
+        conn.execute("UPDATE hr.employee SET department_id=1 WHERE employee_id=%s", (hospital,))
+    else:
+        unit = conn.execute("INSERT INTO hr.department(name,parent_id) VALUES ('Test directly overseen unit',1) RETURNING department_id").fetchone()[0]
+        employee = conn.execute("""INSERT INTO hr.employee(employee_no,name,department_id,hire_date)
+          VALUES ('RA-COMB','Test directly overseen staff',%s,'2000-01-01') RETURNING employee_id""", (unit,)).fetchone()[0]
+    assert save_off_day(conn, employee, unit, employee, 0)["revision"] == 1
+    assert submit_person(conn, employee, unit, employee, 1)["submissionId"]
+    stage = request(conn, hospital, "reviewMonth", unitId=unit, month="2026-12")["stage"]
+    assert stage["canSubmit"] and stage["canApproveOnSubmit"]
+    fields = dict(scope="unit", unitId=unit, month="2026-12", approveOnSubmit=True)
+    assert request(conn, hospital, "aggregate", **fields)["status"] == 409
+    assert request(conn, hospital, "aggregate", **fields, batchKey="0"*32)["status"] == 409
+    assert request(conn, admin, "aggregate", **fields, batchKey=stage["batchKey"])["status"] == 403
+    fields["batchKey"] = stage["batchKey"]
+    result = request(conn, hospital, "aggregate", **fields, reason="Fixture simultaneous sign-off")
+    assert result["effective"]
+    detail = request(conn, hospital, "reviewCase", caseId=result["caseId"])
+    assert detail["status"] == "effective" and len(detail["steps"]) == 1
+    assert detail["steps"][0]["status"] == "approved"
+    events = detail["events"]
+    assert [event["action"] for event in events] == ["submit", "approve", "effective"]
+    assert events[0]["at"] == events[1]["at"]
+    assert all(event["actorId"] == hospital for event in events)
+    assert events[1]["reason"] == "Fixture simultaneous sign-off"
+    assert request(conn, hospital, "aggregate", **fields)["status"] == 409
+    assert conn.execute("""SELECT count(*) FROM hr.roster_approval_case AS c JOIN hr.roster_version AS v USING(version_id)
+      WHERE v.department_id=%s AND v.month_start=%s""", (unit, MONTH)).fetchone() == (1,)
 
 
 def test_changed_assignment_cannot_capture_the_same_submission_twice(org):

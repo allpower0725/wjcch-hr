@@ -43,8 +43,20 @@ export type ApprovalDetail = ApprovalCard & {
   workflowMode?: "aggregate" | "unit"
   initiatedBy: string | null
   initiatorRole: string | null
-  events: { id: string; actor: string; action: string; at: string; reason: string | null; operatedBy?: string; operatorNo?: string }[]
+  events: ApprovalEvent[]
   days: { id: string; employee: string; date: string; shift: string; note: string | null; times: [string, string][] }[]
+}
+
+export type ApprovalEvent = {
+  id: string
+  actor: string
+  actorId?: number
+  action: string
+  at: string
+  reason: string | null
+  operatorId?: number
+  operatedBy?: string
+  operatorNo?: string
 }
 
 export type HospitalAction = "approve" | "notify"
@@ -64,7 +76,8 @@ export type ApprovalPost =
   | { action: "withdraw"; caseId: string }
   | { action: "memberSubmit"; unitId: number; employeeId: number; month: string; revision: number }
   | { action: "memberWithdraw"; submissionId: string }
-  | { action: "aggregate"; scope: "unit"; unitId: number; month: string; batchKey?: string; hospitalAction?: HospitalAction }
+  | { action: "aggregate"; scope: "unit"; unitId: number; month: string; batchKey?: string; hospitalAction?: HospitalAction;
+      approveOnSubmit?: true; reason?: string }
   | { action: "returnMember"; submissionId: string; reason: string }
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
@@ -101,6 +114,7 @@ export type ReviewMonth = {
     status: ReviewUnitStatus
     caseId: string | null
     canSubmit: boolean
+    canApproveOnSubmit?: boolean
     batchSize?: number
     batchKey?: string | null
     needsHospitalAction: boolean
@@ -118,7 +132,8 @@ export const isHospitalAction = (value: unknown): value is HospitalAction => val
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return
-  const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction, batchKey } =
+  const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction,
+    batchKey, approveOnSubmit } =
     value as Record<string, unknown>
   if (action === "memberSubmit" && integer(unitId, 1) && integer(employeeId, 1) &&
       validRosterMonth(month) && integer(revision, 0)) {
@@ -128,6 +143,11 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (action === "aggregate" && scope === "unit" && integer(unitId, 1) && validRosterMonth(month) &&
       (hospitalAction === undefined || isHospitalAction(hospitalAction)) &&
       (batchKey === undefined || (typeof batchKey === "string" && /^[0-9a-f]{32}$/.test(batchKey)))) {
+    if (approveOnSubmit !== undefined) {
+      if (approveOnSubmit !== true || batchKey === undefined || hospitalAction !== undefined ||
+          (reason !== undefined && (typeof reason !== "string" || Array.from(reason).length > 500))) return
+      return { action, scope, unitId, month, batchKey, approveOnSubmit, reason: reason?.trim() }
+    }
     return { action, scope, unitId, month, batchKey, hospitalAction }
   }
   if (action === "returnMember" && approvalCaseId(submissionId) &&

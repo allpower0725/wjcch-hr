@@ -114,3 +114,21 @@ def test_switch_cannot_be_reused_by_another_session_or_after_revocation(org):
     assert save(conn, admin_login, new_token, new_key, unit, first, 0)["status"] == 403
     assert switch_request(conn, admin_login, None, "stop")["ended"]
     assert conn.execute("SELECT count(*) FROM hr.admin_identity_switch_action").fetchone() == (0,)
+
+
+def test_combined_submission_keeps_the_actual_operator_on_all_events(org):
+    conn, _, _, hospital, _, _, _, _, admin = org
+    conn.execute("UPDATE hr.employee SET department_id=1 WHERE employee_id=%s", (hospital,))
+    assert save_off_day(conn, hospital, 1, hospital, 0)["revision"] == 1
+    assert submit_person(conn, hospital, 1, hospital, 1)["submissionId"]
+    login_hash = login(conn, admin)
+    token, key = start(conn, login_hash, hospital)
+    stage = switch_request(conn, login_hash, token, "reviewMonth", unitId=1, month="2026-12")["stage"]
+    result = switch_request(conn, login_hash, token, "aggregate", switchId=key, scope="unit",
+                            unitId=1, month="2026-12", batchKey=stage["batchKey"], approveOnSubmit=True)
+    assert result["effective"]
+    events = request(conn, hospital, "reviewCase", caseId=result["caseId"])["events"]
+    assert [event["action"] for event in events] == ["submit", "approve", "effective"]
+    assert all(event["actorId"] == hospital and event["operatorId"] == admin for event in events)
+    assert conn.execute("""SELECT count(*),count(DISTINCT identity_switch_action_id) FROM hr.roster_approval_event
+      WHERE case_id=%s AND identity_switch_action_id IS NOT NULL""", (result["caseId"],)).fetchone() == (3, 1)

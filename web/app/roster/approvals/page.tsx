@@ -13,7 +13,7 @@ import { AppShell } from "../../../components/shell"
 import { rosterApprovalFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
-  type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
+  type ApprovalEvent, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
 import { rosterApproval } from "../../../lib/roster-approval-db"
 import { offsetMonth } from "../../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../../lib/roster-db"
@@ -195,13 +195,35 @@ function ApprovalCase({ detail, showSummary }: { detail: ReviewCase; showSummary
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-events-title">
         <h2 className={styles.title} id="approval-events-title">處理紀錄</h2>
         <ul className={styles.items}>
-          {detail.events.map((event) => <li key={event.id} className={styles.item}>
-            <strong>{approvalActionLabels[event.action]} · {event.actor}</strong>
-            {event.operatedBy && <p>由 {event.operatedBy}{event.operatorNo && `（${event.operatorNo}）`} 以 {event.actor} 身分操作</p>}
-            <p>{timestamp.format(new Date(event.at))}{event.reason && ` · ${event.reason}`}</p>
-          </li>)}
+          {groupApprovalEvents(detail.events).map(({ event, approval }) => {
+            const singleOperation = approval?.at === event.at
+            const label = approval ? (singleOperation ? "送出並核准" : "送出與核准") : approvalActionLabels[event.action]
+            return <li key={event.id} className={styles.item}>
+              <strong>{label} · {event.actor}</strong>
+              {event.operatedBy && <p>由 {event.operatedBy}{event.operatorNo && `（${event.operatorNo}）`} 以 {event.actor} 身分操作</p>}
+              <p>{approval && !singleOperation && "送出 "}{timestamp.format(new Date(event.at))}{event.reason && ` · ${event.reason}`}</p>
+              {approval && (!singleOperation || approval.reason) && <p>
+                {singleOperation ? "核准意見" : `核准 ${timestamp.format(new Date(approval.at))}`}
+                {approval.reason && ` · ${approval.reason}`}
+              </p>}
+            </li>
+          })}
         </ul>
       </section>
     </>
   )
+}
+
+function groupApprovalEvents(events: ApprovalEvent[]) {
+  const entries: { event: ApprovalEvent; approval?: ApprovalEvent }[] = []
+  for (const event of events) {
+    const previous = entries.at(-1)
+    if (previous && !previous.approval && previous.event.action === "submit" && event.action === "approve" &&
+        event.actorId !== undefined && previous.event.actorId === event.actorId && previous.event.operatorId === event.operatorId) {
+      previous.approval = event
+    } else {
+      entries.push({ event })
+    }
+  }
+  return entries
 }

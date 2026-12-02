@@ -60,11 +60,12 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   const lock = useRef(false)
   const pending = inFlight || refreshing
   const action = request.action
-  const label = approvalActionLabels[action]
+  const approveOnSubmit = action === "aggregate" && request.approveOnSubmit === true
+  const label = approveOnSubmit ? "送出並核准" : approvalActionLabels[action]
   const primary = action === "memberSubmit" || action === "aggregate" || action === "approve"
   const Icon = action === "approve" ? Check : action === "return" ? CornerUpLeft : Send
   const reasonRequired = action === "returnMember" || action === "return" || action === "reject"
-  const chooseHospitalAction = Boolean(needsHospitalAction && (action === "approve" || action === "aggregate"))
+  const chooseHospitalAction = Boolean(needsHospitalAction && !approveOnSubmit && (action === "approve" || action === "aggregate"))
 
   function resetDialog() {
     setOpen(false)
@@ -86,7 +87,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
     }
 
     let operation = request
-    if ("reason" in operation) operation = { ...operation, reason: reason.trim() }
+    if ("reason" in operation || (operation.action === "aggregate" && operation.approveOnSubmit)) {
+      operation = { ...operation, reason: reason.trim() }
+    }
     if ((operation.action === "approve" || operation.action === "aggregate") && chooseHospitalAction && hospitalAction) {
       operation = { ...operation, hospitalAction }
     }
@@ -127,7 +130,8 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
         {subject && <p className={styles.subject}>{subject}</p>}
-        <DialogDescription>{actionDescription[action]}{late && " 本次送出會標示為逾期。"}</DialogDescription>
+        <DialogDescription>{approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action]}
+          {late && " 本次送出會標示為逾期。"}</DialogDescription>
         <form method="post" action="/api/roster/approval" onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
           {chooseHospitalAction && <Field>
@@ -150,7 +154,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
               </label>)}
             </RadioGroup>
           </Field>}
-          {(reasonRequired || action === "approve") && <Field>
+          {(reasonRequired || action === "approve" || approveOnSubmit) && <Field>
             <FieldLabel className={panel.label}>{reasonRequired ? "處理原因（必填）" : "簽核意見（選填）"}</FieldLabel>
             <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}
               onChange={(event) => { setReason(event.target.value); setError("") }} required={reasonRequired} disabled={pending} />

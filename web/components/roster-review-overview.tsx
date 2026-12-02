@@ -78,7 +78,8 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
         {stage.reason && <p className={styles.meta}>{stage.reason}</p>}
         {(stage.canSubmit || stage.caseId) && <div className={styles.actions}>
           {stage.canSubmit && <ApprovalAction
-            request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined }}
+            request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined,
+              approveOnSubmit: stage.canApproveOnSubmit ? true : undefined }}
             needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
             subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} />}
           {stage.caseId && <Button className={styles.action}
