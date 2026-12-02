@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { Check, ChevronLeft, ChevronRight, CornerUpLeft, Send } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, CornerUpLeft, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
@@ -22,6 +22,13 @@ import buttons from "./action-button.module.css"
 import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
+
+const actionIcons: Partial<Record<ApprovalPost["action"], typeof Send>> = {
+  approve: Check,
+  return: CornerUpLeft,
+  returnMember: CornerUpLeft,
+  memberWithdraw: Undo2,
+}
 
 const actionDescription: Record<ApprovalPost["action"], string> = {
   memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
@@ -63,7 +70,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   const approveOnSubmit = action === "aggregate" && request.approveOnSubmit === true
   const label = approveOnSubmit ? "送出並核准" : approvalActionLabels[action]
   const primary = action === "memberSubmit" || action === "aggregate" || action === "approve"
-  const Icon = action === "approve" ? Check : action === "return" ? CornerUpLeft : Send
+  const Icon = actionIcons[action] ?? Send
+  const outlineConfirmation = action === "memberSubmit" || action === "memberWithdraw" || action === "aggregate"
+  const confirmationClass = outlineConfirmation ? buttons.basic : styles.action
   const reasonRequired = action === "returnMember" || action === "return" || action === "reject"
   const chooseHospitalAction = Boolean(needsHospitalAction && !approveOnSubmit && (action === "approve" || action === "aggregate"))
 
@@ -161,9 +170,14 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
           </Field>}
           {error && <p role="alert" className="notice error">{error}</p>}
           <div className={styles.actions}>
-            <DialogClose render={<Button />} type="button" className={styles.action} disabled={pending}>取消</DialogClose>
-            <Button type="submit" className={styles.action} data-primary="true" disabled={pending}
-              focusableWhenDisabled>確認{label}</Button>
+            <DialogClose render={<Button />} type="button" className={confirmationClass}
+              data-tone={outlineConfirmation ? "neutral" : undefined} disabled={pending}>
+              {outlineConfirmation ? <><X size={17} aria-hidden="true" /><span>取消</span></> : "取消"}
+            </DialogClose>
+            <Button type="submit" className={confirmationClass} data-primary={outlineConfirmation ? undefined : "true"}
+              data-tone={outlineConfirmation ? "primary" : undefined} disabled={pending} focusableWhenDisabled>
+              {outlineConfirmation ? <><Icon size={17} aria-hidden="true" /><span>確認{label}</span></> : `確認${label}`}
+            </Button>
           </div>
         </form>
       </DialogContent>
