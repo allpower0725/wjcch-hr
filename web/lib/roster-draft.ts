@@ -7,7 +7,7 @@ export type RosterSegment = {
 
 export type RosterEntry = { code: string; note: string | null; shiftId?: number } &
   ({ kind: "work"; segments: RosterSegment[] } | { kind: "off"; segments: [] })
-export type RosterDay = RosterEntry & { employeeId: number; date: string }
+export type RosterDay = RosterEntry & { employeeId: number; date: string; effective?: boolean }
 export type RosterShiftType = {
   id: number
   code: string

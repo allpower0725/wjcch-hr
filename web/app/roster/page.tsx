@@ -11,11 +11,12 @@ import { AppShell } from "../../components/shell"
 import { rosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
-import { readRosterDraft } from "../../lib/roster-draft-db"
+import { readRosterDraft, readRosterUnitView } from "../../lib/roster-draft-db"
 import type { ApprovalState } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
+import type { RosterPeopleScope } from "../../lib/roster-view"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: rosterFeature.title }
@@ -30,11 +31,11 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
     return <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
-      <main id="main-content" className="site-width workspace"><h1>月班表編輯</h1></main>
+      <main id="main-content" className="site-width workspace"><h1>我的班表</h1></main>
     </AppShell>
   }
 
-  const { unit, month: requestedMonth, date, view, overview, person } = await searchParams
+  const { unit, month: requestedMonth, date, view, overview, person, people: peopleParam } = await searchParams
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
   let unitId: number | null = null
   if (unit !== undefined) {
@@ -55,11 +56,16 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const initialDate = validRosterDate(date) && date.startsWith(month + "-") ? date
     : today.startsWith(month + "-") ? today : month + "-01"
   const initialPerson = typeof person === "string" && /^[1-9][0-9]{0,9}$/.test(person) ? Number(person) : undefined
-  const [draft, result] = selected && canUseRosterDrafts(mode)
+  // People who only see themselves can switch the overview to their whole unit, read-only.
+  const ownOnly = roster.people.length === 1 && roster.people[0].employeeId === roster.viewerId
+  const peopleScope: RosterPeopleScope | undefined = ownOnly ? peopleParam === "unit" ? "unit" : "self" : undefined
+  const [draft, result, unitView] = selected && canUseRosterDrafts(mode)
     ? await Promise.all([
       readRosterDraft(mode, identity.employee.employeeNo, selected.id, month),
       rosterApproval<ApprovalState>(mode, { action: "state", unitId: selected.id, month }, identity.employee.employeeNo)
         .catch(() => ({ status: 503, error: "暫時無法讀取班表送出進度。" })),
+      peopleScope === "unit" ? readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => undefined)
+        : undefined,
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
   const back = (
@@ -78,9 +84,10 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialView} initialPerson={initialPerson}
-              monthExplicit={requestedMonth !== undefined} initialOverview={initialView === "week" || overview === "week" ? "week" : "month"} />
+              monthExplicit={requestedMonth !== undefined} initialOverview={initialView === "week" || overview === "week" ? "week" : "month"}
+              peopleScope={peopleScope} unitView={unitView} />
           ) : <>
-            <header className={styles.pageHeader}>{back}<h1 className={styles.title}>月班表編輯</h1></header>
+            <header className={styles.pageHeader}>{back}<h1 className={styles.title}>我的班表</h1></header>
             <p className={styles.panel}>目前沒有可排班的單位。</p>
           </>}
         </div>

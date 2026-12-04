@@ -25,6 +25,7 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
+import { effectiveDays, mergeUnitDays, rosterMemberStatusLabel, type RosterPeopleScope, type RosterUnitView } from "../lib/roster-view"
 import { LoadingFeedback } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
@@ -43,7 +44,7 @@ const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
 
 export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, initialPerson, monthExplicit, initialOverview }: {
+  initialView, initialDate, initialPerson, monthExplicit, initialOverview, peopleScope, unitView }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -59,6 +60,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   initialPerson?: number
   monthExplicit: boolean
   initialOverview: "month" | "week"
+  peopleScope?: RosterPeopleScope
+  unitView?: RosterUnitView
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -82,10 +85,19 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const writeInFlight = useRef(false)
   const [dismissMessage, setDismissMessage] = useState("")
   const [status, setStatus] = useState("")
+  const [onlyEffective, setOnlyEffective] = useState(false)
   const employee = people.find((person) => person.employeeId === employeeId)
   const memberApproval = employee && approval?.members?.[employee.employeeId]
   const saving = writeMessage !== undefined
   const grouped = useMemo(() => groupRosterDays(current.days), [current.days])
+  const editableIds = useMemo(() => people.map((person) => person.employeeId), [people])
+  const shownUnit = peopleScope === "unit" ? unitView : undefined
+  const overviewPeople = shownUnit?.people ?? people
+  // The overview shows colleagues only from the read-only unit view; own days keep notes and the latest saves.
+  const overviewGrouped = useMemo(() => groupRosterDays(effectiveDays(
+    mergeUnitDays(current.days, shownUnit?.days, editableIds), onlyEffective)), [current.days, shownUnit, editableIds, onlyEffective])
+  const hoursGrouped = useMemo(() => onlyEffective ? groupRosterDays(effectiveDays(current.days, true)) : grouped,
+    [onlyEffective, current.days, grouped])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
   const monthDays = monthDates(month)
   const editMode = view === "edit"
@@ -112,7 +124,15 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
     if (nextView === "edit" && overview === "week") query.set("overview", "week")
     if (employeeId) query.set("person", String(employeeId))
+    if (peopleScope === "unit") query.set("people", "unit")
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
+  }
+
+  function changePeopleScope(value: string | null) {
+    if (monthPending || (value !== "self" && value !== "unit") || value === peopleScope) return
+    const query = new URLSearchParams({ unit: String(unit.id), view: overview, month, date: activeDate })
+    if (value === "unit") query.set("people", "unit")
+    startMonthNavigation(() => router.replace(`/roster?${query}`, { scroll: false }))
   }
 
   function navigate(date: string) {
@@ -229,8 +249,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
       <LoadingFeedback message={writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
       <header className={panel.pageHeader} inert={saving}>
         {back}
-        <h1 className={panel.title}>月班表編輯</h1>
-        {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
+        <h1 className={panel.title}>我的班表</h1>
+        {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={hoursGrouped} effectiveOnly={onlyEffective} />}
       </header>
       <div className={styles.unitControl} inert={saving}>
         <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={view} monthExplicit={monthExplicit} />
@@ -281,6 +301,24 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             </>}
             {monthIssue && <p id="roster-month-error" className={`notice error ${styles.monthIssue}`} role="alert">{monthIssue}</p>}
           </div>
+          {!editMode && (
+            <div className={styles.overviewFilters}>
+              {peopleScope && <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="人員範圍"
+                value={peopleScope} onValueChange={changePeopleScope}>
+                <SegmentedControlItem value="self">只看自己</SegmentedControlItem>
+                <SegmentedControlItem value="unit">全單位</SegmentedControlItem>
+              </SegmentedControl>}
+              <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="班次範圍"
+                value={onlyEffective ? "effective" : "all"} onValueChange={(value) => {
+                  if (value === "all" || value === "effective") setOnlyEffective(value === "effective")
+                }}>
+                <SegmentedControlItem value="all">全部</SegmentedControlItem>
+                <SegmentedControlItem value="effective">已生效</SegmentedControlItem>
+              </SegmentedControl>
+              <p className={styles.overviewNote}>班表一覽含尚未生效的草稿與送審中班表，出勤以已生效班表為準。</p>
+              {peopleScope === "unit" && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
+            </div>
+          )}
           {editMode && (
             <div className={styles.toolbar}>
               <div className={styles.personControl}>
@@ -316,8 +354,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                 : "草稿儲存尚未啟用"}</p>
             </div>
           )}
-          {weekly ? <RosterWeek date={activeDate} today={today} people={people} days={grouped} shifts={current.shifts}
-            navigationPending={monthPending} selectDate={navigate} /> : (
+          {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
+            navigationPending={monthPending} selectDate={navigate} showEffect /> : (
             <Calendar key={batch ?? view} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={datesValue} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false}
               unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : undefined}
@@ -326,12 +364,12 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                 <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
                 <CalendarWeeks>{(cell) => {
                   const entry = personDays?.get(cell.date)
-                  const count = editMode ? 0 : people.filter((person) => grouped.get(person.employeeId)?.has(cell.date)).length
-                  const lanes = editMode ? [] : people.map((person) => workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes))
+                  const count = editMode ? 0 : overviewPeople.filter((person) => overviewGrouped.get(person.employeeId)?.has(cell.date)).length
+                  const lanes = editMode ? [] : overviewPeople.map((person) => workWindow(overviewGrouped.get(person.employeeId), cell.date, 0, dayMinutes))
                     .filter((slots) => slots.length)
                   return (
                     <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${count}/${people.length} 人已填，${lanes.length} 人排定工作時段`}`}>
+                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${count}/${overviewPeople.length} 人已填，${lanes.length} 人排定工作時段`}`}>
                       <span className={styles.dayContent}>
                         <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
                         {editMode ? <>
@@ -341,11 +379,11 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                           {!batch && entry?.kind === "work" && <span className={styles.dayTimes}>{segmentRanges(entry.segments).map(rangeLabel).join("、")}</span>}
                         </> : <>
                           <span className={styles.dayCount} data-filled={count > 0}>
-                            {draft ? <>{count}<span className={styles.dayCountTotal}>/{people.length}</span></> : "—"}
+                            {draft ? <>{count}<span className={styles.dayCountTotal}>/{overviewPeople.length}</span></> : "—"}
                           </span>
                           <span className={styles.dayTracks} aria-hidden="true">
                             {lanes.slice(0, 4).map((slots, index) =>
-                              <RosterTimeTrack key={index} slots={slots} start={0} end={dayMinutes} />,
+                              <RosterTimeTrack key={index} slots={slots} start={0} end={dayMinutes} showEffect />,
                             )}
                           </span>
                         </>}
@@ -396,7 +434,11 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           )}
           <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
         </section>
-        {!editMode && <RosterDateDetails date={activeDate} people={people} days={grouped} shifts={current.shifts} weekly={weekly} draftAvailable={!!draft} />}
+        {!editMode && <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
+          weekly={weekly} draftAvailable={!!draft} showEffect personStatus={(person) => {
+            const member = approval?.members?.[person.employeeId]
+            return member ? rosterMemberStatusLabel(member.status) : undefined
+          }} />}
       </div>
       {editMode && approval && employee && memberApproval && <RosterApprovalFooter key={employee.employeeId}
         approval={approval} member={memberApproval} unitId={unit.id} employeeId={employee.employeeId} employeeName={employee.name}

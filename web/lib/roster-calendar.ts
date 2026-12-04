@@ -147,14 +147,16 @@ export function rosterEntrySummary(entry: RosterEntry | undefined, shifts: Roste
   return entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`
 }
 
-export function workWindow(days: Map<string, RosterDay> | undefined, date: string, start: number, end: number) {
+export type WorkRange = MinuteRange & { effective: boolean }
+
+export function workWindow(days: Map<string, RosterDay> | undefined, date: string, start: number, end: number): WorkRange[] {
   return [-1, 0, 1].flatMap((offset) => {
     const entry = days?.get(offsetDate(date, offset))
     if (entry?.kind !== "work") return []
     return segmentRanges(entry.segments).flatMap((segment) => {
       const first = Math.max(start, segment.start + offset * dayMinutes)
       const last = Math.min(end, segment.end + offset * dayMinutes)
-      return first < last ? [{ start: first, end: last }] : []
+      return first < last ? [{ start: first, end: last, effective: entry.effective === true }] : []
     })
   }).sort((first, second) => first.start - second.start)
 }

@@ -2,25 +2,26 @@ import type { CSSProperties, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
-import type { RosterPerson } from "../lib/roster-db"
 import {
   concurrentStaffing, dateWeekday, dayMinutes, durationLabel, offsetDate, rangeLabel, rosterAllowanceNote, rosterDateLabel,
   rosterEntrySummary, rosterMonthHours, rosterShiftFor, segmentRanges, shortRosterDate, weekDates, workWindow,
   type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
 import { validRosterDate, type RosterShiftType } from "../lib/roster-draft"
+import { rosterEffectLabel, type RosterViewPerson } from "../lib/roster-view"
 import panel from "./roster-workspace.module.css"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false }: {
   date: string
   today: string
-  people: RosterPerson[]
+  people: RosterViewPerson[]
   days: RosterDays
   shifts: RosterShiftType[]
   navigationPending: boolean
   selectDate(date: string): void
+  showEffect?: boolean
 }) {
   const week = weekDates(date)
   const previous = offsetDate(date, -7)
@@ -62,7 +63,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
               <th scope="row">{person.name}</th>
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
-                return <td key={day} data-current={day === date}>{rosterEntrySummary(entry, shifts)}</td>
+                return <td key={day} data-current={day === date}>{rosterEntrySummary(entry, shifts)}
+                  {showEffect && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}</td>
               })}
             </tr>
           ))}</tbody>
@@ -79,23 +81,31 @@ function barStyle(range: MinuteRange, start: number, end: number): CSSProperties
   }
 }
 
-export function RosterTimeTrack({ slots, start, end }: { slots: MinuteRange[]; start: number; end: number }) {
+export function RosterTimeTrack({ slots, start, end, showEffect = false }: {
+  slots: (MinuteRange & { effective?: boolean })[]
+  start: number
+  end: number
+  showEffect?: boolean
+}) {
   return (
     <span className={styles.timeTrack} aria-hidden="true">
-      {slots.map((slot) => <span key={slot.start} className={styles.timeBar} style={barStyle(slot, start, end)} />)}
+      {slots.map((slot) => <span key={slot.start} className={styles.timeBar} style={barStyle(slot, start, end)}
+        data-effective={showEffect ? String(slot.effective === true) : undefined} />)}
     </span>
   )
 }
 
-export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction }: {
+export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
+  showEffect = false }: {
   date: string
-  people: RosterPerson[]
+  people: RosterViewPerson[]
   days: RosterDays
   shifts: RosterShiftType[]
   weekly: boolean
   draftAvailable: boolean
-  personStatus?: (person: RosterPerson) => string
-  personAction?: (person: RosterPerson) => ReactNode
+  personStatus?: (person: RosterViewPerson) => string | undefined
+  personAction?: (person: RosterViewPerson) => ReactNode
+  showEffect?: boolean
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
@@ -121,11 +131,16 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           if (!slots.length) return null
           return (
             <div className={styles.timelineRow} key={person.employeeId}>
-              <div><strong>{person.name}</strong><span>{slots.map(rangeLabel).join("、")}</span></div>
-              <RosterTimeTrack slots={slots} start={start} end={end} />
+              <div><strong>{person.name}</strong><span>{slots.map((slot) =>
+                rangeLabel(slot) + (showEffect && !slot.effective ? "（尚未生效）" : "")).join("、")}</span></div>
+              <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} />
             </div>
           )
         })}
+        {showEffect && <p className={styles.effectLegend} aria-hidden="true">
+          <span className={styles.legendSwatch} data-effective="true" />已生效
+          <span className={styles.legendSwatch} data-effective="false" />尚未生效
+        </p>}
         {weekly && (
           <div className={styles.staffing}>
             <strong>同時在班</strong>
@@ -139,16 +154,19 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
       <ul className={styles.detailList}>
         {people.map((person) => {
           const entry = days.get(person.employeeId)?.get(date)
+          const status = personStatus?.(person)
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
             ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
           return (
             <li key={person.employeeId}>
               <div><strong>{person.name}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
-                {personStatus && <span>{personStatus(person)}</span>}</div>
+                {status && <span>{status}</span>}</div>
               {draftAvailable && (
                 <span>
                   <span className={compactSummary ? styles.fullShiftSummary : undefined}>{rosterEntrySummary(entry, shifts)}</span>
                   {compactSummary && <span className={styles.compactShiftSummary} aria-hidden="true">{compactSummary}</span>}
+                  {showEffect && entry && <span className={styles.effectTag} data-effective={entry.effective === true}>
+                    {rosterEffectLabel(entry)}</span>}
                 </span>
               )}
               {entry?.note && <p className={styles.rosterNote}>{entry.note}</p>}
@@ -161,11 +179,12 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   )
 }
 
-export function RosterMonthlyHours({ month, unitName, people, days }: {
+export function RosterMonthlyHours({ month, unitName, people, days, effectiveOnly }: {
   month: string
   unitName: string
-  people: RosterPerson[]
+  people: RosterViewPerson[]
   days: RosterDays
+  effectiveOnly?: boolean
 }) {
   const totals = people.map((person) => rosterMonthHours(days.get(person.employeeId), month))
   const unit = totals.reduce((sum, hours) => ({
@@ -179,7 +198,9 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
       </DialogTrigger>
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>月結時數</DialogTitle>
-        <DialogDescription className={styles.description}>{unitName} · {month} · 排定工時</DialogDescription>
+        <DialogDescription className={styles.description}>
+          {unitName} · {month} · {effectiveOnly === undefined ? "排定工時" : effectiveOnly ? "僅計算已生效班次" : "含尚未生效班次"}
+        </DialogDescription>
         <table className={styles.hoursTable}>
           <thead><tr><th scope="col">人員</th><th scope="col">工作時數</th><th scope="col">加給時數</th></tr></thead>
           <tbody>{people.map((person, index) =>

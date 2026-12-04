@@ -6,6 +6,7 @@ import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, r
 import { rosterDraftQuery } from "./roster-draft-queries"
 import { rosterMinutes, type RosterDraft, type RosterEdit, type RosterShiftType } from "./roster-draft"
 import { rosterWorkspaceQuery } from "./roster-queries"
+import type { RosterUnitView } from "./roster-view"
 
 type StoredDraft = Pick<RosterDraft, "revision" | "days">
 type SaveResult = { revision: number } | { status: number; error: string }
@@ -38,6 +39,28 @@ export async function readRosterDraft(mode: RosterMode, employeeNo: string, unit
     FROM (${rosterDraftQuery(rosterWorkspaceQuery, "$3", "$5")}) AS draft
   `, [...rosterWorkspaceParams(mode, hash, employeeNo, unitId), month + "-01"])
   return draft
+}
+
+// Read-only roster of the viewer's own unit; notes and employee numbers of colleagues never leave the database.
+export async function readRosterUnitView(mode: RosterMode, employeeNo: string, unitId: number, month: string): Promise<RosterUnitView | undefined> {
+  const switchHash = await rosterSwitchHash(mode)
+  if (switchHash) {
+    const result = await rosterSwitchRequest<RosterUnitView>(mode, { action: "unitView", unitId, month }, switchHash)
+    return "error" in result ? undefined : result
+  }
+  const hash = await rosterSessionHash(mode)
+  if (!hash) return
+  if (mode === "cloud-pilot") {
+    const row = await queryCloudPilot<{ view: RosterUnitView | null }>(
+      "SELECT hr.roster_web_pilot_unit_view($1, $2, $3::date) AS view", [hash, unitId, month + "-01"],
+    )
+    return row?.view ?? undefined
+  }
+  const { rows: [row] } = await rosterPool(mode).query<{ view: RosterUnitView | null }>(`
+    SELECT hr.roster_unit_view(scope."viewerId", $3, $5::date) AS view
+    FROM (${rosterWorkspaceQuery}) AS scope WHERE scope."selectedUnitId" = $3
+  `, [...rosterWorkspaceParams(mode, hash, employeeNo, unitId), month + "-01"])
+  return row?.view ?? undefined
 }
 
 function draftWriteParams(edit: RosterEdit) {

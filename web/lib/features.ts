@@ -8,7 +8,7 @@ export const roleLabels: Record<Role, string> = {
 }
 
 export const rosterFeature = {
-  slug: "roster", title: "班表編輯", description: "選擇排班單位與人員", icon: "calendar", group: "personal",
+  slug: "roster", title: "我的班表", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
 } as const
 
 export const rosterApprovalFeature = {
@@ -29,7 +29,6 @@ export const shiftTypeSettingsFeature = {
 
 export const features = [
   { slug: "attendance", title: "我的打卡紀錄", description: "查看個人上下班的打卡時間", icon: "clock", group: "personal" },
-  { slug: "schedule", title: "我的班表", description: "查看已生效的出勤安排", icon: "calendar", group: "personal" },
   rosterFeature,
   { slug: "requests", title: "我的申請", description: "查看補簽、請假與調班進度", icon: "clipboard", group: "personal" },
   { slug: "profile", title: "我的個人資料", description: "查看個人資料與證照資訊", icon: "user", group: "personal" },
