@@ -34,7 +34,7 @@ export async function readRosterDraft(mode: RosterMode, employeeNo: string, unit
   if (!state.available) return
 
   const { rows: [draft] } = await database.query<RosterDraft>(`
-    SELECT draft.*, hr.roster_shift_options() AS shifts
+    SELECT draft.*, hr.roster_shift_options($3) AS shifts
     FROM (${rosterDraftQuery(rosterWorkspaceQuery, "$3", "$5")}) AS draft
   `, [...rosterWorkspaceParams(mode, hash, employeeNo, unitId), month + "-01"])
   return draft

@@ -118,7 +118,7 @@ export function rosterMonthHours(days: Map<string, RosterDay> | undefined, month
   return { work, allowance }
 }
 
-export function rosterShiftTitle(shift: RosterShiftType) {
+export function rosterShiftTitle(shift: Pick<RosterShiftType, "code" | "name" | "kind" | "legacy">) {
   return shift.kind === "off" || shift.legacy || shift.name.startsWith(shift.code) ? shift.name : `${shift.code} ${shift.name}`
 }
 
