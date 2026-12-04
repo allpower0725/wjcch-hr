@@ -14,6 +14,13 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog 
   WHERE scope."selectedUnitId" = p_unit_id
 $$;
 
+CREATE OR REPLACE FUNCTION hr.roster_web_pilot_unit_view(p_hash bytea, p_unit_id integer, p_month date)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT hr.roster_unit_view(scope."viewerId", p_unit_id, p_month)
+  FROM hr.roster_web_pilot_workspace(p_hash, p_unit_id) AS scope
+  WHERE scope."selectedUnitId" = p_unit_id
+$$;
+
 CREATE OR REPLACE FUNCTION hr.roster_web_pilot_write(
   p_hash bytea, p_unit_id integer, p_employee_id integer, p_month date,
   p_revision integer, p_dates date[], p_kind text, p_starts integer[], p_ends integer[],
@@ -63,7 +70,8 @@ DECLARE
   functions constant text := 'hr.roster_web_pilot_draft_read(bytea,integer,date), '
     'hr.roster_web_pilot_draft_save(bytea,integer,integer,date,integer,date[],text,integer[],integer[]), '
     'hr.roster_web_pilot_draft_save(bytea,integer,integer,date,integer,date[],text,integer[],integer[],text,text), '
-    'hr.roster_web_pilot_shift_options(bytea,integer)';
+    'hr.roster_web_pilot_shift_options(bytea,integer), '
+    'hr.roster_web_pilot_unit_view(bytea,integer,date)';
   wrapper constant text := 'hr.roster_web_pilot_write(bytea,integer,integer,date,integer,date[],text,integer[],integer[],text,text,boolean)';
   principals text := 'PUBLIC';
   principal name;
