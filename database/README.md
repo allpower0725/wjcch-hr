@@ -158,6 +158,10 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 ## 班別時段版本
 
-班表日可引用已發布的班別時段版本，並以該日的台北日期還原時段。自訂班次的起訖存於 `hr.roster_shift_segment`。新的預設由維護者在交易中以 `hr` 執行 `hr.roster_publish_shift_type_version`，傳入班別代碼及各段從當日午夜起算的分鐘數。發布會切換該班別的目前版本，舊版仍可供原班表還原。
+班表日可引用已發布的班別時段版本，並以該日的台北日期還原時段。自訂班次的起訖存於 `hr.roster_shift_segment`。班別以 `shift_type_id` 識別，`department_id` 為空值的是預設班別，有值的是該單位的專屬班別，同一範圍內代號不可重複。每日班次同時保存代號與 `shift_type_id`。
+
+班別由系統管理者在「班別設定」維護，資料庫以 `hr.admin_shift_types` 讀取、`hr.admin_shift_type_save` 寫入，兩者都核對登入工作階段。維護者需要直接發布時，在交易中以 `hr` 執行 `hr.roster_publish_shift_type_version(shift_type_id, 起始分鐘陣列, 結束分鐘陣列, 操作者員工 ID)`，分鐘數從當日午夜起算。發布會切換該班別的目前版本，舊版仍可供原班表還原。班表選單由 `hr.roster_shift_options(單位 ID)` 提供：單位有啟用中的專屬工作班別時只列專屬班別，否則列預設班別，兩者都加上例假與請假。
 
 套用版本化前備份 `hr.roster_shift_type`、`hr.roster_shift_type_segment`、`hr.roster_day` 及 `hr.roster_shift_segment`。若需回到原有結構，先用 `node database/tools/render-roster-shift-preset-rollback.cjs` 產生回復 SQL，在同版本的隔離庫驗證後，將 SQL 作為補償 migration 在單一交易執行。回復會重建每日時段、還原目前班別預設與原函式。核對每日起訖、送件快照和案件明細後，再恢復班表寫入。
+
+單位班別使用 `20261204135542_add_unit_shift_types` migration。套用前備份 `hr.roster_shift_type`、`hr.roster_shift_type_version`、`hr.roster_shift_type_segment`、`hr.roster_day` 及 `hr.roster_shift_segment`，套用前後以 `database/tools/roster-day-times-checksum.sql` 核對每日時段不變。初始單位班別由 `database/tools/seed-unit-shift-types-2026-12.sql` 匯入，每個單位名稱須唯一對應一個啟用中的部門，且該單位尚無班別。撤回匯入用 `unseed-unit-shift-types-2026-12.sql`：已排用的班別改為停用，其餘刪除。回到原結構時，先確認沒有排用單位班別的班次，再以 `psql -1` 執行 `database/tools/rollback-unit-shift-types.sql`。回復後原本停用的預設班別會重新啟用。
