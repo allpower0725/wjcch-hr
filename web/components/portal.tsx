@@ -3,7 +3,8 @@ import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { canOpenFeature, dataInitializationFeature, identitySwitchFeature, rosterApprovalFeature, rosterFeature, type Feature } from "../lib/features"
+import { canOpenFeature, dataInitializationFeature, identitySwitchFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature,
+  type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 
 type PortalIdentity = { employee: PortalEmployee }
@@ -95,7 +96,8 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature || feature === dataInitializationFeature ? false : undefined} data-reveal>
+      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
+        feature === dataInitializationFeature || feature === shiftTypeSettingsFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -137,6 +139,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
               {showAdminTools && <FeatureCard feature={identitySwitchFeature} />}
               {showAdminTools && <FeatureCard feature={dataInitializationFeature} />}
+              {showAdminTools && <FeatureCard feature={shiftTypeSettingsFeature} />}
             </div>
           </section>
         )}
