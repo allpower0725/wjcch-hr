@@ -20,8 +20,8 @@ import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import {
   dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth,
-  presetSegments, rangeLabel, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftTitle, segmentRanges,
-  shortRosterDate, workWindow, type RosterView,
+  presetSegments, rangeLabel, rosterAllowanceNote, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftChoices,
+  rosterShiftTitle, segmentRanges, shortRosterDate, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
@@ -30,6 +30,7 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
+import { TimeFields } from "./shift-segment-fields"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
@@ -40,8 +41,6 @@ type BatchMode = "add" | "delete"
 const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, endNextDay: false }
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
-const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"))
-const minutes = ["00", "10", "20", "30", "40", "50"]
 
 export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
   initialView, initialDate, initialPerson, monthExplicit, initialOverview }: {
@@ -476,8 +475,14 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
   const fields = useRef<HTMLDivElement>(null)
   const errorId = useId()
   const timeErrorId = useId()
-  const choices = shifts.filter((shift) => !shift.legacy || shift.code === initial?.code)
+  const shiftNoteId = useId()
+  const choices = rosterShiftChoices(shifts, initial)
   const selected = choices.find((shift) => shift.code === code)
+  // The list in use belongs to the unit when its selectable work shifts carry its department, else to the defaults.
+  const listScope = shifts.find((shift) => shift.selectable && shift.kind === "work")?.departmentId ?? null
+  const choiceTitle = (shift: RosterShiftType) => rosterShiftTitle(shift) + (shift.selectable || shift.legacy ? ""
+    : shift.departmentId === listScope ? "（已停用）" : "（原班別）")
+  const shiftDescription = [missingShift && errorId, selected?.note && shiftNoteId].filter(Boolean).join(" ") || undefined
   const timeIssue = selected?.kind === "work" ? rosterSegmentIssue(segments) : undefined
   const highlighted = validationAttempt ? timeIssue : undefined
   const firstInvalid = highlighted?.invalid.size ? Math.min(...highlighted.invalid) : undefined
@@ -533,7 +538,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
       return
     }
     const values = segments.map(({ start, end, startNextDay, endNextDay }) => ({ start, end, startNextDay, endNextDay }))
-    const details = { code: selected.code, note: note.trim() || null }
+    const details = { code: selected.code, shiftId: selected.id, note: note.trim() || null }
     const entry: RosterEntry = selected.kind === "off"
       ? { ...details, kind: "off", segments: [] }
       : { ...details, kind: "work", segments: values }
@@ -566,7 +571,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
             }}>清為未排</Button>
           </div>
         )}
-        <Select items={choices.map((shift) => ({ value: shift.code, label: rosterShiftTitle(shift) }))}
+        <Select items={choices.map((shift) => ({ value: shift.code, label: choiceTitle(shift) }))}
           value={code} name="code" placeholder="選擇班別" presentation="popover" disabled={saving} onValueChange={(value) => {
           const choice = choices.find((shift) => shift.code === value)
           if (!choice) return
@@ -575,15 +580,16 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
         }}>
           <SelectLabel className={panel.label}>班別</SelectLabel>
           <SelectTrigger ref={shiftTrigger} className={styles.select} aria-required="true"
-            aria-invalid={missingShift} aria-describedby={missingShift ? errorId : undefined}>
+            aria-invalid={missingShift} aria-describedby={shiftDescription}>
             <SelectValue /><ChevronDown size={20} aria-hidden="true" />
           </SelectTrigger>
           <SelectContent className={panel.options} sideOffset={4}>
-            <ShiftOptions heading="工作班別" shifts={choices.filter((shift) => !shift.legacy && shift.kind === "work")} />
-            <ShiftOptions heading="休假與其他" shifts={choices.filter((shift) => !shift.legacy && shift.kind === "off")} />
-            <ShiftOptions heading="既有班別" shifts={choices.filter((shift) => shift.legacy)} />
+            <ShiftOptions heading="工作班別" title={choiceTitle} shifts={choices.filter((shift) => !shift.legacy && shift.kind === "work")} />
+            <ShiftOptions heading="休假與其他" title={choiceTitle} shifts={choices.filter((shift) => !shift.legacy && shift.kind === "off")} />
+            <ShiftOptions heading="既有班別" title={choiceTitle} shifts={choices.filter((shift) => shift.legacy)} />
           </SelectContent>
         </Select>
+        {selected?.note && <p id={shiftNoteId} className={styles.shiftHelp}>{selected.note}</p>}
         {selected?.kind === "work" && (
           <>
             <div className={styles.shiftMetrics}>
@@ -596,8 +602,8 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
                 <output aria-label="加給時數">{totals ? durationLabel(totals.allowance) : "—"}</output>
               </div>
             </div>
-            <p className={styles.shiftHelp}>加給時段為每日 18:00–次日 08:00。</p>
-            {code === "B" && <p className={styles.shiftHelp} aria-live="polite">
+            <p className={styles.shiftHelp}>{rosterAllowanceNote}</p>
+            {selected.departmentId === null && selected.code === "B" && <p className={styles.shiftHelp} aria-live="polite">
               兩頭班每段起訖各打卡一次{totals ? "，目前共 " + segments.length * 2 + " 次。" : "。"}
             </p>}
             <div className={styles.shiftTiming} data-time-invalid={timeConflict || undefined}>
@@ -677,15 +683,19 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
   )
 }
 
-function ShiftOptions({ heading, shifts }: { heading: string; shifts: RosterShiftType[] }) {
+function ShiftOptions({ heading, title, shifts }: {
+  heading: string
+  title(shift: RosterShiftType): string
+  shifts: RosterShiftType[]
+}) {
   if (!shifts.length) return null
   return (
     <SelectGroup>
       <SelectGroupLabel className={styles.shiftGroupLabel}>{heading}</SelectGroupLabel>
       {shifts.map((shift) => (
-        <SelectItem key={shift.code} value={shift.code} className={panel.option}>
+        <SelectItem key={shift.id} value={shift.code} className={panel.option}>
           <span className={styles.shiftChoice}>
-            <strong>{rosterShiftTitle(shift)}</strong>
+            <strong>{title(shift)}</strong>
             {shift.defaults.length > 0 && <span>
               {shift.defaults.map(rangeLabel).join("、")}（{durationLabel(rosterHours(shift.defaults).work)}）
             </span>}
@@ -694,82 +704,5 @@ function ShiftOptions({ heading, shifts }: { heading: string; shifts: RosterShif
         </SelectItem>
       ))}
     </SelectGroup>
-  )
-}
-
-function TimeFields({ kind, index, date, segment, issueId, change }: {
-  kind: "start" | "end"
-  index: number
-  date?: string
-  segment: RosterSegment
-  issueId?: string
-  change(value: Partial<RosterSegment>): void
-}) {
-  const title = kind === "start" ? "開始" : "結束"
-  const nextDay = kind === "start" ? "startNextDay" : "endNextDay"
-  const [hour, minute = ""] = segment[kind].split(":")
-  const timeLabel = `${title}時間，第 ${index + 1} 段`
-  const dates = [
-    { value: "same", label: date ? `${shortRosterDate(date)} 當日` : "當日" },
-    { value: "next", label: date ? `${shortRosterDate(offsetDate(date, 1))} 次日` : "次日" },
-  ]
-  return (
-    <div className={styles.timeGroup}>
-      <span className={styles.timeLabel} aria-hidden="true">{title}時間</span>
-      <Select items={dates} value={segment[nextDay] ? "next" : "same"} name={`${nextDay}-${index}`}
-        presentation="popover" onValueChange={(value) => {
-          if (value === "same" || value === "next") change({ [nextDay]: value === "next" })
-        }}>
-        <SelectLabel className="sr-only">{title}日期，第 {index + 1} 段</SelectLabel>
-        <SelectTrigger className={`${styles.select} ${styles.dateSelect}`} aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
-          <SelectValue /><ChevronDown size={16} aria-hidden="true" />
-        </SelectTrigger>
-        <SelectContent className={panel.options} sideOffset={4}>
-          {dates.map((item) => (
-            <SelectItem key={item.value} value={item.value} className={panel.option}>
-              {item.label}<SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <div className={styles.timeParts}>
-        <TimePart label={`${timeLabel}，小時`} name={`${kind}-${index}-hour`} placeholder="時"
-          value={hour} options={hours} issueId={issueId} onChange={(value) =>
-            change({ [kind]: `${value}:${minutes.includes(minute) ? minute : ""}` })} />
-        <span aria-hidden="true">:</span>
-        <TimePart label={`${timeLabel}，分鐘`} name={`${kind}-${index}-minute`} placeholder="分"
-          value={minute} options={minutes} issueId={issueId}
-          onChange={(value) => change({ [kind]: `${hour}:${value}` })} />
-      </div>
-    </div>
-  )
-}
-
-function TimePart({ label, name, placeholder, value, options, issueId, onChange }: {
-  label: string
-  name: string
-  placeholder: string
-  value: string
-  options: string[]
-  issueId?: string
-  onChange(value: string): void
-}) {
-  return (
-    <Select items={options} name={name} value={value || null} placeholder={placeholder}
-      itemToLabel={(item) => item} presentation="auto" required
-      onValueChange={(next) => { if (next !== null) onChange(next) }}>
-      <SelectLabel className="sr-only">{label}</SelectLabel>
-      <SelectTrigger className={`${styles.select} ${styles.timePart}`}
-        aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
-        <SelectValue /><ChevronDown size={14} aria-hidden="true" />
-      </SelectTrigger>
-      <SelectContent className={`${panel.options} ${styles.timeOptions}`} sideOffset={4}>
-        {options.map((option) => (
-          <SelectItem key={option} value={option} className={panel.option}>
-            {option}<SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   )
 }

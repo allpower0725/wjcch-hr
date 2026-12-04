@@ -369,6 +369,11 @@
   font-weight: 650;
 }
 
+.dayBadge {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
 .dayCount[data-filled="true"],
 .dayBadge[data-kind="work"] {
   color: var(--blue-hover);

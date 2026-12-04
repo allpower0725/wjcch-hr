@@ -4,8 +4,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
 import type { RosterPerson } from "../lib/roster-db"
 import {
-  concurrentStaffing, dateWeekday, dayMinutes, durationLabel, monthDates, offsetDate, rangeLabel, rosterDateLabel,
-  rosterEntrySummary, rosterHours, segmentRanges, shortRosterDate, weekDates, workWindow, type MinuteRange, type RosterDays,
+  concurrentStaffing, dateWeekday, dayMinutes, durationLabel, offsetDate, rangeLabel, rosterAllowanceNote, rosterDateLabel,
+  rosterEntrySummary, rosterMonthHours, rosterShiftFor, segmentRanges, shortRosterDate, weekDates, workWindow,
+  type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
 import { validRosterDate, type RosterShiftType } from "../lib/roster-draft"
 import panel from "./roster-workspace.module.css"
@@ -139,7 +140,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
         {people.map((person) => {
           const entry = days.get(person.employeeId)?.get(date)
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
-            ? `${entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
+            ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
           return (
             <li key={person.employeeId}>
               <div><strong>{person.name}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
@@ -166,10 +167,7 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
   people: RosterPerson[]
   days: RosterDays
 }) {
-  const dates = monthDates(month)
-  const totals = people.map((person) =>
-    rosterHours(dates.flatMap((date) => workWindow(days.get(person.employeeId), date, 0, dayMinutes))),
-  )
+  const totals = people.map((person) => rosterMonthHours(days.get(person.employeeId), month))
   const unit = totals.reduce((sum, hours) => ({
     work: sum.work + hours.work,
     allowance: sum.allowance + hours.allowance,
@@ -192,7 +190,7 @@ export function RosterMonthlyHours({ month, unitName, people, days }: {
           )}</tbody>
           <tfoot><tr><th scope="row">單位合計</th><td>{durationLabel(unit.work)}</td><td>{durationLabel(unit.allowance)}</td></tr></tfoot>
         </table>
-        <p className={styles.description}>跨月班次按實際工作日期分月。每日加給時段為 18:00–次日 08:00。</p>
+        <p className={styles.description}>跨月班次按實際工作日期分月。{rosterAllowanceNote}</p>
         <DialogClose render={<Button />} className={styles.secondary}>關閉</DialogClose>
       </DialogContent>
     </Dialog>
