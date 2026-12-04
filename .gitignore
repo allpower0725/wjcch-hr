@@ -2,7 +2,7 @@
 .local/
 # 本機agents設定
 .agents/
-
+.claude/
 # 環境變數與金鑰（範本 .env.example 要進 git）
 .env
 .env.*
