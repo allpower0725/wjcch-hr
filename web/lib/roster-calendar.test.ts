@@ -74,7 +74,17 @@ test("rosterShiftChoices keeps the original shift only when its code is free", (
   const entry = workDay("2026-12-01", "D", "08:00", "16:00", false)
   assert.deepEqual(rosterShiftChoices(shifts).map((item) => item.id), [40, 1])
   assert.deepEqual(rosterShiftChoices(shifts, { ...entry, shiftId: 4 }).map((item) => item.id), [40, 1])
-  assert.deepEqual(rosterShiftChoices(shifts, { ...entry, code: "Q", shiftId: 41 }).map((item) => item.id), [40, 1, 41])
+  assert.deepEqual(rosterShiftChoices(shifts, { ...entry, code: "Q", shiftId: 41 }).map((item) => item.id), [40, 41, 1])
+})
+
+test("rosterShiftChoices lists work shifts, then leave types, then legacy shifts, as the menu groups them", () => {
+  const leave = shift({ id: 1, code: "R", kind: "off", defaults: [] })
+  const unitShift = shift({ id: 80, code: "T9", departmentId: 7 })
+  const sickLeave = shift({ id: 2, code: "L", kind: "off", defaults: [] })
+  const legacy = shift({ id: 3, code: "X", legacy: true, selectable: false })
+  const entry = { code: "X", note: null, kind: "work" as const, segments: [] }
+  assert.deepEqual(rosterShiftChoices([leave, unitShift, sickLeave]).map((item) => item.id), [80, 1, 2])
+  assert.deepEqual(rosterShiftChoices([legacy, leave, unitShift], entry).map((item) => item.id), [80, 1, 3])
 })
 
 test("rosterShiftTitle shows the code only when the name does not start with it", () => {

@@ -129,12 +129,15 @@ export function rosterShiftFor(entry: RosterEntry, shifts: RosterShiftType[]) {
     shifts.find((shift) => shift.code === entry.code)
 }
 
-// Selectable shifts, plus the entry's own shift when it is no longer selectable and its code is not taken.
+const menuGroup = (shift: RosterShiftType) => shift.legacy ? 2 : shift.kind === "work" ? 0 : 1
+
+// Selectable shifts, plus the entry's own shift when it is no longer selectable and its code is not taken,
+// in the menu's group order (work, leave, legacy) so keyboard order matches what is shown.
 export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEntry) {
   const choices = shifts.filter((shift) => shift.selectable)
   const original = initial && rosterShiftFor(initial, shifts)
   if (original && !original.selectable && !choices.some((shift) => shift.code === original.code)) choices.push(original)
-  return choices
+  return choices.sort((first, second) => menuGroup(first) - menuGroup(second))
 }
 
 export function rosterEntrySummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
