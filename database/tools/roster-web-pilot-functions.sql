@@ -9,7 +9,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION hr.roster_web_pilot_shift_options(p_hash bytea, p_unit_id integer)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
-  SELECT hr.roster_shift_options()
+  SELECT hr.roster_shift_options(p_unit_id)
   FROM hr.roster_web_pilot_workspace(p_hash, p_unit_id) AS scope
   WHERE scope."selectedUnitId" = p_unit_id
 $$;

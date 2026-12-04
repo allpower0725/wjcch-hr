@@ -2,14 +2,17 @@
 
 from datetime import timedelta
 
-from psycopg.errors import CheckViolation, UniqueViolation
+from psycopg.errors import CheckViolation, RaiseException, UniqueViolation
 from psycopg.types.json import Jsonb
 import pytest
 
 from test_admin_identity_switch import login, new_hash
-from test_roster_aggregation import MONTH, aggregate, org, request, submit_person
+from test_roster_aggregation import MONTH, ROOT, aggregate, org, request, submit_person
 
 DEFAULT_WORK = ["A", "B", "D", "E", "N", "PM", "AM"]
+SEED = ROOT / "database/tools/seed-unit-shift-types-2026-12.sql"
+UNSEED = ROOT / "database/tools/unseed-unit-shift-types-2026-12.sql"
+SURVEYED = {"病房組": 5, "護理安養組": 2, "門診組": 7, "呼吸照護組": 10, "小兒組": 6, "放射科": 5}
 
 
 def day(offset):
@@ -259,3 +262,38 @@ def test_admin_copy_revert_and_move(org):
     assert admin_save(conn, token, action="revertDefault", unitId=unit)["status"] == 409
     again = admin_save(conn, token, action="copyDefault", unitId=unit)
     assert len([shift for shift in unit_shifts(again, unit) if shift["active"]]) == len(DEFAULT_WORK)
+
+
+def test_surveyed_shift_types_import_once_and_can_be_removed(org):
+    conn, rehab, *_ = org
+    units = {name: conn.execute("INSERT INTO hr.department(name,parent_id) VALUES (%s,%s) RETURNING department_id",
+                                (name, rehab)).fetchone()[0] for name in SURVEYED}
+    ward_nurse = conn.execute("""INSERT INTO hr.employee(employee_no,name,department_id,hire_date)
+      VALUES ('UST-WARD','Test ward nurse',%s,'2000-01-01') RETURNING employee_id""", (units["病房組"],)).fetchone()[0]
+    conn.execute(SEED.read_text(encoding="utf-8"))
+
+    listed = {name: [shift for shift in options(conn, unit) if shift["selectable"] and shift["kind"] == "work"]
+              for name, unit in units.items()}
+    assert {name: len(shifts) for name, shifts in listed.items()} == SURVEYED
+    by_code = {(name, shift["code"]): shift for name, shifts in listed.items() for shift in shifts}
+    assert [shift["code"] for shift in listed["門診組"]] == ["A", "D", "B", "C", "PM", "AM", "P:6-10"]
+    assert [shift["name"] for shift in listed["病房組"]] == ["D班", "E班", "N班", "D8", "N8"]
+    assert by_code[("病房組", "N8")]["defaults"] == [{"start": 960, "end": 1920}]
+    assert by_code[("呼吸照護組", "N8")]["defaults"] == [{"start": 1200, "end": 1920}]
+    assert by_code[("呼吸照護組", "B3")]["defaults"] == [{"start": 480, "end": 1200}]
+    assert by_code[("放射科", "C")]["defaults"] == [{"start": 510, "end": 750}, {"start": 810, "end": 1290}]
+    assert by_code[("小兒組", "P:5-9")]["defaults"] == [{"start": 1020, "end": 1260}]
+    assert {key for key, shift in by_code.items() if shift["note"]} == {("門診組", "B"), ("小兒組", "B")}
+    assert by_code[("門診組", "B")]["note"] == "中間需打卡"
+    assert not any(code == "8-10" for _, code in by_code)
+
+    with pytest.raises(RaiseException), conn.transaction():
+        conn.execute(SEED.read_text(encoding="utf-8"))
+
+    assert "revision" in save(conn, units["病房組"], ward_nurse, [day(0)], "D8", [480], [960])
+    conn.execute(UNSEED.read_text(encoding="utf-8"))
+    remaining = conn.execute("""SELECT code,is_active FROM hr.roster_shift_type WHERE department_id=ANY(%s)""",
+                             (list(units.values()),)).fetchall()
+    assert remaining == [("D8", False)]
+    assert all(selectable(conn, unit) == DEFAULT_WORK for unit in units.values())
+    assert stored(conn, ward_nurse, day(0))[1] == "D8"
