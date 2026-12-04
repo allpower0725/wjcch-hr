@@ -44,6 +44,8 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const editorKey = useRef(0)
+  const invoker = useRef<HTMLElement | null>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const lastDefaultId = useId()
 
   const unit = scope === "default" ? undefined : overview.units.find((item) => item.id === scope)
@@ -95,6 +97,8 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
   }
 
   function openEditor(shift?: ShiftTypeSetting) {
+    // The dialog has no trigger part, so remember the button that opened it for focus on close.
+    invoker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     editorKey.current += 1
     setDirty(false)
     setDismissMessage("")
@@ -138,7 +142,7 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
         }} />
         <p className={styles.status}>{status}</p>
         <div className={styles.toolbar}>
-          <Button className={buttons.basic} data-tone="primary" disabled={busy} onClick={() => openEditor()}>
+          <Button ref={addButton} className={buttons.basic} data-tone="primary" disabled={busy} onClick={() => openEditor()}>
             <Plus size={18} aria-hidden="true" /><span>新增班別</span>
           </Button>
           {unit && !active.length && (
@@ -239,7 +243,8 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
       <Dialog open={editor !== undefined} presentation="auto" dismissible={!dirty && !busy}
         onDismissAttempt={() => { if (!busy) setDismissMessage("有未儲存的變更。請儲存，或使用「放棄變更」。") }}
         onOpenChange={(open) => { if (!open && !busy) setEditor(undefined) }}>
-        <DialogContent className={draft.dialog}>
+        <DialogContent className={draft.dialog}
+          finalFocus={() => (invoker.current?.isConnected ? invoker.current : null) ?? addButton.current}>
           <div className={draft.dialogStack}>
             <DialogTitle className={draft.dialogTitle}>{editor?.shift ? "編輯班別" : "新增班別"}</DialogTitle>
             <DialogDescription className={draft.description}>
