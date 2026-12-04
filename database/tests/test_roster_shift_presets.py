@@ -12,7 +12,9 @@ def save(conn, employee, unit, revision, day, code, starts, ends, note=None):
 
 
 def publish(conn, code, starts, ends):
-    return conn.execute("SELECT hr.roster_publish_shift_type_version(%s,%s,%s)", (code, starts, ends)).fetchone()[0]
+    return conn.execute("""SELECT hr.roster_publish_shift_type_version(
+      (SELECT shift_type_id FROM hr.roster_shift_type WHERE department_id IS NULL AND code=%s),%s,%s,NULL)""",
+                        (code, starts, ends)).fetchone()[0]
 
 
 def test_default_versions_and_custom_times_are_kept_separately(org):
