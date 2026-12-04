@@ -76,26 +76,70 @@ export function presetSegments(shift: RosterShiftType): RosterSegment[] {
   }))
 }
 
-export function rosterHours(ranges: MinuteRange[]) {
+export const rosterAllowanceNote = "加給：班次工時 8 小時以內為 18:00–次日 08:00；超過 8 小時為 16:00–次日 08:00。"
+
+const overlap = (range: MinuteRange, start: number, end: number) =>
+  Math.max(0, Math.min(range.end, end) - Math.max(range.start, start))
+
+// ranges are one shift; its total work picks the allowance window, then only the part inside clip counts.
+function shiftHours(ranges: MinuteRange[], clip: MinuteRange) {
+  const total = ranges.reduce((sum, range) => sum + range.end - range.start, 0)
+  const allowanceStart = total > 8 * 60 ? 16 * 60 : 18 * 60
   let work = 0
   let allowance = 0
-  for (const { start, end } of ranges) {
-    work += end - start
-    for (let day = Math.floor(start / dayMinutes) * dayMinutes; day < end; day += dayMinutes) {
-      allowance += Math.max(0, Math.min(end, day + 8 * 60) - Math.max(start, day))
-      allowance += Math.max(0, Math.min(end, day + dayMinutes) - Math.max(start, day + 18 * 60))
+  for (const range of ranges) {
+    const part = { start: Math.max(range.start, clip.start), end: Math.min(range.end, clip.end) }
+    if (part.start >= part.end) continue
+    work += part.end - part.start
+    for (let day = Math.floor(part.start / dayMinutes) * dayMinutes; day < part.end; day += dayMinutes) {
+      allowance += overlap(part, day, day + 8 * 60) + overlap(part, day + allowanceStart, day + dayMinutes)
     }
   }
   return { work, allowance }
 }
 
+export function rosterHours(ranges: MinuteRange[]) {
+  return shiftHours(ranges, { start: -Infinity, end: Infinity })
+}
+
+export function rosterMonthHours(days: Map<string, RosterDay> | undefined, month: string) {
+  const first = month + "-01"
+  const clip = { start: 0, end: monthDates(month).length * dayMinutes }
+  let work = 0
+  let allowance = 0
+  for (const entry of days?.values() ?? []) {
+    if (entry.kind !== "work") continue
+    const offset = Math.round((utcDate(entry.date).getTime() - utcDate(first).getTime()) / 86_400_000) * dayMinutes
+    const ranges = segmentRanges(entry.segments).map(({ start, end }) => ({ start: start + offset, end: end + offset }))
+    const hours = shiftHours(ranges, clip)
+    work += hours.work
+    allowance += hours.allowance
+  }
+  return { work, allowance }
+}
+
 export function rosterShiftTitle(shift: RosterShiftType) {
-  return shift.kind === "work" && !shift.legacy && shift.code !== "A" ? `${shift.code} ${shift.name}` : shift.name
+  return shift.kind === "off" || shift.legacy || shift.name.startsWith(shift.code) ? shift.name : `${shift.code} ${shift.name}`
+}
+
+export function rosterShiftFor(entry: RosterEntry, shifts: RosterShiftType[]) {
+  const pinned = entry.shiftId === undefined ? undefined : shifts.find((shift) => shift.id === entry.shiftId)
+  return pinned ??
+    shifts.find((shift) => shift.code === entry.code && shift.selectable) ??
+    shifts.find((shift) => shift.code === entry.code)
+}
+
+// Selectable shifts, plus the entry's own shift when it is no longer selectable and its code is not taken.
+export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEntry) {
+  const choices = shifts.filter((shift) => shift.selectable)
+  const original = initial && rosterShiftFor(initial, shifts)
+  if (original && !original.selectable && !choices.some((shift) => shift.code === original.code)) choices.push(original)
+  return choices
 }
 
 export function rosterEntrySummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
-  const shift = shifts.find((item) => item.code === entry.code)
+  const shift = rosterShiftFor(entry, shifts)
   const name = shift ? rosterShiftTitle(shift) : entry.code
   return entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`
 }

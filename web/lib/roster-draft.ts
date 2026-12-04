@@ -5,14 +5,18 @@ export type RosterSegment = {
   endNextDay: boolean
 }
 
-export type RosterEntry = { code: string; note: string | null } &
+export type RosterEntry = { code: string; note: string | null; shiftId?: number } &
   ({ kind: "work"; segments: RosterSegment[] } | { kind: "off"; segments: [] })
 export type RosterDay = RosterEntry & { employeeId: number; date: string }
 export type RosterShiftType = {
+  id: number
   code: string
   name: string
   kind: RosterEntry["kind"]
   legacy: boolean
+  departmentId: number | null
+  selectable: boolean
+  note: string | null
   defaults: { start: number; end: number }[]
 }
 export type RosterDraft = { revision: number; days: RosterDay[]; shifts: RosterShiftType[] }
@@ -32,6 +36,7 @@ const datePattern = /^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/
 const timePattern = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
 const dayMinutes = 24 * 60
 export const rosterNoteLimit = 100
+export const rosterCodePattern = /^[A-Z][A-Z0-9:-]{0,11}$/
 
 export const taipeiDate = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei", dateStyle: "short" }).format(new Date())
@@ -70,7 +75,7 @@ export function parseRosterEdit(value: unknown): RosterEdit | undefined {
   if (!record(entry) || !Array.isArray(entry.segments)) return
   const legacy = entry.code === undefined && entry.note === undefined
   const code = legacy ? (entry.kind === "work" ? "X" : "OFF") : entry.code
-  if (typeof code !== "string" || !/^[A-Z][A-Z0-9]{0,11}$/.test(code) ||
+  if (typeof code !== "string" || !rosterCodePattern.test(code) ||
       (!legacy && entry.note !== null && (typeof entry.note !== "string" || Array.from(entry.note).length > rosterNoteLimit))) return
   const fields = { code, note: typeof entry.note === "string" ? entry.note.trim() || null : null }
   const edit = { unitId, employeeId, month, dates, revision, legacy }
