@@ -19,8 +19,10 @@ type Flow =
 
 type AuthResult = {
   destination?: string
+  detail?: string
   employee?: VerifiedEmployee
   error?: string
+  incomplete?: boolean
   needsBinding?: boolean
   restart?: boolean
   remainingAttempts?: number
@@ -54,6 +56,8 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
   const [pendingMessage, setPendingMessage] = useState<string | undefined>(verifiedByLiff ? undefined : openingMessage)
   const pending = pendingMessage !== undefined
   const [error, setError] = useState("")
+  const [errorDetail, setErrorDetail] = useState("")
+  const [noticeFocus, setNoticeFocus] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [remainingAttempts, setRemainingAttempts] = useState(verifiedAttempts ?? bindingFailureLimit)
   const [matchFailed, setMatchFailed] = useState(false)
@@ -61,6 +65,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
   const inFlight = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const documentField = useRef<HTMLInputElement>(null)
+  const errorNotice = useRef<HTMLDivElement>(null)
   const previousStep = useRef<Flow["step"]>("open")
   const panel = useRef<HTMLDivElement>(null)
   const endpoint = database ? databaseEndpoint : prototypeEndpoint
@@ -91,6 +96,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
         setFlow({ step: "match" })
       } else {
         setError(result.error ?? connectionError)
+        setErrorDetail(result.detail ?? "")
       }
       setPendingMessage(undefined)
     }).catch(() => {
@@ -113,6 +119,11 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
     if (matchFailed) documentField.current?.focus()
   }, [matchFailed])
 
+  useEffect(() => {
+    // Missing employee data is not an input mistake, so focus the explanation instead of a field.
+    if (noticeFocus) errorNotice.current?.focus()
+  }, [noticeFocus])
+
   useGSAP(() => {
     if (flow.step === "open") return
     const media = gsap.matchMedia()
@@ -129,6 +140,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
     inFlight.current = true
     setPendingMessage(bindingMessages[input.action])
     setError("")
+    setErrorDetail("")
     setMatchFailed(false)
     let leaving = false
     try {
@@ -140,9 +152,13 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
         setFlow({ step: "bind", employee: result.employee })
       } else {
         if (result.restart) setFlow({ step: "open" })
-        if (result.error && !result.restart && result.remainingAttempts !== undefined && input.action === "match-employee") setMatchFailed(true)
+        if (result.error && !result.restart && result.remainingAttempts !== undefined && input.action === "match-employee") {
+          if (result.incomplete) setNoticeFocus((count) => count + 1)
+          else setMatchFailed(true)
+        }
         if (result.remainingAttempts !== undefined) setRemainingAttempts(result.remainingAttempts)
         setError(result.error ?? connectionError)
+        setErrorDetail(result.detail ?? "")
       }
     } catch {
       setError(connectionError)
@@ -165,6 +181,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
 
   function restart() {
     setError("")
+    setErrorDetail("")
     setPendingMessage(openingMessage)
     if (verifiedByLiff) {
       window.location.reload()
@@ -177,6 +194,7 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
     if (!matchFailed) return
     setMatchFailed(false)
     setError("")
+    setErrorDetail("")
   }
 
   const title = {
@@ -200,7 +218,12 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
           {flow.step === "bind" && <p>核對下列資料後，即可使用人資服務。</p>}
         </div>
         <div role="alert" aria-atomic="true">
-          {error && <p className="notice error" id="verification-error"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+          {error && (
+            <div className="notice error" id="verification-error" ref={errorNotice} tabIndex={-1}>
+              <CircleAlert size={18} aria-hidden="true" />
+              <div className="notice-text"><p>{error}</p>{errorDetail && <p>{errorDetail}</p>}</div>
+            </div>
+          )}
         </div>
         {flow.step === "open" && (
           pending ? <p className="form-note">正在檢查 LINE 綁定狀態…</p> :

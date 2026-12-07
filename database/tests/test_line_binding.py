@@ -124,6 +124,45 @@ def test_confirmation_requires_current_match_and_unexpired_window(isolated_db):
     assert conn.execute("SELECT count(*) FROM hr.employee_line_binding WHERE provider_id = %s", (provider,)).fetchone()[0] == 0
 
 
+def test_record_without_birth_date_is_reported_and_still_counts(isolated_db):
+    conn = isolated_db
+    employee, _, national_id, _ = synthetic_employee(conn)
+    conn.execute("UPDATE hr.employee SET birth_date = NULL WHERE employee_id = %s", (employee,))
+    provider = f"synthetic-{uuid4()}"
+    pending = token_hash()
+    status, deadline, remaining = start(conn, provider, "line", pending)
+    assert (status, remaining) == ("binding_required", 5)
+
+    # Any birth date fails, the ID number is normalised, and the attempt uses up one of the five chances.
+    assert verify(conn, pending, f" {national_id.lower()} ") == ("birth_date_missing", deadline, 4)
+    assert verify(conn, pending, national_id, None) == ("birth_date_missing", deadline, 3)
+    assert conn.execute(
+        "SELECT matched_employee_id FROM hr.line_login_session WHERE token_hash = %s", (pending,),
+    ).fetchone()[0] is None
+    # Unknown ID numbers and former employees still look like an ordinary mismatch.
+    assert verify(conn, pending, "synthetic-no-match") == ("mismatch", deadline, 2)
+    conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = CURRENT_DATE WHERE employee_id = %s", (employee,))
+    assert verify(conn, pending, national_id) == ("mismatch", deadline, 1)
+    conn.execute("UPDATE hr.employee SET employment_status = 'active', resign_date = NULL WHERE employee_id = %s", (employee,))
+    assert verify(conn, pending, national_id) == ("locked", deadline, 0)
+    assert verify(conn, pending, national_id) == ("locked", deadline, 0)
+
+    # The cloud enrollment function passes the outcome to the web page unchanged.
+    cloud_pending = token_hash()
+    assert conn.execute("SELECT outcome FROM hr.line_web_pilot_begin(%s, %s)", (f"U{uuid4().hex}", cloud_pending)).fetchone() == (
+        "binding_required",
+    )
+    assert conn.execute(
+        "SELECT outcome, attempts_remaining, employee_no FROM hr.line_web_pilot_match(%s, %s, %s)",
+        (cloud_pending, national_id, BIRTH_DATE),
+    ).fetchone() == ("birth_date_missing", 4, None)
+
+    conn.execute("UPDATE hr.employee SET birth_date = %s WHERE employee_id = %s", (BIRTH_DATE, employee))
+    assert conn.execute(
+        "SELECT outcome FROM hr.line_web_pilot_match(%s, %s, %s)", (cloud_pending, national_id, BIRTH_DATE),
+    ).fetchone() == ("matched",)
+
+
 def test_leave_revoke_rebind_and_resignation(isolated_db):
     conn = isolated_db
     employee, number, national_id, _ = synthetic_employee(conn)

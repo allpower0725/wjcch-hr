@@ -334,6 +334,8 @@ p { text-wrap: pretty; }
   font-weight: 650;
 }
 .notice > svg { flex: none; margin-top: 2px; }
+.notice-text { display: grid; gap: 4px; min-width: 0; }
+.notice-text p + p { font-weight: 500; }
 .notice.info { color: #274f7a; background: #e9f3ff; border-color: #c1d8f0; }
 .notice.error { color: #882d32; background: #fceeee; border-color: #e2b5b5; }
 .binding-details { display: grid; gap: 8px; padding: 13px 15px; border-radius: 8px; background: #eff5fd; font-size: var(--text-small); }
