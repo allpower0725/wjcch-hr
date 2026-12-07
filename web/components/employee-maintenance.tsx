@@ -1,17 +1,20 @@
 "use client"
 
-import { useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { Check, ChevronDown, CircleAlert, Eye, UserRound, X } from "lucide-react"
-import { avatarSource, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
+import { Check, ChevronDown, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
+import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
   licenseStatusLabels, managerRoleLabels, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
-  unitLabels, type EmployeeDetailResult, type EmployeeLicense, type EmployeeOverview, type EmployeeRecord,
-  type EmployeeSummary, type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
+  unitLabels, type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
+  type EmployeeRecord, type EmployeeSaveError, type EmployeeSaveRequest, type EmployeeSaveResult, type EmployeeSummary,
+  type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
+import { EmployeeForm } from "./employee-form"
 import { LoadingFeedback } from "./loading-state"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -19,51 +22,104 @@ import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./employee-maintenance.module.css"
 
-type Detail = { person: EmployeeSummary; result: EmployeeDetailResult }
+type Person = Pick<EmployeeSummary, "employeeId" | "employeeNo" | "name" | "avatarUrl">
+/** The dialog shows a record, or the form that adds an employee or edits the record it came from. */
+type View =
+  | { kind: "detail"; person: Person; result: EmployeeDetailResult; notice?: string; focus?: "notice" | "edit" }
+  | { kind: "form"; key: number; record?: EmployeeRecord }
 
 const unavailable = { status: 503, error: "暫時無法讀取這位員工的資料，請稍後再試。" }
+const unsaved = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
+const unsavedChanges = "有未儲存的變更。請儲存，或使用「放棄變更」。"
 const allUnits = "all"
 
-async function readDetail(employeeId: number): Promise<EmployeeDetailResult> {
+async function post<T extends object>(body: object, fallback: { status: number; error: string }): Promise<T | EmployeeSaveError> {
   try {
     const response = await fetch("/api/employees", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "detail", employeeId }),
+      body: JSON.stringify(body),
     })
-    const result: EmployeeDetailResult | { error?: unknown } = await response.json()
-    if ("error" in result && typeof result.error === "string") return { status: response.status, error: result.error }
-    return response.ok && "employee" in result ? result : unavailable
+    const result: T | { error?: unknown; field?: EmployeeSaveError["field"] } = await response.json()
+    if ("error" in result && typeof result.error === "string") {
+      return { status: response.status, error: result.error, ...(result.field ? { field: result.field } : {}) }
+    }
+    return response.ok && "employee" in result ? result as T : fallback
   } catch {
-    return unavailable
+    return fallback
   }
 }
 
+const readDetail = (employeeId: number) =>
+  post<{ employee: EmployeeRecord }>({ action: "detail", employeeId }, unavailable) as Promise<EmployeeDetailResult>
+const sendSave = (request: EmployeeSaveRequest) => post<{ employee: EmployeeRecord }>(request, unsaved) as Promise<EmployeeSaveResult>
+
 export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) {
-  const { employees, units } = initial
+  const { employees, units, options, canEditIdentity, viewerId } = initial
+  const router = useRouter()
   const [query, setQuery] = useState("")
   const [unitId, setUnitId] = useState<number | null>(null)
   const [status, setStatus] = useState<StatusFilter>("active")
   const [pending, setPending] = useState<string>()
   const [open, setOpen] = useState(false)
   // Keeps the dialog's content while it animates closed.
-  const [detail, setDetail] = useState<Detail>()
+  const [view, setView] = useState<View>()
+  const [dirty, setDirty] = useState(false)
+  const [dismissMessage, setDismissMessage] = useState("")
   const invoker = useRef<HTMLElement | null>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const request = useRef(0)
+  const formKey = useRef(0)
+  const busy = pending !== undefined
+  const editing = view?.kind === "form"
 
   const visible = filterEmployees(employees, units, { query, unitId, status })
   const counts = statusCounts(employees, units, { query, unitId })
+  const clearDismiss = useCallback(() => setDismissMessage(""), [])
 
-  async function show(person: EmployeeSummary) {
+  function remember() {
     // The dialog has no trigger part, so remember the button that opened it for focus on close.
     invoker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+
+  async function show(person: EmployeeSummary) {
+    remember()
     const current = ++request.current
     setPending("正在讀取員工資料…")
     const result = await readDetail(person.employeeId)
     if (current !== request.current) return
     setPending(undefined)
-    setDetail({ person, result })
+    setView({ kind: "detail", person, result })
     setOpen(true)
+  }
+
+  function openForm(record?: EmployeeRecord) {
+    if (!record) remember()
+    formKey.current += 1
+    setDirty(false)
+    setDismissMessage("")
+    setView({ kind: "form", key: formKey.current, record })
+    setOpen(true)
+  }
+
+  function leaveForm(record: EmployeeRecord) {
+    setDirty(false)
+    setDismissMessage("")
+    setView({ kind: "detail", person: record, result: { employee: record }, focus: "edit" })
+  }
+
+  async function save(record: EmployeeRecord | undefined, employee: EmployeeInput) {
+    setPending(record ? "正在儲存員工資料…" : "正在新增員工…")
+    const result = await sendSave({
+      action: "save", employeeId: record?.employeeId ?? null, updatedAt: record?.updatedAt ?? null, employee,
+    })
+    setPending(undefined)
+    if ("error" in result) return result
+    setDirty(false)
+    setDismissMessage("")
+    setView({ kind: "detail", person: result.employee, result, notice: record ? "已儲存。" : "已新增員工。", focus: "notice" })
+    // The list comes from the server, so read it again for the new values.
+    router.refresh()
   }
 
   return (
@@ -80,19 +136,33 @@ export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) 
         <StatusSelect value={status} counts={counts} change={setStatus} />
       </search>
 
-      <p className={shared.resultCount} role="status">共 {visible.length} 人</p>
+      <div className={styles.listHead}>
+        <p className={shared.resultCount} role="status">共 {visible.length} 人</p>
+        <Button ref={addButton} className={buttons.basic} data-tone="primary" disabled={busy} focusableWhenDisabled
+          onClick={() => openForm()}>
+          <UserPlus size={18} aria-hidden="true" /><span>新增員工</span>
+        </Button>
+      </div>
       {visible.length ? (
         <ul className={styles.rows}>
           {visible.map((person) => (
-            <EmployeeRow key={person.employeeId} person={person} busy={pending !== undefined} view={() => void show(person)} />
+            <EmployeeRow key={person.employeeId} person={person} busy={busy} view={() => void show(person)} />
           ))}
         </ul>
       ) : <p className={shared.empty}>沒有符合條件的員工。</p>}
 
-      <Dialog open={open} presentation="auto" onOpenChange={(next) => { if (!next) setOpen(false) }}>
+      <Dialog open={open} presentation="auto" dismissible={!busy && !(editing && dirty)}
+        onDismissAttempt={() => { if (editing && !busy) setDismissMessage(unsavedChanges) }}
+        onOpenChange={(next) => { if (!next && !busy) setOpen(false) }}>
         <DialogContent className={`${draft.dialog} ${styles.dialog}`} finalFocus={() =>
-          invoker.current?.isConnected ? invoker.current : null}>
-          {detail && <DetailView key={detail.person.employeeId} detail={detail} />}
+          (invoker.current?.isConnected ? invoker.current : null) ?? addButton.current}>
+          {view?.kind === "detail" && <DetailView key={view.person.employeeId} view={view} busy={busy}
+            edit={(record) => openForm(record)} />}
+          {view?.kind === "form" && <EmployeeForm key={view.key} record={view.record} options={options}
+            canEditIdentity={canEditIdentity} self={view.record?.employeeId === viewerId} saving={busy}
+            dismissMessage={dismissMessage} edit={clearDismiss} dirtyChange={setDirty}
+            cancel={() => { if (view.record) leaveForm(view.record) }}
+            save={(employee) => save(view.record, employee)} />}
         </DialogContent>
       </Dialog>
     </div>
@@ -204,8 +274,22 @@ function EmployeeRow({ person, busy, view }: { person: EmployeeSummary; busy: bo
   )
 }
 
-function DetailView({ detail }: { detail: Detail }) {
-  const { person, result } = detail
+function DetailView({ view, busy, edit }: {
+  view: Extract<View, { kind: "detail" }>
+  busy: boolean
+  edit(record: EmployeeRecord): void
+}) {
+  const { person, result, notice, focus } = view
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  const editRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    // Leaving the form removes the focused control, so focus goes to what replaced it.
+    const target = focus === "notice" ? noticeRef.current : focus === "edit" ? editRef.current : null
+    const frame = requestAnimationFrame(() => target?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [focus])
+
   if ("error" in result) return (
     <div className={styles.detail}>
       <div className={styles.detailHead}>
@@ -235,21 +319,32 @@ function DetailView({ detail }: { detail: Detail }) {
           </DialogDescription>
         </div>
       </div>
+      {notice && <p ref={noticeRef} tabIndex={-1} className={`notice info ${styles.error}`} role="status">
+        <CircleCheck size={18} aria-hidden="true" />{notice}
+      </p>}
       <div className={styles.sections}>
         <RecordSections record={record} />
       </div>
-      <DetailFooter updatedAt={record.updatedAt} />
+      <DetailFooter updatedAt={record.updatedAt}>
+        <Button ref={editRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
+          onClick={() => edit(record)}>
+          <Pencil size={18} aria-hidden="true" /><span>編輯</span>
+        </Button>
+      </DetailFooter>
     </div>
   )
 }
 
-function DetailFooter({ updatedAt }: { updatedAt?: string }) {
+function DetailFooter({ updatedAt, children }: { updatedAt?: string; children?: ReactNode }) {
   return (
     <div className={styles.detailFoot}>
       {updatedAt && <p className={shared.meta}>最後更新 <time dateTime={updatedAt}>{employeeTime(updatedAt)}</time></p>}
-      <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral">
-        <X size={18} aria-hidden="true" /><span>關閉</span>
-      </DialogClose>
+      <div className={styles.footActions}>
+        {children}
+        <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral">
+          <X size={18} aria-hidden="true" /><span>關閉</span>
+        </DialogClose>
+      </div>
     </div>
   )
 }
@@ -314,6 +409,29 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
     <Section title="備註" list={false}>
       <p className={styles.note}>{record.note?.trim() || <span className={styles.muted}>無</span>}</p>
     </Section>
+    <Section title="異動紀錄" list={false}>
+      <History items={record.history} total={record.historyTotal} />
+    </Section>
+  </>
+}
+
+/** Newest first. A change without a person was made in the database directly. */
+function History({ items, total }: { items: EmployeeChange[]; total: number }) {
+  if (!items.length) return <p className={styles.note}><span className={styles.muted}>尚無紀錄</span></p>
+  return <>
+    <ol className={styles.history}>
+      {items.map((change, index) => (
+        <li key={index}>
+          <p className={styles.historyMeta}>
+            <time dateTime={change.at}>{employeeTime(change.at)}</time>
+            <span>{change.actor ? <>{change.actor.name} <span className={shared.number}>{change.actor.employeeNo}</span></>
+              : "資料庫直接修改"}</span>
+          </p>
+          <ul className={styles.lines}>{changeLines(change).map((line, item) => <li key={item}>{line}</li>)}</ul>
+        </li>
+      ))}
+    </ol>
+    {total > items.length && <p className={styles.muted}>共 {total} 筆，僅顯示最近 {items.length} 筆。</p>}
   </>
 }
 

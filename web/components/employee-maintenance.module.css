@@ -418,3 +418,205 @@
 .detailFoot > :last-child {
   margin-inline-start: auto;
 }
+
+.listHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.footActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* The change history, newest first; who made each change and when, then one line per changed field. */
+.history {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history > li {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+  padding-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.history > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.historyMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  margin: 0;
+  color: var(--muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The form scrolls as one with its actions pinned below, like the record. Fields sit two to a row once both keep
+ * 16rem; larger text or a narrow screen puts them in one column.
+ */
+.form {
+  scroll-padding-block-end: 6rem;
+}
+
+.formHead {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.formBody {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.formBody > .section {
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.formField {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.formField [data-slot="input"],
+.formField [data-slot="textarea"] {
+  padding-inline: 0.625rem;
+}
+
+.formField[data-invalid] :is([data-slot="input"], [data-slot="textarea"], .date, .choice) {
+  border-color: #a43d41;
+  background: #fff7f6;
+  box-shadow: 0 0 0 1px #a43d41;
+}
+
+.formField[data-invalid] [data-slot="radio-group"] > label {
+  border-color: #a43d41;
+}
+
+.fieldError {
+  display: flex;
+  align-items: start;
+  gap: 0.375rem;
+  margin: 0;
+  color: #872c31;
+  font-size: var(--text-small);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.fieldError > svg,
+.reminder > svg {
+  flex: none;
+  margin-block-start: 0.1875rem;
+}
+
+.reminder {
+  display: flex;
+  align-items: start;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.75rem;
+  background: #fff6e5;
+  color: #6b4a0c;
+}
+
+/*
+ * Each part of the date is at least a 48 CSS px target inside a box as tall as the other fields. The parts grow with
+ * the text and wrap rather than overflow when very large text meets a narrow screen.
+ */
+.date.date {
+  flex-wrap: wrap;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding-inline: 0.5rem;
+}
+
+.date [data-slot="date-input-segment"]:not([data-type="literal"]) {
+  inline-size: max(calc(2ch + 0.5rem), 48px);
+  block-size: auto;
+  min-block-size: 46px;
+}
+
+.date [data-slot="date-input-segment"][data-type="year"] {
+  inline-size: max(calc(4ch + 0.5rem), 64px);
+}
+
+.textarea {
+  min-block-size: 4.5rem;
+  max-block-size: 14rem;
+  padding-block: 0.5rem;
+  resize: vertical;
+}
+
+.fixedLabel {
+  margin-block-start: 0;
+}
+
+.fixedValue {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.formFoot {
+  justify-content: flex-end;
+}
+
+.dismiss {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+.formFoot > :last-child {
+  margin-inline-start: 0;
+}
+
+@media (forced-colors: active) {
+  .formField[data-invalid] :is([data-slot="input"], [data-slot="textarea"], .date, .choice) {
+    border-width: 2px;
+  }
+}
+
+/*
+ * On a short screen, or with text so large that the screen is short for it, the actions scroll with the content
+ * instead of covering half of it. Media queries count em from the browser's text size, so this follows that setting.
+ */
+@media (max-height: 30em) {
+  .detailFoot {
+    position: static;
+  }
+}

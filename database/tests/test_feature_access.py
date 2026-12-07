@@ -361,6 +361,7 @@ def test_concurrent_grants_keep_one(isolated_db):
             conn.execute("DELETE FROM hr.line_binding_event WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.employee_line_binding WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.system_admin_grant WHERE employee_id = ANY(%s)", (fixtures,))
+            conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.employee WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.department WHERE department_id = ANY(%s)", (departments,))
 

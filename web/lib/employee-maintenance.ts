@@ -30,7 +30,23 @@ export type EmployeeSummary = {
   avatarUrl: string | null
 }
 
-export type EmployeeOverview = { viewerId: number; units: EmployeeUnit[]; employees: EmployeeSummary[] }
+export type EmployeeOption = { id: number; name: string }
+/** What the form may choose: active units in tree order, and active job titles, duties and employment types. */
+export type EmployeeOptions = {
+  units: EmployeeUnit[]
+  jobTitles: EmployeeOption[]
+  jobDuties: EmployeeOption[]
+  employmentTypes: EmployeeOption[]
+}
+
+export type EmployeeOverview = {
+  viewerId: number
+  /** Whether the viewer, as a system administrator, may change existing employee and ID numbers. */
+  canEditIdentity: boolean
+  units: EmployeeUnit[]
+  employees: EmployeeSummary[]
+  options: EmployeeOptions
+}
 
 export type EmployeeRecord = {
   employeeId: number
@@ -41,6 +57,9 @@ export type EmployeeRecord = {
   nationalId: string | null
   unitId: number | null
   unitPath: string | null
+  jobTitleId: number | null
+  jobDutyId: number | null
+  employmentTypeId: number | null
   jobTitle: string | null
   jobDuty: string | null
   employmentType: string | null
@@ -69,6 +88,23 @@ export type EmployeeRecord = {
   punchAccounts: PunchAccount[]
   /** The person's number in the old ZKTime punch software. */
   zkUserId: number | null
+  /** The latest 50 changes, newest first, and how many there are in all. */
+  history: EmployeeChange[]
+  historyTotal: number
+}
+
+export type ChangeField = "employeeNo" | "name" | "gender" | "birthDate" | "nationalId" | "unit" | "jobDuty" | "jobTitle"
+  | "employmentType" | "employment" | "hireDate" | "resignDate" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt"
+  | "email" | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceRequired" | "attendanceExceptionReason"
+  | "zkUserId" | "note"
+/** The ID number and birth date are recorded without their values. */
+export type FieldChange = { field: ChangeField; before?: unknown; after?: unknown }
+export type EmployeeChange = {
+  at: string
+  action: "created" | "updated"
+  /** Nobody when the change was made in the database directly. */
+  actor: { employeeId: number; employeeNo: string; name: string } | null
+  changes: FieldChange[]
 }
 
 export type ManagerRole = "head" | "deputy" | "acting"
@@ -92,17 +128,229 @@ export type PunchAccount = { device: string; deviceUserNo: string; active: boole
 export type EmployeeError = { status: number; error: string }
 export type EmployeeListResult = EmployeeOverview | EmployeeError
 export type EmployeeDetailResult = { employee: EmployeeRecord } | EmployeeError
-export type EmployeeRequest = { action: "detail"; employeeId: number }
+export type EmployeeSaveResult = { employee: EmployeeRecord } | EmployeeSaveError
+
+/** The form's values, as sent to the database. Empty text is null once normalized. */
+export type EmployeeInput = {
+  employeeNo: string | null
+  name: string | null
+  gender: string | null
+  birthDate: string | null
+  nationalId: string | null
+  unitId: number | null
+  jobTitleId: number | null
+  jobDutyId: number | null
+  employmentTypeId: number | null
+  employment: Employment | null
+  hireDate: string | null
+  resignDate: string | null
+  mobilePhone: string | null
+  phoneArea: string | null
+  phoneNumber: string | null
+  phoneExt: string | null
+  email: string | null
+  addressCity: string | null
+  addressDistrict: string | null
+  addressDetail: string | null
+  attendanceRequired: boolean
+  attendanceExceptionReason: string | null
+  note: string | null
+}
+export type EmployeeField = keyof EmployeeInput
+export type EmployeeIssues = Partial<Record<EmployeeField, string>>
+export type EmployeeSaveError = EmployeeError & { field?: EmployeeField }
+/** A new employee has no id and no version; an existing one is saved against the version it was read at. */
+export type EmployeeSaveRequest = { action: "save"; employeeId: number | null; updatedAt: string | null; employee: EmployeeInput }
+export type EmployeeRequest = { action: "detail"; employeeId: number } | EmployeeSaveRequest
 export type EmployeeFilter = { query: string; unitId: number | null; status: StatusFilter }
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
 
+const positiveId = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647
+
+const textFields = ["employeeNo", "name", "gender", "birthDate", "nationalId", "employment", "hireDate", "resignDate",
+  "mobilePhone", "phoneArea", "phoneNumber", "phoneExt", "email", "addressCity", "addressDistrict", "addressDetail",
+  "attendanceExceptionReason", "note"] as const satisfies readonly EmployeeField[]
+const idFields = ["unitId", "jobTitleId", "jobDutyId", "employmentTypeId"] as const satisfies readonly EmployeeField[]
+
+/** Every field with its JSON type; the database checks the values. Text over 2,000 characters is never valid. */
+function parseEmployeeInput(value: unknown): EmployeeInput | undefined {
+  if (!record(value)) return
+  for (const key of textFields) {
+    const item = value[key]
+    if (item !== null && (typeof item !== "string" || item.length > 2000)) return
+  }
+  for (const key of idFields) if (value[key] !== null && !positiveId(value[key])) return
+  if (typeof value.attendanceRequired !== "boolean") return
+  if (value.employment !== null && !Object.hasOwn(employmentLabels, value.employment as string)) return
+  return Object.fromEntries([...textFields, ...idFields, "attendanceRequired"].map((key) => [key, value[key]])) as EmployeeInput
+}
+
 export function parseEmployeeRequest(value: unknown): EmployeeRequest | undefined {
-  if (!record(value) || value.action !== "detail") return
-  const id = value.employeeId
-  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || id > 2_147_483_647) return
-  return { action: "detail", employeeId: id }
+  if (!record(value)) return
+  if (value.action === "detail") return positiveId(value.employeeId) ? { action: "detail", employeeId: value.employeeId } : undefined
+  if (value.action !== "save") return
+  const { employeeId, updatedAt } = value
+  if (employeeId !== null && !positiveId(employeeId)) return
+  if (updatedAt !== null && (typeof updatedAt !== "string" || updatedAt.length > 64)) return
+  if (employeeId !== null && updatedAt === null) return
+  const employee = parseEmployeeInput(value.employee)
+  return employee && { action: "save", employeeId, updatedAt, employee }
+}
+
+/** Today's date at the hospital, as YYYY-MM-DD. */
+export const taipeiToday = (now = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).format(now)
+
+const letterCodes = "ABCDEFGHJKLMNPQRSTUVXYWZIO"
+
+/**
+ * Whether an ID number in its stored form passes the ministry's check digit. The first letter counts as its two-digit
+ * code (A = 10 … Z = 33, I = 34, O = 35); a letter in second place, as on old resident permits, as that code's last digit.
+ */
+export function nationalIdValid(value: string) {
+  if (!/^[A-Z][A-Z0-9][0-9]{8}$/.test(value)) return false
+  const code = letterCodes.indexOf(value[0]) + 10
+  const lead = /[0-9]/.test(value[1]) ? Number(value[1]) : (letterCodes.indexOf(value[1]) + 10) % 10
+  let total = Math.floor(code / 10) + (code % 10) * 9 + lead * 8 + Number(value[9])
+  for (let index = 2; index <= 8; index += 1) total += Number(value[index]) * (9 - index)
+  return total % 10 === 0
+}
+
+const trimmed = (value: string | null) => value?.trim() || null
+// Identity numbers, phones and e-mail are read in their plain form, so full-width input from a Chinese keyboard counts.
+const plain = (value: string | null, drop: RegExp) => value?.normalize("NFKC").replace(drop, "") || null
+
+/** The values as the database stores them: trimmed, empty as null, and cleared where they no longer apply. */
+export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
+  const required = input.attendanceRequired
+  return {
+    employeeNo: plain(input.employeeNo, /\s/g)?.toUpperCase() ?? null,
+    name: trimmed(input.name),
+    gender: trimmed(input.gender),
+    birthDate: input.birthDate || null,
+    nationalId: plain(input.nationalId, /\s/g)?.toUpperCase() ?? null,
+    unitId: input.unitId,
+    jobTitleId: input.jobTitleId,
+    jobDutyId: input.jobDutyId,
+    employmentTypeId: input.employmentTypeId,
+    employment: input.employment,
+    hireDate: input.hireDate || null,
+    resignDate: input.employment === "resigned" ? input.resignDate || null : null,
+    mobilePhone: plain(input.mobilePhone, /[\s-]/g),
+    phoneArea: plain(input.phoneArea, /[\s-]/g),
+    phoneNumber: plain(input.phoneNumber, /[\s-]/g),
+    phoneExt: plain(input.phoneExt, /[\s-]/g),
+    email: trimmed(input.email?.normalize("NFKC") ?? null)?.toLowerCase() ?? null,
+    addressCity: trimmed(input.addressCity),
+    addressDistrict: trimmed(input.addressDistrict),
+    addressDetail: trimmed(input.addressDetail),
+    attendanceRequired: required,
+    attendanceExceptionReason: required ? null : trimmed(input.attendanceExceptionReason),
+    note: trimmed(input.note),
+  }
+}
+
+/** Characters as the database counts them, so a character outside the basic plane counts once. */
+const length = (value: string) => [...value].length
+
+/**
+ * The field rules the browser can check, in the form's order, for normalized values. The database checks them again,
+ * with duplicates, options that are no longer in use and who may change what. An existing employee number or ID number
+ * is checked only when it changes, so values that predate the rules can stay.
+ */
+export function employeeIssues(input: EmployeeInput, context: { creating: boolean; today: string; original?: EmployeeInput }) {
+  const issues: EmployeeIssues = {}
+  const changed = (field: EmployeeField) => context.creating || !context.original || input[field] !== context.original[field]
+  const { employeeNo, name, birthDate, nationalId, hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt,
+    email, addressCity, addressDistrict, addressDetail, attendanceExceptionReason, note } = input
+
+  if (changed("employeeNo")) {
+    if (!employeeNo) issues.employeeNo = "請輸入員工編號。"
+    else if (!/^[A-Z][0-9]{3,9}$/.test(employeeNo)) issues.employeeNo = "員工編號須為 1 個英文大寫字母加 3–9 位數字。"
+  }
+  if (!name) issues.name = "請輸入姓名。"
+  else if (length(name) > 50) issues.name = "姓名最多 50 字。"
+  if (birthDate && (birthDate < "1900-01-01" || birthDate > context.today)) {
+    issues.birthDate = "請輸入 1900 年以後、不晚於今天的出生日期。"
+  }
+  if (changed("nationalId")) {
+    if (!nationalId) issues.nationalId = "請輸入身分證號。"
+    else if (!nationalIdValid(nationalId)) issues.nationalId = "身分證號格式或檢查碼不正確，請核對證件。"
+  }
+  if (input.unitId === null) issues.unitId = "請選擇單位。"
+  if (input.jobDutyId === null) issues.jobDutyId = "請選擇職務。"
+  if (input.jobTitleId === null) issues.jobTitleId = "請選擇職稱。"
+  if (input.employmentTypeId === null) issues.employmentTypeId = "請選擇聘用類別。"
+  if (!input.employment) issues.employment = "請選擇人事狀態。"
+  if (hireDate && hireDate < "1900-01-01") issues.hireDate = "請輸入 1900 年以後的到職日。"
+  if (input.employment === "resigned" && !resignDate) issues.resignDate = "離職時請填寫離職日。"
+  else if (resignDate && hireDate && resignDate < hireDate) issues.resignDate = "離職日不能早於到職日。"
+  if (mobilePhone && !/^09[0-9]{8}$/.test(mobilePhone)) issues.mobilePhone = "手機須為 09 開頭的 10 位數字。"
+  if (phoneArea && !/^0[0-9]{1,3}$/.test(phoneArea)) issues.phoneArea = "區碼須為 0 開頭的 2–4 位數字。"
+  if (!phoneNumber && phoneArea) issues.phoneNumber = "請輸入電話號碼。"
+  else if (phoneNumber && !/^[0-9]{5,8}$/.test(phoneNumber)) issues.phoneNumber = "電話須為 5–8 位數字。"
+  if (phoneExt && !/^[0-9]{1,6}$/.test(phoneExt)) issues.phoneExt = "分機須為 1–6 位數字。"
+  if (email && (length(email) > 100 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) issues.email = "請輸入正確的電子郵件。"
+  if (addressCity && length(addressCity) > 30) issues.addressCity = "縣市最多 30 字。"
+  if (addressDistrict && length(addressDistrict) > 30) issues.addressDistrict = "鄉鎮市區最多 30 字。"
+  if (addressDetail && length(addressDetail) > 200) issues.addressDetail = "地址最多 200 字。"
+  if (!input.attendanceRequired && !attendanceExceptionReason) issues.attendanceExceptionReason = "不需打卡時請填寫原因。"
+  else if (attendanceExceptionReason && length(attendanceExceptionReason) > 100) {
+    issues.attendanceExceptionReason = "原因最多 100 字。"
+  }
+  if (note && length(note) > 1000) issues.note = "備註最多 1000 字。"
+  return issues
+}
+
+/** A new employee starts active and punching in, with everything else empty. */
+export function blankEmployee(): EmployeeInput {
+  return {
+    employeeNo: null, name: null, gender: null, birthDate: null, nationalId: null, unitId: null, jobTitleId: null,
+    jobDutyId: null, employmentTypeId: null, employment: "active", hireDate: null, resignDate: null, mobilePhone: null,
+    phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null, addressDistrict: null,
+    addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null,
+  }
+}
+
+export function employeeInput(record: EmployeeRecord): EmployeeInput {
+  const { employeeNo, name, gender, birthDate, nationalId, unitId, jobTitleId, jobDutyId, employmentTypeId, employment,
+    hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt, email, addressCity, addressDistrict, addressDetail,
+    attendanceRequired, attendanceExceptionReason, note } = record
+  return { employeeNo, name, gender, birthDate, nationalId, unitId, jobTitleId, jobDutyId, employmentTypeId, employment,
+    hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt, email, addressCity, addressDistrict, addressDetail,
+    attendanceRequired, attendanceExceptionReason, note }
+}
+
+export const changeFieldLabels: Record<ChangeField, string> = {
+  employeeNo: "員工編號", name: "姓名", gender: "性別", birthDate: "出生日期", nationalId: "身分證號", unit: "單位",
+  jobDuty: "職務", jobTitle: "職稱", employmentType: "聘用類別", employment: "人事狀態", hireDate: "到職日",
+  resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話", phoneExt: "院內分機",
+  email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址",
+  attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", zkUserId: "舊打卡編號", note: "備註",
+}
+
+function changeValue(field: ChangeField, value: unknown) {
+  if (value === null || value === undefined || value === "") return "未填"
+  if (field === "employment" && typeof value === "string" && Object.hasOwn(employmentLabels, value)) {
+    return employmentLabels[value as Employment]
+  }
+  if (field === "gender" && typeof value === "string") return genderLabels[value] ?? value
+  if (field === "attendanceRequired") return value ? "是" : "否"
+  if ((field === "hireDate" || field === "resignDate") && typeof value === "string") return employeeDate(value) ?? value
+  return String(value)
+}
+
+/** One line per changed field, e.g. 單位：護理部 → 管理部; fields kept without values read 已變更. */
+export function changeLines(change: EmployeeChange) {
+  if (change.action === "created") return ["新增員工"]
+  return change.changes.map((item) => {
+    const label = changeFieldLabels[item.field] ?? item.field
+    if (!("before" in item) && !("after" in item)) return `${label}：已變更`
+    return `${label}：${changeValue(item.field, item.before)} → ${changeValue(item.field, item.after)}`
+  })
 }
 
 /** The unit and every unit below it. */

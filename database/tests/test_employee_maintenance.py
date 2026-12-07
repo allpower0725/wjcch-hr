@@ -357,4 +357,5 @@ def test_read_functions_are_private(isolated_db):
         ("employee_maintenance_list", True, "hr", granted),
         ("employee_maintenance_overview", False, "hr", []),
         ("employee_maintenance_record", False, "hr", []),
+        ("employee_maintenance_save", True, "hr", granted),
     ]

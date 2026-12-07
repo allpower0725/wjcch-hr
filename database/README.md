@@ -196,10 +196,14 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 回復時先切回不含此功能的網頁部署，並先回復員工資料維護，再以 `psql -1` 執行 `database/tools/rollback-line-profile-picture.sql`。回復會還原原本的 `hr.confirm_line_binding` 並刪除照片欄位，綁定與登入本身不受影響。
 
-## 員工資料維護（查看）
+## 員工資料維護（查看、新增與編輯）
 
 `20261208110000_add_employee_maintenance_read` migration 新增 `hr.employee_maintenance_list(登入雜湊)` 與 `hr.employee_maintenance_detail(登入雜湊, 員工)`。兩者以登入工作階段核對 `hr.access_feature_allowed(員工, 'employee_maintenance')`：沒有登入回傳 401，沒有權限回傳 403，明細找不到員工回傳 404。清單回傳單位樹（依路徑排序，只含底下有員工的單位）與全部員工，員工欄位只標示身分證號與出生日期是否已登錄，不含數值與地址；大頭照取自有效綁定。明細回傳完整主檔、單位路徑（不含院級根部門）、LINE 綁定時間與建立、更新時間，不含卡機編號。內部函式 `hr.employee_maintenance_overview` 與 `hr.employee_maintenance_record` 不開放給應用角色，兩個入口只授權給 `hr_web_pilot`。
 
 `20261208120000_add_employee_maintenance_details` migration 只改寫 `hr.employee_maintenance_record`：明細另外回傳學歷（最高學歷在前）、證照（取自 `hr.v_employee_license`，含證號、效期與有效狀態）、現任主管職（`end_date` 為空，附單位路徑）、各卡機的打卡帳號與舊打卡編號 `zk_user_id`。清單、入口函式與權限不變，也不寫入資料。
 
-回復時先切回不含此功能的網頁部署，再以 `psql -1` 依序執行 `database/tools/rollback-employee-maintenance-details.sql`（把明細函式還原成 `20261208110000` 的版本）與 `database/tools/rollback-employee-maintenance-read.sql`。只回復明細補充時執行第一個即可。回復只改寫或刪除函式，不影響資料。
+`20261208130000_add_employee_maintenance_edit` migration 新增寫入入口 `hr.employee_maintenance_save(登入雜湊, 請求)` 與異動紀錄表 `hr.employee_change_event`。儲存函式核對登入與「員工資料維護」使用權（401／403），把員編與身分證號轉為半形、去空白並轉大寫，電話去除空白與「-」，電子郵件轉小寫，再依欄位規則檢查並回傳 `{ status, error, field }`。新增時員工編號與身分證號必填，有使用權的人都能填；建立後只有 `hr.has_system_admin_grant` 的系統管理者能改，其他人送出不同的值回傳 403。任何人都不能改自己的人事狀態。修改須帶讀取時的 `updatedAt`，資料已被他人更新時回傳 409；值與目前相同時不寫入。員編、身分證號與電子郵件重複時回傳 409 並標示欄位。停用的單位、職務、職稱與聘用類別不能新選，既有值可保留。
+
+`hr.employee` 上的 `trg_employee_record_change` 在新增與每次欄位變更後寫入異動紀錄：操作者取自交易內的 `hr.employee_actor`，由儲存函式設定；資料庫直接修改的紀錄沒有操作者。單位記完整路徑，職務、職稱與聘用類別記名稱，身分證號與出生日期只記「已變更」。只動到 `updated_at` 的修改不記，既有資料不回填。清單另回傳 `canEditIdentity` 與表單選項，明細另回傳選項編號與最近 50 筆異動紀錄及總筆數。異動紀錄表不授權給任何應用角色，儲存入口只授權給 `hr_web_pilot`。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 依序執行 `database/tools/rollback-employee-maintenance-edit.sql`（刪除儲存函式、觸發器與異動紀錄表，把清單與明細函式還原成 `20261208120000` 時的版本）、`database/tools/rollback-employee-maintenance-details.sql`（把明細函式還原成 `20261208110000` 的版本）與 `database/tools/rollback-employee-maintenance-read.sql`。只回復新增與編輯時執行第一個即可，已新增或修改的員工資料保留；異動紀錄會一併刪除，須保留時先匯出。其餘回復只改寫或刪除函式，不影響資料。

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { avatarSource, employeeDate, filterEmployees, licensePeriod, missingIdentity, parseEmployeeRequest, phoneText,
-  punchAccountLines, statusCounts, unitLabels, unitScope, type EmployeeSummary, type EmployeeUnit } from "./employee-maintenance"
+import { avatarSource, blankEmployee, changeLines, employeeDate, employeeIssues, filterEmployees, licensePeriod,
+  missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText, punchAccountLines, statusCounts,
+  taipeiToday, unitLabels, unitScope, type EmployeeField, type EmployeeInput, type EmployeeSummary,
+  type EmployeeUnit } from "./employee-maintenance"
 
 const units: EmployeeUnit[] = [
   { id: 1, name: "烏日澄清醫院", parentId: null, depth: 0 },
@@ -92,4 +94,153 @@ test("punch accounts shared by every device collapse into one line", () => {
   assert.deepEqual(punchAccountLines([first]), ["0123（卡機甲）"])
   assert.deepEqual(punchAccountLines([first, { device: "卡機乙", deviceUserNo: "0456", active: false }]),
     ["0123（卡機甲）", "0456（卡機乙，已停用）"])
+})
+
+const LETTERS = "ABCDEFGHJKLMNPQRSTUVXYWZIO"
+
+/** A synthetic ID number with a valid check digit. */
+function idNumber(first = "Z", second = "1", digits = "2345678") {
+  const code = LETTERS.indexOf(first) + 10
+  const lead = /\d/.test(second) ? Number(second) : (LETTERS.indexOf(second) + 10) % 10
+  const total = Math.floor(code / 10) + (code % 10) * 9 + lead * 8
+    + [...digits].reduce((sum, digit, index) => sum + Number(digit) * (7 - index), 0)
+  return `${first}${second}${digits}${(10 - (total % 10)) % 10}`
+}
+
+function input(changes: Partial<EmployeeInput> = {}): EmployeeInput {
+  return {
+    employeeNo: "T9001", name: "合成員工", gender: "F", birthDate: "1990-01-02", nationalId: idNumber(), unitId: 31,
+    jobTitleId: 2, jobDutyId: 3, employmentTypeId: 4, employment: "active", hireDate: "2020-05-06", resignDate: null,
+    mobilePhone: null, phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null,
+    addressDistrict: null, addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null,
+    ...changes,
+  }
+}
+
+const creating = { creating: true, today: "2026-12-08" }
+
+test("ID numbers need the ministry's check digit", () => {
+  assert.equal(nationalIdValid("A123456789"), true)
+  assert.equal(nationalIdValid("A123456788"), false)
+  assert.equal(nationalIdValid(idNumber("A", "C")), true)
+  assert.equal(nationalIdValid(idNumber("O", "8")), true)
+  for (const value of ["a123456789", "A12345678", "1234567890", "", "AB12345678X"]) assert.equal(nationalIdValid(value), false, value)
+})
+
+test("Taipei's date decides today", () => {
+  assert.equal(taipeiToday(new Date("2026-12-07T16:30:00Z")), "2026-12-08")
+  assert.equal(taipeiToday(new Date("2026-12-07T15:30:00Z")), "2026-12-07")
+})
+
+test("values are trimmed, plain and cleared when they no longer apply", () => {
+  const wide = (text: string) => [...text].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join("")
+  assert.deepEqual(normalizeEmployee(input({
+    employeeNo: ` ${wide("t9001")} `, name: "  王小明  ", gender: "", nationalId: " a123456789 ", email: " Some@Example.TEST ",
+    mobilePhone: "0912-345 678", phoneArea: " 04 ", phoneNumber: wide("23300000"), phoneExt: " 12 3 ", addressCity: "　臺中市　",
+    note: "  \n ", resignDate: "2024-01-01", attendanceExceptionReason: "外派",
+  })), input({
+    employeeNo: "T9001", name: "王小明", gender: null, nationalId: "A123456789", email: "some@example.test",
+    mobilePhone: "0912345678", phoneArea: "04", phoneNumber: "23300000", phoneExt: "123", addressCity: "臺中市",
+  }))
+  const resigned = normalizeEmployee(input({ employment: "resigned", resignDate: "2024-01-31", attendanceRequired: false,
+    attendanceExceptionReason: " 外派 " }))
+  assert.equal(resigned.resignDate, "2024-01-31")
+  assert.equal(resigned.attendanceExceptionReason, "外派")
+})
+
+test("each field follows the rules the database checks", () => {
+  const issue = (changes: Partial<EmployeeInput>, context = creating) => employeeIssues(normalizeEmployee(input(changes)), context)
+  assert.deepEqual(issue({}), {})
+  const cases: [Partial<EmployeeInput>, EmployeeField, string][] = [
+    [{ employeeNo: " " }, "employeeNo", "請輸入員工編號。"],
+    [{ employeeNo: "AB123" }, "employeeNo", "員工編號須為 1 個英文大寫字母加 3–9 位數字。"],
+    [{ name: "" }, "name", "請輸入姓名。"],
+    [{ name: "名".repeat(51) }, "name", "姓名最多 50 字。"],
+    [{ birthDate: "2026-12-09" }, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"],
+    [{ birthDate: "1899-12-31" }, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"],
+    [{ nationalId: null }, "nationalId", "請輸入身分證號。"],
+    [{ nationalId: "A123456788" }, "nationalId", "身分證號格式或檢查碼不正確，請核對證件。"],
+    [{ unitId: null }, "unitId", "請選擇單位。"],
+    [{ jobDutyId: null }, "jobDutyId", "請選擇職務。"],
+    [{ jobTitleId: null }, "jobTitleId", "請選擇職稱。"],
+    [{ employmentTypeId: null }, "employmentTypeId", "請選擇聘用類別。"],
+    [{ employment: null }, "employment", "請選擇人事狀態。"],
+    [{ hireDate: "1899-01-01" }, "hireDate", "請輸入 1900 年以後的到職日。"],
+    [{ employment: "resigned" }, "resignDate", "離職時請填寫離職日。"],
+    [{ employment: "resigned", resignDate: "2020-05-05" }, "resignDate", "離職日不能早於到職日。"],
+    [{ mobilePhone: "0812345678" }, "mobilePhone", "手機須為 09 開頭的 10 位數字。"],
+    [{ phoneArea: "4", phoneNumber: "23300000" }, "phoneArea", "區碼須為 0 開頭的 2–4 位數字。"],
+    [{ phoneNumber: "1234" }, "phoneNumber", "電話須為 5–8 位數字。"],
+    [{ phoneArea: "04" }, "phoneNumber", "請輸入電話號碼。"],
+    [{ phoneExt: "12a" }, "phoneExt", "分機須為 1–6 位數字。"],
+    [{ email: "nobody" }, "email", "請輸入正確的電子郵件。"],
+    [{ email: `${"a".repeat(95)}@x.test` }, "email", "請輸入正確的電子郵件。"],
+    [{ addressCity: "市".repeat(31) }, "addressCity", "縣市最多 30 字。"],
+    [{ addressDistrict: "區".repeat(31) }, "addressDistrict", "鄉鎮市區最多 30 字。"],
+    [{ addressDetail: "路".repeat(201) }, "addressDetail", "地址最多 200 字。"],
+    [{ attendanceRequired: false }, "attendanceExceptionReason", "不需打卡時請填寫原因。"],
+    [{ attendanceRequired: false, attendanceExceptionReason: "因".repeat(101) }, "attendanceExceptionReason", "原因最多 100 字。"],
+    [{ note: "註".repeat(1001) }, "note", "備註最多 1000 字。"],
+  ]
+  for (const [changes, field, message] of cases) assert.deepEqual(issue(changes), { [field]: message }, JSON.stringify(changes))
+  // Characters outside the basic plane count once, like the database counts them.
+  assert.deepEqual(issue({ name: "𠀋".repeat(50) }), {})
+  // Several problems are reported together.
+  assert.deepEqual(Object.keys(issue({ name: "", unitId: null })), ["name", "unitId"])
+})
+
+test("stored identity values that predate the rules can stay", () => {
+  const original = normalizeEmployee(input({ employeeNo: "EM12AB", nationalId: null }))
+  const editing = { creating: false, today: "2026-12-08", original }
+  assert.deepEqual(employeeIssues(original, editing), {})
+  assert.deepEqual(employeeIssues({ ...original, employeeNo: "EM12AC" }, editing),
+    { employeeNo: "員工編號須為 1 個英文大寫字母加 3–9 位數字。" })
+  assert.deepEqual(employeeIssues({ ...original, nationalId: "A123" }, editing),
+    { nationalId: "身分證號格式或檢查碼不正確，請核對證件。" })
+})
+
+test("a save request carries every field with its type", () => {
+  const save = { action: "save", employeeId: null, updatedAt: null, employee: input() }
+  assert.deepEqual(parseEmployeeRequest(save), save)
+  const update = { ...save, employeeId: 7, updatedAt: "2026-12-08T10:00:00.123456+08:00" }
+  assert.deepEqual(parseEmployeeRequest(update), update)
+  const { note: _, ...missing } = input()
+  for (const request of [
+    { ...save, employeeId: 7 }, { ...save, employeeId: 0 }, { ...save, employeeId: "7", updatedAt: "x" },
+    { ...save, updatedAt: 5 }, { ...save, employee: missing }, { ...save, employee: { ...input(), unitId: "31" } },
+    { ...save, employee: { ...input(), unitId: 1.5 } }, { ...save, employee: { ...input(), attendanceRequired: null } },
+    { ...save, employee: { ...input(), name: 7 } }, { ...save, employee: { ...input(), note: "註".repeat(2001) } },
+    { ...save, employee: null }, { ...update, updatedAt: "x".repeat(65) },
+  ]) assert.equal(parseEmployeeRequest(request), undefined, JSON.stringify(request).slice(0, 120))
+})
+
+test("a record turns into the form's values", () => {
+  const blank = blankEmployee()
+  assert.equal(blank.employment, "active")
+  assert.equal(blank.attendanceRequired, true)
+  assert.equal(blank.employeeNo, null)
+})
+
+test("history lines name each change in words", () => {
+  const actor = { employeeId: 1, employeeNo: "P001", name: "院長" }
+  assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "created", actor, changes: [] }), ["新增員工"])
+  assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "updated", actor: null, changes: [
+    { field: "unit", before: "護理部／病房組", after: "管理部" },
+    { field: "nationalId" },
+    { field: "birthDate" },
+    { field: "employment", before: "active", after: "resigned" },
+    { field: "resignDate", before: null, after: "2026-12-31" },
+    { field: "gender", before: "M", after: null },
+    { field: "attendanceRequired", before: true, after: false },
+    { field: "zkUserId", before: 12, after: 13 },
+  ] }), [
+    "單位：護理部／病房組 → 管理部",
+    "身分證號：已變更",
+    "出生日期：已變更",
+    "人事狀態：在職 → 離職",
+    "離職日：未填 → 2026/12/31",
+    "性別：男 → 未填",
+    "需打卡：是 → 否",
+    "舊打卡編號：12 → 13",
+  ])
 })

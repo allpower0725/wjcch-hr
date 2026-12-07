@@ -254,6 +254,7 @@ def test_concurrent_failures_and_conflicting_employee_bindings(isolated_db):
             conn.execute("DELETE FROM hr.line_binding_event WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.employee_line_binding WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.line_binding_window WHERE provider_id = %s", (provider,))
+            conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = %s", (employee,))
             conn.execute("DELETE FROM hr.employee WHERE employee_id = %s", (employee,))
             conn.execute("DELETE FROM hr.department WHERE department_id = %s", (department,))
 
@@ -648,6 +649,7 @@ def test_concurrent_revocations_end_with_one_change(isolated_db):
             conn.execute("DELETE FROM hr.employee_line_binding WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.line_binding_window WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.system_admin_grant WHERE employee_id = ANY(%s)", (fixtures,))
+            conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.employee WHERE employee_id = ANY(%s)", (fixtures,))
             conn.execute("DELETE FROM hr.department WHERE department_id = ANY(%s)", (departments,))
 
