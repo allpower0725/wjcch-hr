@@ -6,6 +6,7 @@ import { AppShell, type PortalEmployee } from "./shell"
 import { canOpenFeature, dataInitializationFeature, identitySwitchFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature,
   type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
+import { liffEntryPath } from "../lib/liff-entry"
 
 type PortalIdentity = { employee: PortalEmployee }
 
@@ -25,7 +26,7 @@ export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }
             <p>{showEntry ? "開啟測試入口，以 LINE 帳號驗證登入連線。" : "測試站已就緒，等待設定 LINE 登入測試。"}</p>
           </div>
           {showEntry && (
-            <PortalLink className="button primary" href="/liff">
+            <PortalLink className="button primary" href={liffEntryPath("/", true)}>
               前往 LINE 身分驗證<ArrowRight size={18} aria-hidden="true" />
             </PortalLink>
           )}
@@ -37,7 +38,7 @@ export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }
 
 export function PortalEntry({ feature, database = false, hosted = false }: { feature?: Feature; database?: boolean; hosted?: boolean }) {
   const returnTo = feature ? `/${feature.slug}` : "/"
-  const lineEntry = database ? `/liff?returnTo=${encodeURIComponent(returnTo)}` : `${returnTo}?entry=line`
+  const lineEntry = database ? liffEntryPath(returnTo, true) : `${returnTo}?entry=line`
   return (
     <AppShell employee={null} hosted={hosted}>
       <AnimatedMain className="site-width portal-entry" scene="entry">
