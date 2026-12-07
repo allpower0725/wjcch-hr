@@ -13,8 +13,8 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Eraser, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
+import { ArrowLeftRight, ArrowRight, BadgeCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
+  CircleAlert, Download, Eraser, List, Plus, RotateCcw, Save, Trash2, User, Users, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
@@ -86,6 +86,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const [dismissMessage, setDismissMessage] = useState("")
   const [status, setStatus] = useState("")
   const [onlyEffective, setOnlyEffective] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState("")
   const employee = people.find((person) => person.employeeId === employeeId)
   const memberApproval = employee && approval?.members?.[employee.employeeId]
   const saving = writeMessage !== undefined
@@ -126,6 +128,35 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     if (employeeId) query.set("person", String(employeeId))
     if (peopleScope === "unit") query.set("people", "unit")
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
+  }
+
+  // The server writes only effective shifts of the whole unit, whatever the overview filters show.
+  async function downloadRoster() {
+    if (downloading) return
+    setDownloading(true)
+    setDownloadError("")
+    try {
+      const response = await fetch(`/api/roster/export?${new URLSearchParams({ unit: String(unit.id), month })}`, {
+        headers: { [rosterIdentityHeader]: rosterIdentity },
+      })
+      if (!response.ok) {
+        const result = await response.json().catch(() => null)
+        throw new Error(result?.error ?? "暫時無法下載班表，請稍後再試。")
+      }
+      const encoded = response.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/)?.[1]
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement("a")
+      link.href = url
+      link.download = encoded ? decodeURIComponent(encoded) : `roster-${month}.xlsx`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "暫時無法下載班表，請稍後再試。")
+    } finally {
+      setDownloading(false)
+    }
   }
 
   function changePeopleScope(value: string | null) {
@@ -246,7 +277,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
 
   return (
     <>
-      <LoadingFeedback message={writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
+      <LoadingFeedback message={writeMessage ?? (downloading ? "正在產生班表檔案…" : monthPending ? "正在載入班表…" : undefined)} />
       <header className={panel.pageHeader} inert={saving}>
         {back}
         <h1 className={panel.title}>我的班表</h1>
@@ -305,18 +336,31 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             <div className={styles.overviewFilters}>
               {peopleScope && <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="人員範圍"
                 value={peopleScope} onValueChange={changePeopleScope}>
-                <SegmentedControlItem value="self">只看自己</SegmentedControlItem>
-                <SegmentedControlItem value="unit">全單位</SegmentedControlItem>
+                <SegmentedControlItem value="self">
+                  <User className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>只看自己</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem value="unit">
+                  <Users className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>全單位</span>
+                </SegmentedControlItem>
               </SegmentedControl>}
               <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="班次範圍"
                 value={onlyEffective ? "effective" : "all"} onValueChange={(value) => {
                   if (value === "all" || value === "effective") setOnlyEffective(value === "effective")
                 }}>
-                <SegmentedControlItem value="all">全部</SegmentedControlItem>
-                <SegmentedControlItem value="effective">已生效</SegmentedControlItem>
+                <SegmentedControlItem value="all">
+                  <List className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>全部</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem value="effective">
+                  <BadgeCheck className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>已生效</span>
+                </SegmentedControlItem>
               </SegmentedControl>
+              {draft && <Button className={`${buttons.basic} ${styles.downloadButton}`} data-tone="neutral" disabled={downloading}
+                focusableWhenDisabled onClick={downloadRoster}>
+                <Download size={18} aria-hidden="true" /><span className={styles.downloadText}>班表下載</span>
+              </Button>}
               <p className={styles.overviewNote}>班表一覽含尚未生效的草稿與送審中班表，出勤以已生效班表為準。</p>
               {peopleScope === "unit" && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
+              {downloadError && <p className={`notice error ${styles.downloadError}`} role="alert">{downloadError}</p>}
             </div>
           )}
           {editMode && (
