@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { avatarSource, employeeDate, filterEmployees, missingIdentity, parseEmployeeRequest, phoneText, statusCounts,
-  unitLabels, unitScope, type EmployeeSummary, type EmployeeUnit } from "./employee-maintenance"
+import { avatarSource, employeeDate, filterEmployees, licensePeriod, missingIdentity, parseEmployeeRequest, phoneText,
+  punchAccountLines, statusCounts, unitLabels, unitScope, type EmployeeSummary, type EmployeeUnit } from "./employee-maintenance"
 
 const units: EmployeeUnit[] = [
   { id: 1, name: "烏日澄清醫院", parentId: null, depth: 0 },
@@ -70,7 +70,26 @@ test("missing identity data and display values", () => {
   assert.deepEqual(missingIdentity(person()), [])
   assert.equal(employeeDate("2020-05-06"), "2020/05/06")
   assert.equal(employeeDate(null), undefined)
-  assert.equal(phoneText({ phoneArea: "04", phoneNumber: "23300000", phoneExt: "123" }), "(04) 23300000 分機 123")
-  assert.equal(phoneText({ phoneArea: null, phoneNumber: "23300000", phoneExt: null }), "23300000")
-  assert.equal(phoneText({ phoneArea: "04", phoneNumber: null, phoneExt: null }), undefined)
+  // The extension is the employee's own one at the hospital, shown on its own line, never after the home phone.
+  assert.equal(phoneText({ phoneArea: "04", phoneNumber: "23300000" }), "(04) 23300000")
+  assert.equal(phoneText({ phoneArea: null, phoneNumber: "23300000" }), "23300000")
+  assert.equal(phoneText({ phoneArea: "04", phoneNumber: null }), undefined)
+})
+
+test("license periods show what is known", () => {
+  const license = { validFrom: null, validTo: null, noExpiry: false }
+  assert.equal(licensePeriod(license), undefined)
+  assert.equal(licensePeriod({ ...license, validFrom: "2020-01-01", validTo: "2021-12-31" }), "2020/01/01–2021/12/31")
+  assert.equal(licensePeriod({ ...license, validFrom: "2022-01-01", noExpiry: true }), "2022/01/01–無期限")
+  assert.equal(licensePeriod({ ...license, validTo: "2030-06-30" }), "起日未填–2030/06/30")
+  assert.equal(licensePeriod({ ...license, validFrom: "2024-02-01" }), "2024/02/01–迄日未填")
+})
+
+test("punch accounts shared by every device collapse into one line", () => {
+  const first = { device: "卡機甲", deviceUserNo: "0123", active: true }
+  assert.deepEqual(punchAccountLines([]), [])
+  assert.deepEqual(punchAccountLines([first, { ...first, device: "卡機乙" }]), ["0123（2 台卡機相同）"])
+  assert.deepEqual(punchAccountLines([first]), ["0123（卡機甲）"])
+  assert.deepEqual(punchAccountLines([first, { device: "卡機乙", deviceUserNo: "0456", active: false }]),
+    ["0123（卡機甲）", "0456（卡機乙，已停用）"])
 })

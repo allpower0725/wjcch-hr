@@ -264,6 +264,82 @@ def test_avatar_comes_from_active_binding(isolated_db):
     assert (record["avatarUrl"], record["lineBoundAt"]) == (None, None)
 
 
+def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
+    conn = isolated_db
+    people, top, unit = staff(conn)
+    admin = make_admin(conn)
+    login = sign_in(conn, admin)
+    zk = conn.execute("SELECT coalesce(max(zk_user_id), 0) + 1 FROM hr.employee").fetchone()[0]
+    person = employee(conn, unit, zk_user_id=zk)
+    led = department(conn, top, "led")
+    other = department(conn, top, "other")
+    ended = department(conn, top, "ended")
+    names = dict(conn.execute("SELECT department_id, name FROM hr.department WHERE department_id IN (%s, %s, %s, %s)",
+                              (top, unit, led, other)).fetchall())
+
+    conn.execute("""
+        INSERT INTO hr.employee_education(employee_id, school_name, major_name, is_highest)
+        VALUES (%s, '合成高中', NULL, false), (%s, '合成大學', '合成學系', true)
+    """, (person, person))
+    kind = f"合成證照{uuid4().hex[:6]}"
+    license_type = conn.execute("INSERT INTO hr.license_type(name) VALUES (%s) RETURNING license_type_id",
+                                (kind,)).fetchone()[0]
+    conn.execute("""
+        INSERT INTO hr.employee_license(employee_id, license_type_id, certificate_no, valid_from, valid_to, has_no_expiry)
+        VALUES (%s, %s, NULL, NULL, NULL, false),
+               (%s, %s, 'C-001', DATE '2020-01-01', DATE '2021-12-31', false),
+               (%s, %s, 'C-002', DATE '2022-01-01', NULL, true)
+    """, (person, license_type) * 3)
+
+    assign(conn, led, person)
+    assign(conn, other, person, "acting")
+    conn.execute("""
+        INSERT INTO hr.department_manager(department_id, employee_id, role, start_date, end_date)
+        VALUES (%s, %s, 'deputy', DATE '2020-01-01', DATE '2021-01-01')
+    """, (ended, person))
+
+    devices = [conn.execute("""
+        INSERT INTO hr.punch_device(serial_no, name, is_active) VALUES (%s, %s, %s) RETURNING punch_device_id
+    """, (f"SYN{uuid4().hex[:10]}", f"合成卡機{label}", active)).fetchone()[0] for label, active in (("甲", True), ("乙", False))]
+    account = f"9{uuid4().int % 10_000_000:07d}"
+    for device in devices:
+        conn.execute("INSERT INTO hr.employee_device_mapping(employee_id, punch_device_id, device_user_no) VALUES (%s, %s, %s)",
+                     (person, device, account))
+
+    record = detail(conn, login, person)["employee"]
+    assert record["education"] == [
+        {"school": "合成大學", "major": "合成學系", "highest": True},
+        {"school": "合成高中", "major": None, "highest": False},
+    ]
+    assert record["licenses"] == [
+        {"name": kind, "certificateNo": None, "validFrom": None, "validTo": None, "noExpiry": False,
+         "status": "validity_unknown"},
+        {"name": kind, "certificateNo": "C-001", "validFrom": "2020-01-01", "validTo": "2021-12-31", "noExpiry": False,
+         "status": "expired"},
+        {"name": kind, "certificateNo": "C-002", "validFrom": "2022-01-01", "validTo": None, "noExpiry": True,
+         "status": "valid"},
+    ]
+    # Only current assignments, each with the unit's path like the employee's own unit.
+    assert sorted(record["managerRoles"], key=lambda role: role["unitId"]) == sorted([
+        {"unitId": led, "unitPath": f"{names[top]}／{names[led]}", "role": "head"},
+        {"unitId": other, "unitPath": f"{names[top]}／{names[other]}", "role": "acting"},
+    ], key=lambda role: role["unitId"])
+    assert record["unitPath"] == f"{names[top]}／{names[unit]}"
+    assert record["punchAccounts"] == [
+        {"device": "合成卡機甲", "deviceUserNo": account, "active": True},
+        {"device": "合成卡機乙", "deviceUserNo": account, "active": False},
+    ]
+    assert record["zkUserId"] == zk
+
+    # Someone with none of these gets empty lists, and the hospital deputy keeps the hospital as the path.
+    bare = detail(conn, login, people["employee"])["employee"]
+    assert (bare["education"], bare["licenses"], bare["managerRoles"], bare["punchAccounts"], bare["zkUserId"]) == (
+        [], [], [], [], None)
+    root = conn.execute("SELECT name FROM hr.department WHERE department_id = 1").fetchone()[0]
+    assert detail(conn, login, people["executive"])["employee"]["managerRoles"] == [
+        {"unitId": 1, "unitPath": root, "role": "deputy"}]
+
+
 def test_read_functions_are_private(isolated_db):
     conn = isolated_db
     functions = conn.execute("""

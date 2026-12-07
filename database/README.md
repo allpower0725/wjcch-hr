@@ -200,4 +200,6 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 `20261208110000_add_employee_maintenance_read` migration 新增 `hr.employee_maintenance_list(登入雜湊)` 與 `hr.employee_maintenance_detail(登入雜湊, 員工)`。兩者以登入工作階段核對 `hr.access_feature_allowed(員工, 'employee_maintenance')`：沒有登入回傳 401，沒有權限回傳 403，明細找不到員工回傳 404。清單回傳單位樹（依路徑排序，只含底下有員工的單位）與全部員工，員工欄位只標示身分證號與出生日期是否已登錄，不含數值與地址；大頭照取自有效綁定。明細回傳完整主檔、單位路徑（不含院級根部門）、LINE 綁定時間與建立、更新時間，不含卡機編號。內部函式 `hr.employee_maintenance_overview` 與 `hr.employee_maintenance_record` 不開放給應用角色，兩個入口只授權給 `hr_web_pilot`。
 
-回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-read.sql`。回復只刪除函式，不影響資料。
+`20261208120000_add_employee_maintenance_details` migration 只改寫 `hr.employee_maintenance_record`：明細另外回傳學歷（最高學歷在前）、證照（取自 `hr.v_employee_license`，含證號、效期與有效狀態）、現任主管職（`end_date` 為空，附單位路徑）、各卡機的打卡帳號與舊打卡編號 `zk_user_id`。清單、入口函式與權限不變，也不寫入資料。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 依序執行 `database/tools/rollback-employee-maintenance-details.sql`（把明細函式還原成 `20261208110000` 的版本）與 `database/tools/rollback-employee-maintenance-read.sql`。只回復明細補充時執行第一個即可。回復只改寫或刪除函式，不影響資料。

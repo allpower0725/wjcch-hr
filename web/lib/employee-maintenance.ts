@@ -62,7 +62,32 @@ export type EmployeeRecord = {
   lineBoundAt: string | null
   createdAt: string
   updatedAt: string
+  /** Current manager assignments only. */
+  managerRoles: { unitId: number; unitPath: string; role: ManagerRole }[]
+  education: { school: string; major: string | null; highest: boolean }[]
+  licenses: EmployeeLicense[]
+  punchAccounts: PunchAccount[]
+  /** The person's number in the old ZKTime punch software. */
+  zkUserId: number | null
 }
+
+export type ManagerRole = "head" | "deputy" | "acting"
+export const managerRoleLabels: Record<ManagerRole, string> = { head: "主管", deputy: "副主管", acting: "代理主管" }
+
+export type LicenseStatus = "valid" | "expired" | "not_yet_valid" | "validity_unknown"
+export const licenseStatusLabels: Record<LicenseStatus, string> = {
+  valid: "有效", expired: "已過期", not_yet_valid: "尚未生效", validity_unknown: "效期未登錄",
+}
+export type EmployeeLicense = {
+  name: string
+  certificateNo: string | null
+  validFrom: string | null
+  validTo: string | null
+  noExpiry: boolean
+  status: LicenseStatus
+}
+
+export type PunchAccount = { device: string; deviceUserNo: string; active: boolean }
 
 export type EmployeeError = { status: number; error: string }
 export type EmployeeListResult = EmployeeOverview | EmployeeError
@@ -133,10 +158,25 @@ export const missingIdentity = (person: Pick<EmployeeSummary, "hasNationalId" | 
 
 export const employeeDate = (value: string | null) => value ? value.replaceAll("-", "/") : undefined
 
-export function phoneText(phone: Pick<EmployeeRecord, "phoneArea" | "phoneNumber" | "phoneExt">) {
+/** The contact landline. The extension column is the employee's own extension at the hospital, shown apart. */
+export function phoneText(phone: Pick<EmployeeRecord, "phoneArea" | "phoneNumber">) {
   if (!phone.phoneNumber) return
-  return [phone.phoneArea && `(${phone.phoneArea})`, phone.phoneNumber, phone.phoneExt && `分機 ${phone.phoneExt}`]
-    .filter(Boolean).join(" ")
+  return [phone.phoneArea && `(${phone.phoneArea})`, phone.phoneNumber].filter(Boolean).join(" ")
+}
+
+/** The known part of a license's validity; nothing when no date is known and no expiry was not confirmed. */
+export function licensePeriod(license: Pick<EmployeeLicense, "validFrom" | "validTo" | "noExpiry">) {
+  if (!license.validFrom && !license.validTo && !license.noExpiry) return
+  const to = license.noExpiry ? "無期限" : employeeDate(license.validTo) ?? "迄日未填"
+  return `${employeeDate(license.validFrom) ?? "起日未填"}–${to}`
+}
+
+/** One line per punch device account, or a single line when every device uses the same number. */
+export function punchAccountLines(accounts: PunchAccount[]) {
+  if (accounts.length > 1 && new Set(accounts.map((account) => account.deviceUserNo)).size === 1) {
+    return [`${accounts[0].deviceUserNo}（${accounts.length} 台卡機相同）`]
+  }
+  return accounts.map((account) => `${account.deviceUserNo}（${account.device}${account.active ? "" : "，已停用"}）`)
 }
 
 const timeFormat = new Intl.DateTimeFormat("zh-TW", {

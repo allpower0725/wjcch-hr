@@ -206,9 +206,25 @@
   color: #7a4300;
 }
 
-.status[data-employment="resigned"] {
+.status[data-employment="resigned"],
+.status[data-license="validity_unknown"] {
   background: #e9edf2;
   color: #44576b;
+}
+
+.status[data-license="not_yet_valid"] {
+  background: #fff0e0;
+  color: #7a4300;
+}
+
+.status[data-license="expired"] {
+  background: #fceeee;
+  color: #882d32;
+}
+
+.tag {
+  background: #e8f0fa;
+  color: #26496d;
 }
 
 .warning {
@@ -340,6 +356,38 @@
   margin: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* Education and licenses: one entry per line, its tags beside the name and any details on a line below. */
+.items,
+.lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items {
+  gap: 0.5rem;
+}
+
+.lines {
+  gap: 0.125rem;
+}
+
+.items > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemMeta {
+  flex: 1 0 100%;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .error {

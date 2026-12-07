@@ -8,8 +8,9 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Check, ChevronDown, CircleAlert, Eye, UserRound, X } from "lucide-react"
-import { avatarSource, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, missingIdentity, phoneText,
-  statusCounts, statusFilters, unitLabels, type EmployeeDetailResult, type EmployeeOverview, type EmployeeRecord,
+import { avatarSource, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
+  licenseStatusLabels, managerRoleLabels, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
+  unitLabels, type EmployeeDetailResult, type EmployeeLicense, type EmployeeOverview, type EmployeeRecord,
   type EmployeeSummary, type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
 import { LoadingFeedback } from "./loading-state"
 import buttons from "./action-button.module.css"
@@ -265,6 +266,9 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
     </Section>
     <Section title="任職">
       <Fact label="單位">{record.unitPath ?? undefined}</Fact>
+      {record.managerRoles.length > 0 && <Fact label="主管職">
+        <Lines items={record.managerRoles.map((role) => `${role.unitPath} ${managerRoleLabels[role.role]}`)} />
+      </Fact>}
       <Fact label="職務">{record.jobDuty ?? undefined}</Fact>
       <Fact label="職稱">{record.jobTitle ?? undefined}</Fact>
       <Fact label="聘用類別">{record.employmentType ?? undefined}</Fact>
@@ -272,9 +276,29 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
       <Fact label="到職日">{employeeDate(record.hireDate)}</Fact>
       {(record.employment === "resigned" || record.resignDate) && <Fact label="離職日">{employeeDate(record.resignDate)}</Fact>}
     </Section>
+    <Section title="學歷" list={false}>
+      {record.education.length ? (
+        <ul className={styles.items}>
+          {record.education.map((item, index) => (
+            <li key={index}>
+              <span>{item.school}{item.major && <> {item.major}</>}</span>
+              {item.highest && <span className={`${styles.status} ${styles.tag}`}>最高學歷</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
+    </Section>
+    <Section title="證照" list={false}>
+      {record.licenses.length ? (
+        <ul className={styles.items}>
+          {record.licenses.map((license, index) => <LicenseItem key={index} license={license} />)}
+        </ul>
+      ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
+    </Section>
     <Section title="聯絡">
       <Fact label="手機">{record.mobilePhone ?? undefined}</Fact>
       <Fact label="電話">{phoneText(record)}</Fact>
+      <Fact label="院內分機">{record.phoneExt ?? undefined}</Fact>
       <Fact label="電子郵件">{record.email ?? undefined}</Fact>
       <Fact label="地址">{address || undefined}</Fact>
       <Fact label="LINE">{record.lineBoundAt ? <>已綁定（<time dateTime={record.lineBoundAt}>{employeeTime(record.lineBoundAt)}</time>）</> : "未綁定"}</Fact>
@@ -282,6 +306,10 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
     <Section title="出勤">
       <Fact label="需打卡">{record.attendanceRequired ? "是" : "否"}</Fact>
       {!record.attendanceRequired && <Fact label="免打卡原因">{record.attendanceExceptionReason ?? undefined}</Fact>}
+      <Fact label="打卡帳號" empty="未對照">
+        {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
+      </Fact>
+      <Fact label="舊打卡編號">{record.zkUserId ?? undefined}</Fact>
     </Section>
     <Section title="備註" list={false}>
       <p className={styles.note}>{record.note?.trim() || <span className={styles.muted}>無</span>}</p>
@@ -299,14 +327,38 @@ function Section({ title, list = true, children }: { title: string; list?: boole
   )
 }
 
-function Fact({ label, required = false, children }: { label: string; required?: boolean; children?: ReactNode }) {
+function Fact({ label, required = false, empty: emptyText = "未填", children }: {
+  label: string
+  required?: boolean
+  empty?: string
+  children?: ReactNode
+}) {
   const empty = children === undefined || children === null || children === ""
   return (
     <div>
       <dt>{label}</dt>
       <dd data-missing={empty && required ? "" : undefined}>
-        {empty ? required ? <><CircleAlert size={16} aria-hidden="true" />未填</> : <span className={styles.muted}>未填</span> : children}
+        {empty ? required ? <><CircleAlert size={16} aria-hidden="true" />{emptyText}</>
+          : <span className={styles.muted}>{emptyText}</span> : children}
       </dd>
     </div>
+  )
+}
+
+// A value with several parts lists them one per line; a single part stays plain text.
+function Lines({ items }: { items: string[] }) {
+  if (items.length === 1) return items[0]
+  return <ul className={styles.lines}>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+}
+
+function LicenseItem({ license }: { license: EmployeeLicense }) {
+  const period = licensePeriod(license)
+  const meta = [license.certificateNo && `證號 ${license.certificateNo}`, period && `效期 ${period}`].filter(Boolean)
+  return (
+    <li>
+      <span>{license.name}</span>
+      <span className={styles.status} data-license={license.status}>{licenseStatusLabels[license.status]}</span>
+      {meta.length > 0 && <span className={styles.itemMeta}>{meta.join("・")}</span>}
+    </li>
   )
 }
