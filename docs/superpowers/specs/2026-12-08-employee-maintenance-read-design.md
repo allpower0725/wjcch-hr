@@ -73,6 +73,7 @@
 - `/api/line/verify` 驗證成功、建立登入或綁定中的登入後，呼叫大頭照記錄；錯誤一律忽略。
 - 頁面 `/employees`、API `POST /api/employees`（`{ action: "detail", employeeId }`），沿用功能使用授權的來源與格式檢查。
 - 首頁以 `hr.login_access_features` 決定是否顯示卡片。
+- 篩選區的「搜尋員工」「單位」「人事狀態」標籤放在欄位左側，手機三列、寬螢幕一列；搜尋框以預留文字提示「輸入姓名或員工編號」（2026-12-08 驗收調整）。文字放大到容器不足 17rem 時，標籤改回欄位上方。
 - 大頭照使用 UI SDK Avatar，`referrerPolicy="no-referrer"`、`loading="lazy"`，圖片與姓名並列時 `alt=""`。
 - 明細以對話框呈現，手機為全螢幕面板。
 

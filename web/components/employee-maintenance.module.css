@@ -1,12 +1,51 @@
+/*
+ * Each filter keeps its visible label beside the control. Containers of phone width stack the three filters and line
+ * their labels up in one column; wide ones put all three on one line. Below 17rem, as with very large text, labels sit
+ * above their controls. Without subgrid each filter sizes its own label column.
+ */
 .controls {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
+}
+
+.filter {
+  display: grid;
+  gap: 0.25rem 0.75rem;
+  min-inline-size: 0;
+}
+
+.filterLabel {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.controls input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+@container roster (inline-size >= 17rem) {
+  .controls {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .filter {
+    grid-column: 1 / -1;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
 }
 
 @container roster (inline-size >= 48rem) {
   .controls {
-    grid-template-columns: minmax(14rem, 3fr) minmax(12rem, 3fr) minmax(10rem, 2fr);
-    align-items: end;
+    grid-template-columns: max-content minmax(0, 3fr) max-content minmax(0, 3fr) max-content minmax(0, 2fr);
+  }
+
+  .filter {
+    grid-column: span 2;
   }
 }
 

@@ -4,7 +4,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
+import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Check, ChevronDown, CircleAlert, Eye, UserRound, X } from "lucide-react"
@@ -69,10 +69,9 @@ export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) 
     <div className={shared.layout}>
       <LoadingFeedback message={pending} />
       <search className={`${panel.panel} ${styles.controls}`} aria-label="篩選員工">
-        <Field className={shared.field}>
-          <FieldLabel className={panel.label}>搜尋員工</FieldLabel>
-          <FieldDescription className={shared.fieldHint}>輸入姓名或員工編號。</FieldDescription>
-          <Input className={`${draft.note} ${shared.search}`} type="search" name="q" value={query}
+        <Field className={styles.filter}>
+          <FieldLabel className={styles.filterLabel}>搜尋員工</FieldLabel>
+          <Input className={`${draft.note} ${shared.search}`} type="search" name="q" value={query} placeholder="輸入姓名或員工編號"
             autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
             onValueChange={setQuery} />
         </Field>
@@ -108,8 +107,8 @@ function UnitSelect({ units, value, change }: { units: EmployeeUnit[]; value: nu
     <Select items={items} value={selected?.value ?? allUnits} presentation="auto" onValueChange={(next) => {
       if (next !== null) change(next === allUnits ? null : Number(next))
     }}>
-      <div className={shared.selectField}>
-        <SelectLabel className={panel.label}>單位</SelectLabel>
+      <div className={styles.filter}>
+        <SelectLabel className={styles.filterLabel}>單位</SelectLabel>
         <SelectTrigger className={panel.trigger} title={selected?.label}>
           <SelectValue className={panel.triggerValue}>{() => selected?.label}</SelectValue>
           <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
@@ -140,8 +139,8 @@ function StatusSelect({ value, counts, change }: {
       const option = statusFilters.find((item) => item.value === next)
       if (option) change(option.value)
     }}>
-      <div className={shared.selectField}>
-        <SelectLabel className={panel.label}>人事狀態</SelectLabel>
+      <div className={styles.filter}>
+        <SelectLabel className={styles.filterLabel}>人事狀態</SelectLabel>
         <SelectTrigger className={panel.trigger}>
           <SelectValue className={panel.triggerValue}>{() => selected?.label}</SelectValue>
           <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
