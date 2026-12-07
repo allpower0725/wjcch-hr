@@ -27,6 +27,10 @@ export const shiftTypeSettingsFeature = {
   slug: "admin/shift-types", title: "班別設定", description: "設定預設與各單位的班別", icon: "clock", group: "admin",
 } as const
 
+export const lineBindingFeature = {
+  slug: "admin/line-bindings", title: "LINE 綁定管理", description: "查看綁定紀錄、解除員工的 LINE 綁定", icon: "link", group: "admin",
+} as const
+
 export const features = [
   { slug: "attendance", title: "我的打卡紀錄", description: "查看個人上下班的打卡時間", icon: "clock", group: "personal" },
   rosterFeature,
@@ -34,17 +38,17 @@ export const features = [
   { slug: "profile", title: "我的個人資料", description: "查看個人資料與證照資訊", icon: "user", group: "personal" },
   { slug: "unit-attendance", title: "單位出勤", description: "查詢授權範圍內的員工出勤", icon: "chart", group: "management" },
   { slug: "directory", title: "人員查詢", description: "查詢授權範圍內的人員資料", icon: "users", group: "management" },
-  { slug: "line-management", title: "LINE 綁定管理", description: "管理員工的 LINE 綁定", icon: "link", group: "admin" },
 ] as const
 
 export type Feature = (typeof features)[number] | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
-  | typeof shiftTypeSettingsFeature
+  | typeof shiftTypeSettingsFeature | typeof lineBindingFeature
 
 export function featureForPath(path: string) {
   if (path === "/roster/approvals") return rosterApprovalFeature
   if (path === "/admin/identity") return identitySwitchFeature
   if (path === "/admin/data-initialization") return dataInitializationFeature
   if (path === "/admin/shift-types") return shiftTypeSettingsFeature
+  if (path === "/admin/line-bindings") return lineBindingFeature
   return features.find((feature) => path === `/${feature.slug}`)
 }
 

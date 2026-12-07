@@ -116,6 +116,8 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 「我的班表」的班表一覽使用 `add_roster_unit_view` migration：每筆班次標示是否已生效，一般使用者可切換「全單位」唯讀查看所屬單位。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，接著以同一個產生指令更新雲端函式，新增的 `hr.roster_web_pilot_unit_view` 會一併授權給 `hr_web_pilot`。回復時以 `psql -1` 執行 `database/tools/rollback-roster-unit-view.sql`，再切回先前的網頁部署。
 
+「LINE 綁定管理」使用 `add_line_binding_admin` migration，由系統管理者從首頁的管理服務開啟。「綁定清單」列出在職、留職停薪，以及離職但仍保留綁定的員工。清單可依姓名、員編或單位搜尋，也可篩選已綁定、未綁定、資料不齊與離職仍綁定。主檔資料只顯示身分證字號與出生日期是否已登錄，不顯示內容。按「解除綁定」須選擇原因，可再填寫 200 字內的備註。解除後，該 LINE 帳號的所有登入立即結束，員工可重新比對並綁定。管理者不能解除自己的綁定。「綁定紀錄」由新到舊列出綁定、解除、驗證失敗與鎖定，每次載入 50 筆，可依事件類型與員工篩選。驗證失敗只記錄原因，以及證件號碼所屬的員工，不保存輸入的證件號碼或出生日期。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁。新增的欄位不影響舊網頁。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-line-binding-admin.sql`。
+
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 
 ## 先前的雲端 LIFF 合成資料測試

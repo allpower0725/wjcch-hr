@@ -169,3 +169,11 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `hr.roster_workspace_draft` 回傳的每筆班次帶 `effective`，表示是否來自已生效的班表版本。`hr.roster_unit_view(員工, 單位, 月份)` 提供所屬單位在職成員的唯讀班表，只回傳姓名、職稱、班別、時段與是否生效，不含備註與員工編號；非該單位在職成員取得空值。兩者來自 `20261204165015_add_roster_unit_view` migration，回復時以 `psql -1` 執行 `database/tools/rollback-roster-unit-view.sql`，不會變動任何班表資料。
 
 `hr.verify_line_employee` 在證件號碼屬於在職或留職停薪員工、但員工主檔沒有出生日期時回傳 `birth_date_missing`，仍計入 5 次比對失敗；其餘比對不到的情況維持 `mismatch`。這來自 `20261207100000_report_missing_line_birth_date` migration，函式名稱、參數、回傳欄位與權限不變。部署時先更新網頁，讓網頁先認得新結果，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal。回復時以 `psql -1` 執行 `database/tools/rollback-line-birth-date-missing.sql`，不會變動員工或綁定資料。
+
+## LINE 綁定管理
+
+`20261207140000_add_line_binding_admin` migration 新增綁定紀錄 `hr.line_binding_event`，並在 `hr.employee_line_binding` 加上 `revoke_reason`（`device_change`、`wrong_person`、`resigned`、`other`）與 200 字內的 `revoke_note`。綁定表的觸發器在新增綁定時寫入 `bound`；`revoked_at` 由空值改為有值時寫入 `revoked`，並記下解除者、原因與備註。`hr.verify_line_employee` 每次比對失敗寫入 `match_failed`，原因分為 `unknown_id`、`birth_date_mismatch`、`birth_date_missing` 與 `ineligible`。證件號碼屬於員工時一併記下該員工。第 5 次失敗另寫入 `locked`。函式的回傳結果與次數規則不變，已鎖定或逾時的驗證不寫入紀錄。紀錄不保存輸入的證件號碼與出生日期。套用時依既有綁定的 `bound_at` 與 `revoked_at` 回填綁定及解除紀錄，先前的解除沒有原因。
+
+網頁透過 `hr.admin_line_bindings`、`hr.admin_line_binding_events` 與 `hr.admin_line_binding_revoke` 存取。三者都以登入工作階段核對系統管理者授權，只授權給 `hr_web_pilot`。解除時鎖定該筆綁定：已解除回傳 409，解除自己的綁定回傳 422，成功後刪除依該綁定建立的登入工作階段。紀錄表與序列不開放給任何應用角色。維護者直接解除綁定時，在交易中以 `hr` 更新 `revoked_at` 和 `revoked_by_employee_id`，可一併填入原因與備註，觸發器會留下紀錄。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-line-binding-admin.sql`。回復會刪除綁定紀錄與解除原因、備註，需要保存時先匯出。綁定、解除狀態與登入本身不受影響。

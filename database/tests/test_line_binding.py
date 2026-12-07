@@ -9,6 +9,8 @@ import sys
 from threading import Barrier
 from uuid import uuid4
 
+from psycopg.errors import CheckViolation
+from psycopg.types.json import Jsonb
 import pytest
 
 ROOT = Path(os.environ.get("HR_WORKSPACE", "/workspace"))
@@ -178,7 +180,7 @@ def test_leave_revoke_rebind_and_resignation(isolated_db):
     assert start(conn, provider, "old", another_device)[0] == "authenticated"
     assert logged_in(conn, login) == logged_in(conn, another_device) == (employee, number)
 
-    # Only a fixture write. The administrator's revoke action is a later phase.
+    # A direct maintenance write; the administrator's revoke function is covered further down.
     conn.execute("""
         UPDATE hr.employee_line_binding SET revoked_at = clock_timestamp(), revoked_by_employee_id = %s
         WHERE provider_id = %s AND line_user_id = 'old'
@@ -249,6 +251,7 @@ def test_concurrent_failures_and_conflicting_employee_bindings(isolated_db):
                     SELECT binding_id FROM hr.employee_line_binding WHERE provider_id = %s
                 )
             """, (provider, provider))
+            conn.execute("DELETE FROM hr.line_binding_event WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.employee_line_binding WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.line_binding_window WHERE provider_id = %s", (provider,))
             conn.execute("DELETE FROM hr.employee WHERE employee_id = %s", (employee,))
@@ -390,3 +393,293 @@ def test_cloud_line_functions_reject_sessions_from_other_providers(isolated_db):
     assert conn.execute("SELECT * FROM hr.line_web_pilot_identity(%s)", (login,)).fetchone() is None
     conn.execute("SELECT hr.line_web_pilot_end(%s)", (login,))
     assert logged_in(conn, login) is not None
+
+
+ADMIN_FUNCTIONS = ("admin_line_bindings", "admin_line_binding_events", "admin_line_binding_revoke")
+
+
+def admin_login(conn):
+    admin, number, *_ = synthetic_employee(conn)
+    conn.execute("INSERT INTO hr.system_admin_grant(employee_id, source) VALUES (%s, 'maintenance')", (admin,))
+    return admin, number, sign_in(conn, admin)
+
+
+def sign_in(conn, employee):
+    binding = conn.execute("""
+        INSERT INTO hr.employee_line_binding(employee_id, provider_id, line_user_id)
+        VALUES (%s, 'line-admin-fixture', %s) RETURNING binding_id
+    """, (employee, f"U{uuid4().hex}")).fetchone()[0]
+    login = token_hash()
+    conn.execute("""
+        INSERT INTO hr.line_login_session(token_hash, created_at, expires_at, binding_id)
+        VALUES (%s, clock_timestamp() - interval '5 minutes', clock_timestamp() + interval '20 minutes', %s)
+    """, (login, binding))
+    return login
+
+
+def bind(conn, provider, subject, national_id):
+    pending, login = token_hash(), token_hash()
+    assert start(conn, provider, subject, pending)[0] == "binding_required"
+    assert verify(conn, pending, national_id)[0] == "matched"
+    assert confirm(conn, pending, login) == "authenticated"
+    return login
+
+
+def overview(conn, login):
+    return conn.execute("SELECT hr.admin_line_bindings(%s)", (login,)).fetchone()[0]
+
+
+def revoke(conn, login, **request):
+    return conn.execute("SELECT hr.admin_line_binding_revoke(%s, %s)", (login, Jsonb(request))).fetchone()[0]
+
+
+def events(conn, login, **request):
+    return conn.execute("SELECT hr.admin_line_binding_events(%s, %s)", (login, Jsonb(request))).fetchone()[0]
+
+
+def listed(result, employee):
+    return next((person for person in result["employees"] if person["employeeId"] == employee), None)
+
+
+def test_admin_revokes_binding_ends_sign_ins_and_allows_rebinding(isolated_db):
+    conn = isolated_db
+    employee, number, national_id, _ = synthetic_employee(conn)
+    admin, admin_number, admin_login_hash = admin_login(conn)
+    provider = f"synthetic-{uuid4()}"
+    login = bind(conn, provider, "old111", national_id)
+    other_device = token_hash()
+    assert start(conn, provider, "old111", other_device)[0] == "authenticated"
+
+    assert overview(conn, token_hash()) == {"status": 401, "error": "請重新登入。"}
+    assert overview(conn, login)["status"] == 403
+    assert revoke(conn, login, bindingId=str(uuid4()), reason="other")["status"] == 403
+    assert events(conn, login)["status"] == 403
+
+    state = overview(conn, admin_login_hash)
+    assert state["viewerId"] == admin
+    person = listed(state, employee)
+    binding = person["binding"]
+    assert (person["employeeNo"], person["employment"], person["hasNationalId"], person["hasBirthDate"]) == (
+        number, "active", True, True,
+    )
+    assert binding["lineTail"] == "old111"
+    assert set(person) == {"employeeId", "employeeNo", "name", "unit", "employment", "hasNationalId", "hasBirthDate", "binding"}
+
+    target = binding["id"]
+    assert revoke(conn, admin_login_hash, bindingId=target)["field"] == "reason"
+    assert revoke(conn, admin_login_hash, bindingId=target, reason="lost")["field"] == "reason"
+    assert revoke(conn, admin_login_hash, bindingId=target, reason="other", note="字" * 201)["field"] == "note"
+    assert revoke(conn, admin_login_hash, bindingId="not-a-binding", reason="other")["status"] == 422
+    assert revoke(conn, admin_login_hash, bindingId=str(uuid4()), reason="other")["status"] == 404
+    own = listed(state, admin)["binding"]["id"]
+    assert revoke(conn, admin_login_hash, bindingId=own, reason="other")["status"] == 422
+    assert logged_in(conn, admin_login_hash) == (admin, admin_number)
+    assert logged_in(conn, login) == (employee, number)
+
+    result = revoke(conn, admin_login_hash, bindingId=target.upper(), reason="device_change", note="  換新手機  ")
+    assert listed(result, employee)["binding"] is None
+    assert logged_in(conn, login) is None and logged_in(conn, other_device) is None
+    assert conn.execute("SELECT count(*) FROM hr.line_login_session WHERE binding_id = %s", (target,)).fetchone() == (0,)
+    assert conn.execute("""
+        SELECT revoked_by_employee_id, revoke_reason, revoke_note FROM hr.employee_line_binding WHERE binding_id = %s
+    """, (target,)).fetchone() == (admin, "device_change", "換新手機")
+    assert revoke(conn, admin_login_hash, bindingId=target, reason="other")["status"] == 409
+
+    new_login = bind(conn, provider, "new222", national_id)
+    assert logged_in(conn, new_login) == (employee, number)
+    history = events(conn, admin_login_hash, employeeId=employee)
+    assert history["nextCursor"] is None
+    assert [(item["type"], item["reason"], item["note"], item["lineTail"]) for item in history["events"]] == [
+        ("bound", None, None, "new222"),
+        ("revoked", "device_change", "換新手機", "old111"),
+        ("bound", None, None, "old111"),
+    ]
+    revoked = history["events"][1]
+    assert revoked["actor"] == {"id": admin, "employeeNo": admin_number, "name": "Synthetic LINE employee"}
+    assert revoked["employee"]["employeeNo"] == number
+    assert [item["type"] for item in events(conn, admin_login_hash, employeeId=employee, type="revoked")["events"]] == [
+        "revoked",
+    ]
+
+
+def test_failed_matches_keep_reasons_but_never_entered_values(isolated_db):
+    conn = isolated_db
+    holder, _, holder_id, _ = synthetic_employee(conn)
+    missing, _, missing_id, _ = synthetic_employee(conn)
+    former, _, former_id, _ = synthetic_employee(conn)
+    _, _, admin_login_hash = admin_login(conn)
+    conn.execute("UPDATE hr.employee SET birth_date = NULL WHERE employee_id = %s", (missing,))
+    conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = CURRENT_DATE WHERE employee_id = %s", (former,))
+    provider = f"synthetic-{uuid4()}"
+    pending = token_hash()
+    start(conn, provider, "guessing", pending)
+
+    assert verify(conn, pending, "synthetic-no-match")[0] == "mismatch"
+    assert verify(conn, pending, holder_id.lower(), date(1990, 1, 3))[0] == "mismatch"
+    assert verify(conn, pending, missing_id)[0] == "birth_date_missing"
+    assert verify(conn, pending, former_id)[0] == "mismatch"
+    assert verify(conn, pending, holder_id, None)[0] == "locked"
+    assert verify(conn, pending, holder_id)[0] == "locked"
+    assert verify(conn, token_hash(), holder_id)[0] == "expired"
+
+    rows = conn.execute("""
+        SELECT event_type, reason, employee_id, binding_id, actor_employee_id, note, line_user_id
+        FROM hr.line_binding_event WHERE provider_id = %s ORDER BY event_id
+    """, (provider,)).fetchall()
+    assert rows == [
+        ("match_failed", "unknown_id", None, None, None, None, "guessing"),
+        ("match_failed", "birth_date_mismatch", holder, None, None, None, "guessing"),
+        ("match_failed", "birth_date_missing", missing, None, None, None, "guessing"),
+        ("match_failed", "ineligible", former, None, None, None, "guessing"),
+        ("match_failed", "birth_date_mismatch", holder, None, None, None, "guessing"),
+        ("locked", None, holder, None, None, None, "guessing"),
+    ]
+    assert {column for (column,) in conn.execute("""
+        SELECT attname FROM pg_attribute WHERE attrelid = 'hr.line_binding_event'::regclass AND attnum > 0 AND NOT attisdropped
+    """)} == {"event_id", "occurred_at", "event_type", "reason", "employee_id", "binding_id", "provider_id",
+              "line_user_id", "actor_employee_id", "note"}
+    entered = [holder_id, missing_id, former_id, BIRTH_DATE.isoformat(), "1990-01-03"]
+    assert conn.execute("""
+        SELECT count(*) FROM hr.line_binding_event AS e
+        WHERE e.provider_id = %s AND EXISTS (SELECT 1 FROM unnest(%s::text[]) AS v WHERE to_jsonb(e)::text ILIKE '%%' || v || '%%')
+    """, (provider, entered)).fetchone() == (0,)
+
+    page = events(conn, admin_login_hash, employeeId=holder)
+    assert [(item["type"], item["reason"]) for item in page["events"]] == [
+        ("locked", None), ("match_failed", "birth_date_mismatch"), ("match_failed", "birth_date_mismatch"),
+    ]
+    assert [item["reason"] for item in events(conn, admin_login_hash, employeeId=missing, type="match_failed")["events"]] == [
+        "birth_date_missing",
+    ]
+
+
+def test_event_pages_follow_time_and_reject_unknown_filters(isolated_db):
+    conn = isolated_db
+    employee, *_ = synthetic_employee(conn)
+    _, _, admin_login_hash = admin_login(conn)
+    conn.execute("""
+        INSERT INTO hr.line_binding_event(occurred_at, event_type, reason, employee_id, provider_id, line_user_id)
+        SELECT clock_timestamp() - make_interval(mins => n), 'match_failed', 'birth_date_mismatch', %s, 'synthetic-page', 'page'
+        FROM generate_series(1, 51) AS n
+    """, (employee,))
+    first = events(conn, admin_login_hash, employeeId=employee)
+    assert len(first["events"]) == 50 and first["nextCursor"] == first["events"][-1]["id"]
+    times = [item["occurredAt"] for item in first["events"]]
+    assert times == sorted(times, reverse=True)
+    second = events(conn, admin_login_hash, employeeId=employee, before=first["nextCursor"])
+    assert len(second["events"]) == 1 and second["nextCursor"] is None
+    assert second["events"][0]["occurredAt"] < times[-1]
+    assert events(conn, admin_login_hash, employeeId=employee, type="bound") == {"events": [], "nextCursor": None}
+    for request in ({"type": "deleted"}, {"type": 1}, {"employeeId": "1"}, {"before": 1.5}, {"before": -1}):
+        assert events(conn, admin_login_hash, **request)["status"] == 422
+    assert conn.execute("SELECT hr.admin_line_binding_events(%s, '[]')", (admin_login_hash,)).fetchone()[0]["status"] == 422
+
+
+def test_existing_binding_history_and_event_shape(isolated_db):
+    conn = isolated_db
+    employee, *_ = synthetic_employee(conn)
+    admin, *_ = synthetic_employee(conn)
+    binding = conn.execute("""
+        INSERT INTO hr.employee_line_binding(employee_id, provider_id, line_user_id, bound_at, revoked_at, revoked_by_employee_id)
+        VALUES (%s, 'synthetic-history', %s, clock_timestamp() - interval '2 days', clock_timestamp() - interval '1 day', %s)
+        RETURNING binding_id
+    """, (employee, uuid4().hex, admin)).fetchone()[0]
+    assert conn.execute("""
+        SELECT event_type, reason, actor_employee_id FROM hr.line_binding_event WHERE binding_id = %s ORDER BY occurred_at
+    """, (binding,)).fetchall() == [("bound", None, None), ("revoked", None, admin)]
+    with pytest.raises(CheckViolation):
+        with conn.transaction():
+            conn.execute("UPDATE hr.employee_line_binding SET revoke_note = '' WHERE binding_id = %s", (binding,))
+    with pytest.raises(CheckViolation):
+        with conn.transaction():
+            conn.execute("""
+                INSERT INTO hr.employee_line_binding(employee_id, provider_id, line_user_id, revoke_reason)
+                VALUES (%s, 'synthetic-history', %s, 'other')
+            """, (admin, uuid4().hex))
+    with pytest.raises(CheckViolation):
+        with conn.transaction():
+            conn.execute("""
+                INSERT INTO hr.line_binding_event(event_type, reason, employee_id, provider_id, line_user_id)
+                VALUES ('match_failed', 'typo', %s, 'synthetic-history', 'x')
+            """, (employee,))
+
+
+def test_concurrent_revocations_end_with_one_change(isolated_db):
+    conn = isolated_db
+    employee, _, national_id, department = synthetic_employee(conn)
+    first_admin, _, first_login = admin_login(conn)
+    second_admin, _, second_login = admin_login(conn)
+    provider = f"synthetic-{uuid4()}"
+    bind(conn, provider, "shared", national_id)
+    target = listed(overview(conn, first_login), employee)["binding"]["id"]
+    fixtures = [employee, first_admin, second_admin]
+    departments = [department] + [row[0] for row in conn.execute(
+        "SELECT department_id FROM hr.employee WHERE employee_id = ANY(%s)", ([first_admin, second_admin],))]
+    conn.commit()
+
+    def run(login):
+        with connection("test") as worker:
+            worker.execute("SET LOCAL statement_timeout = '10s'")
+            barrier.wait()
+            result = worker.execute("SELECT hr.admin_line_binding_revoke(%s, %s)",
+                                    (login, Jsonb({"bindingId": target, "reason": "wrong_person"}))).fetchone()[0]
+            worker.commit()
+            return result
+
+    barrier = Barrier(2, timeout=10)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(run, [first_login, second_login]))
+        assert sorted(result.get("status", 200) for result in results) == [200, 409]
+        assert conn.execute("""
+            SELECT count(*) FROM hr.line_binding_event WHERE binding_id = %s AND event_type = 'revoked'
+        """, (target,)).fetchone() == (1,)
+    finally:
+        conn.rollback()
+        with conn.transaction():
+            conn.execute("""
+                DELETE FROM hr.line_login_session WHERE pending_provider_id = %s OR binding_id IN (
+                    SELECT binding_id FROM hr.employee_line_binding WHERE employee_id = ANY(%s))
+            """, (provider, fixtures))
+            conn.execute("""
+                DELETE FROM hr.line_binding_event
+                WHERE provider_id = %s OR employee_id = ANY(%s) OR actor_employee_id = ANY(%s)
+            """, (provider, fixtures, fixtures))
+            conn.execute("DELETE FROM hr.employee_line_binding WHERE employee_id = ANY(%s)", (fixtures,))
+            conn.execute("DELETE FROM hr.line_binding_window WHERE provider_id = %s", (provider,))
+            conn.execute("DELETE FROM hr.system_admin_grant WHERE employee_id = ANY(%s)", (fixtures,))
+            conn.execute("DELETE FROM hr.employee WHERE employee_id = ANY(%s)", (fixtures,))
+            conn.execute("DELETE FROM hr.department WHERE department_id = ANY(%s)", (departments,))
+
+
+def test_binding_admin_storage_and_functions_are_private(isolated_db):
+    conn = isolated_db
+    assert conn.execute("""
+        SELECT c.relrowsecurity, pg_get_userbyid(c.relowner) FROM pg_class AS c WHERE c.oid = 'hr.line_binding_event'::regclass
+    """).fetchone() == (True, "hr")
+    assert conn.execute("""
+        SELECT bool_and(NOT has_table_privilege(r.rolname, 'hr.line_binding_event', 'SELECT,INSERT,UPDATE,DELETE')
+          AND NOT has_sequence_privilege(r.rolname, 'hr.line_binding_event_event_id_seq', 'USAGE,SELECT,UPDATE'))
+        FROM pg_roles AS r
+        WHERE r.rolname IN ('hr_collector', 'hr_line_web_test', 'hr_line_web_tunnel', 'hr_web_pilot', 'anon', 'authenticated', 'service_role')
+    """).fetchone() in ((True,), (None,))
+    functions = conn.execute("""
+        SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner),
+          coalesce(array_agg(r.rolname::text ORDER BY r.rolname) FILTER (WHERE has_function_privilege(r.rolname, p.oid, 'EXECUTE')), '{}'::text[])
+        FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+        CROSS JOIN pg_roles AS r
+        WHERE n.nspname = 'hr' AND r.rolname IN ('hr_collector', 'hr_line_web_test', 'hr_line_web_tunnel', 'hr_web_pilot',
+            'anon', 'authenticated', 'service_role')
+          AND p.proname IN ('line_binding_record_event', 'admin_line_binding_overview', 'admin_line_bindings',
+            'admin_line_binding_events', 'admin_line_binding_revoke')
+        GROUP BY p.proname, p.prosecdef, p.proowner ORDER BY p.proname
+    """).fetchall()
+    pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
+    granted = ["hr_web_pilot"] if pilot else []
+    assert functions == [
+        ("admin_line_binding_events", True, "hr", granted),
+        ("admin_line_binding_overview", False, "hr", []),
+        ("admin_line_binding_revoke", True, "hr", granted),
+        ("admin_line_bindings", True, "hr", granted),
+        ("line_binding_record_event", False, "hr", []),
+    ]
