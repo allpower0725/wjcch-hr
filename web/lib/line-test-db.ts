@@ -74,7 +74,7 @@ function makePool(mode: ExistingLineMode) {
 const shared = globalThis as typeof globalThis & { hrLineTestPools?: Partial<Record<ExistingLineMode, Pool>> }
 
 type EmployeeRow = { employee_no: string; employee_name: string; department: string }
-type IdentityRow = EmployeeRow & { is_admin?: boolean; staff_role?: "department" | "executive" | "employee" }
+type IdentityRow = EmployeeRow & { is_admin?: boolean; staff_role?: "unit" | "department" | "executive" | "employee" }
 type BindingRow = { outcome: string; deadline: Date | null; attempts_remaining: number | null }
 type MatchRow = BindingRow & Partial<EmployeeRow>
 

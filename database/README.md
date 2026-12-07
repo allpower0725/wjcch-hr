@@ -177,3 +177,13 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 網頁透過 `hr.admin_line_bindings`、`hr.admin_line_binding_events` 與 `hr.admin_line_binding_revoke` 存取。三者都以登入工作階段核對系統管理者授權，只授權給 `hr_web_pilot`。解除時鎖定該筆綁定：已解除回傳 409，解除自己的綁定回傳 422，成功後刪除依該綁定建立的登入工作階段。紀錄表與序列不開放給任何應用角色。維護者直接解除綁定時，在交易中以 `hr` 更新 `revoked_at` 和 `revoked_by_employee_id`，可一併填入原因與備註，觸發器會留下紀錄。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-line-binding-admin.sql`。回復會刪除綁定紀錄與解除原因、備註，需要保存時先匯出。綁定、解除狀態與登入本身不受影響。
+
+## 功能使用授權
+
+`20261208090000_add_feature_access` migration 新增功能清單 `hr.access_feature` 與個別指定 `hr.access_feature_grant`，並登錄 `employee_maintenance`（員工資料維護）：預設開放 `executive`、`department` 與 `admin`，可個別指定。
+
+`hr.access_levels(員工)` 依目前的主管指派與系統管理者授權判定職務。`department_id = 1` 的有效指派為 `executive`，院級直屬部門（`parent_id = 1`）的有效指派為 `department`，其他有效指派為 `unit`，系統管理者授權為 `admin`。只有在職員工有職務，判定不參考職稱或部門欄位。`hr.access_feature_allowed(員工, 功能)` 在員工在職，且具功能的預設職務或有效指定時回傳 true。同一功能每位員工最多一筆有效指定。移除時記下時間、操作者與原因，原紀錄保留。
+
+網頁透過 `hr.admin_access_features` 與 `hr.admin_access_feature_change` 存取，兩者以登入工作階段核對系統管理者授權。`hr.login_access_features` 回傳登入者可用的功能代碼，供後續功能頁判定。三者只授權給 `hr_web_pilot`，資料表與序列不開放給任何應用角色。指定時鎖定該員工：非在職或依職務已可使用回傳 422，已有有效指定回傳 409。移除時鎖定該筆指定，已移除回傳 409。同一 migration 改寫 `hr.line_web_pilot_staff_role`，只有院級直屬部門的主管回傳 `department`，其他單位主管回傳 `unit`。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-feature-access.sql`。回復會刪除功能清單與指定紀錄，需要保存時先匯出，並還原原本的 `hr.line_web_pilot_staff_role`。

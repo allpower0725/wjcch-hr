@@ -1,7 +1,8 @@
-export type Role = "employee" | "department" | "executive" | "admin"
+export type Role = "employee" | "unit" | "department" | "executive" | "admin"
 
 export const roleLabels: Record<Role, string> = {
   employee: "一般員工",
+  unit: "單位主管",
   department: "部級主管",
   executive: "院級主管",
   admin: "系統管理者",
@@ -31,6 +32,10 @@ export const lineBindingFeature = {
   slug: "admin/line-bindings", title: "LINE 綁定管理", description: "查看綁定紀錄、解除員工的 LINE 綁定", icon: "link", group: "admin",
 } as const
 
+export const featureAccessFeature = {
+  slug: "admin/feature-access", title: "功能使用授權", description: "設定各功能的使用人員", icon: "shield", group: "admin",
+} as const
+
 export const features = [
   { slug: "attendance", title: "我的打卡紀錄", description: "查看個人上下班的打卡時間", icon: "clock", group: "personal" },
   rosterFeature,
@@ -41,7 +46,7 @@ export const features = [
 ] as const
 
 export type Feature = (typeof features)[number] | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
-  | typeof shiftTypeSettingsFeature | typeof lineBindingFeature
+  | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature
 
 export function featureForPath(path: string) {
   if (path === "/roster/approvals") return rosterApprovalFeature
@@ -49,6 +54,7 @@ export function featureForPath(path: string) {
   if (path === "/admin/data-initialization") return dataInitializationFeature
   if (path === "/admin/shift-types") return shiftTypeSettingsFeature
   if (path === "/admin/line-bindings") return lineBindingFeature
+  if (path === "/admin/feature-access") return featureAccessFeature
   return features.find((feature) => path === `/${feature.slug}`)
 }
 
