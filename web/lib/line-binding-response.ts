@@ -2,7 +2,8 @@ import "server-only"
 
 import { NextRequest, NextResponse } from "next/server"
 import { bindingErrorBody } from "./line-binding-errors"
-import { endLineTest, lineCookieNames, lineWebTokenHash, newLineWebToken, openLineTest, type LineTestMode } from "./line-test-db"
+import { endLineTest, lineCookieNames, lineWebTokenHash, newLineWebToken, openLineTest, recordLinePicture,
+  type LineTestMode } from "./line-test-db"
 import { safeReturnPath } from "./prototype-auth"
 
 export function lineResult(data: object, status = 200) {
@@ -18,12 +19,18 @@ export function lineCookieOptions(request: NextRequest, mode: LineTestMode) {
   return { httpOnly: true, sameSite: "lax" as const, secure: mode !== "local" || request.nextUrl.protocol === "https:", path: "/" }
 }
 
-export async function beginVerifiedLineBinding(request: NextRequest, mode: LineTestMode, subject: string, returnTo: unknown) {
+/**
+ * picture: the verified ID token's profile picture URL, null when the LINE account has none, or undefined to leave
+ * the stored one unchanged. Recording it never decides the sign-in.
+ */
+export async function beginVerifiedLineBinding(request: NextRequest, mode: LineTestMode, subject: string, returnTo: unknown,
+  picture?: string | null) {
   const token = newLineWebToken()
   const report = await openLineTest(mode, subject, token.hash)
   if (!report?.deadline || (report.outcome !== "authenticated" && report.outcome !== "binding_required")) {
     return bindingError(report?.outcome)
   }
+  if (picture !== undefined) await recordLinePicture(mode, token.hash, picture).catch(() => undefined)
 
   const names = lineCookieNames(mode)
   const pendingHash = lineWebTokenHash(request.cookies.get(names.binding)?.value)

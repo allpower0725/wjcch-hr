@@ -50,6 +50,14 @@ export const linePilotQueries = {
     JOIN hr.employee_line_binding AS b ON b.binding_id = s.binding_id
     WHERE b.provider_id = $1 AND b.line_user_id = $2 AND e.employee_no = $3`,
 
+  picture: `
+    SELECT hr.record_line_picture(s.token_hash, $5::text) AS recorded
+    FROM hr.line_login_session AS s
+    LEFT JOIN hr.employee_line_binding AS b ON b.binding_id = s.binding_id
+    LEFT JOIN hr.employee AS e ON e.employee_id = b.employee_id
+    WHERE s.token_hash = $4 AND ((s.pending_provider_id = $1 AND s.pending_line_user_id = $2)
+      OR (b.provider_id = $1 AND b.line_user_id = $2 AND e.employee_no = $3))`,
+
   end: `
     DELETE FROM hr.line_login_session AS s WHERE s.token_hash = $4
       AND ((s.pending_provider_id = $1 AND s.pending_line_user_id = $2) OR EXISTS (

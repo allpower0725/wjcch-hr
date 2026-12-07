@@ -103,11 +103,27 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
     ));
 $$;
 
+-- Record the LINE profile picture only for sign-ins through this connection's LINE mode.
+CREATE OR REPLACE FUNCTION hr.line_web_test_picture(p_hash bytea, p_picture text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  PERFORM 1 FROM hr.line_login_session AS s
+  LEFT JOIN hr.employee_line_binding AS b ON b.binding_id = s.binding_id
+  WHERE s.token_hash = p_hash AND coalesce(s.pending_provider_id, b.provider_id) = hr.line_web_test_provider();
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  RETURN hr.record_line_picture(p_hash, p_picture);
+END;
+$$;
+
 GRANT USAGE ON SCHEMA hr TO hr_line_web_test;
 REVOKE ALL ON FUNCTION hr.line_web_test_begin(text, bytea), hr.line_web_test_match(bytea, text, date),
-  hr.line_web_test_confirm(bytea, bytea), hr.line_web_test_identity(bytea), hr.line_web_test_end(bytea)
+  hr.line_web_test_confirm(bytea, bytea), hr.line_web_test_identity(bytea), hr.line_web_test_end(bytea),
+  hr.line_web_test_picture(bytea, text)
 FROM PUBLIC, hr_collector;
 GRANT EXECUTE ON FUNCTION hr.line_web_test_begin(text, bytea), hr.line_web_test_match(bytea, text, date),
-  hr.line_web_test_confirm(bytea, bytea), hr.line_web_test_identity(bytea), hr.line_web_test_end(bytea)
+  hr.line_web_test_confirm(bytea, bytea), hr.line_web_test_identity(bytea), hr.line_web_test_end(bytea),
+  hr.line_web_test_picture(bytea, text)
 TO hr_line_web_test;
 RESET ROLE;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { beginVerifiedLineBinding, bindingError } from "../../../../lib/line-binding-response"
+import { linePicture } from "../../../../lib/line-picture"
 import { lineTestMode } from "../../../../lib/line-test-db"
 import { localLineTunnelOrigin } from "../../../../lib/prototype-host"
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     if (!/^U[0-9a-fA-F]{32}$/.test(claims.sub)) return result(false, 401)
     const returnTo = body && typeof body === "object" && "returnTo" in body ? body.returnTo : undefined
     try {
-      return await beginVerifiedLineBinding(request, verifiedMode, claims.sub, returnTo)
+      return await beginVerifiedLineBinding(request, verifiedMode, claims.sub, returnTo, linePicture(claims.picture))
     } catch {
       return bindingError(undefined)
     }

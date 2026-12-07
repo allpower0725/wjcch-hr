@@ -3,8 +3,8 @@ import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { canOpenFeature, dataInitializationFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature, rosterApprovalFeature, rosterFeature,
-  shiftTypeSettingsFeature, type Feature } from "../lib/features"
+import { canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
+  rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { liffEntryPath } from "../lib/liff-entry"
 
@@ -12,7 +12,7 @@ type PortalIdentity = { employee: PortalEmployee }
 
 const featureIcons = {
   clock: Clock3, calendar: CalendarDays, clipboard: ClipboardList, user: UserRound,
-  chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck,
+  chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
 }
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
@@ -99,7 +99,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
     <PortalLink className="feature-card" href={`/${feature.slug}`}
       prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
         feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
-        feature === featureAccessFeature ? false : undefined} data-reveal>
+        feature === featureAccessFeature || feature === employeeMaintenanceFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -111,12 +111,13 @@ function FeatureCard({ feature }: { feature: Feature }) {
 }
 
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showAdminTools = false, identitySwitch }: {
+  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
   showRoster?: boolean
   showRosterApproval?: boolean
+  showEmployeeMaintenance?: boolean
   showAdminTools?: boolean
   identitySwitch?: IdentitySwitchView
 }) {
@@ -133,12 +134,13 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             </div>
           </section>
         )}
-        {(showRosterApproval || showAdminTools) && (
+        {(showRosterApproval || showEmployeeMaintenance || showAdminTools) && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
             {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
             <div className="feature-grid">
               {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
+              {showEmployeeMaintenance && <FeatureCard feature={employeeMaintenanceFeature} />}
               {showAdminTools && <FeatureCard feature={identitySwitchFeature} />}
               {showAdminTools && <FeatureCard feature={dataInitializationFeature} />}
               {showAdminTools && <FeatureCard feature={shiftTypeSettingsFeature} />}

@@ -140,6 +140,13 @@ export async function confirmLineTest(mode: LineTestMode, pendingHash: Buffer, l
   return query<{ outcome: string }>(mode, "SELECT hr.line_web_test_confirm($1, $2) AS outcome", [pendingHash, loginHash])
 }
 
+// The picture comes from a verified LINE ID token. The older cloud test database has no picture columns.
+export async function recordLinePicture(mode: LineTestMode, hash: Buffer, picture: string | null) {
+  if (mode === "cloud-pilot") await queryCloudPilot("SELECT hr.line_web_pilot_picture($1, $2)", [hash, picture])
+  else if (mode === "pilot") await pilotQuery(linePilotQueries.picture, [hash, picture])
+  else if (mode === "tunnel") await query(mode, "SELECT hr.line_web_test_picture($1, $2)", [hash, picture])
+}
+
 export async function endLineTest(mode: LineTestMode, hash: Buffer | undefined) {
   if (!hash) return
   if (mode === "cloud-pilot") await queryCloudPilot("SELECT hr.line_web_pilot_end($1)", [hash])

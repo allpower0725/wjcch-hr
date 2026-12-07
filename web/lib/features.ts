@@ -36,6 +36,10 @@ export const featureAccessFeature = {
   slug: "admin/feature-access", title: "功能使用授權", description: "設定各功能的使用人員", icon: "shield", group: "admin",
 } as const
 
+export const employeeMaintenanceFeature = {
+  slug: "employees", title: "員工資料維護", description: "查看全院員工的資料", icon: "card", group: "management",
+} as const
+
 export const features = [
   { slug: "attendance", title: "我的打卡紀錄", description: "查看個人上下班的打卡時間", icon: "clock", group: "personal" },
   rosterFeature,
@@ -46,10 +50,11 @@ export const features = [
 ] as const
 
 export type Feature = (typeof features)[number] | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
-  | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature
+  | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature | typeof employeeMaintenanceFeature
 
 export function featureForPath(path: string) {
   if (path === "/roster/approvals") return rosterApprovalFeature
+  if (path === "/employees") return employeeMaintenanceFeature
   if (path === "/admin/identity") return identitySwitchFeature
   if (path === "/admin/data-initialization") return dataInitializationFeature
   if (path === "/admin/shift-types") return shiftTypeSettingsFeature

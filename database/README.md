@@ -187,3 +187,17 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 網頁透過 `hr.admin_access_features` 與 `hr.admin_access_feature_change` 存取，兩者以登入工作階段核對系統管理者授權。`hr.login_access_features` 回傳登入者可用的功能代碼，供後續功能頁判定。三者只授權給 `hr_web_pilot`，資料表與序列不開放給任何應用角色。指定時鎖定該員工：非在職或依職務已可使用回傳 422，已有有效指定回傳 409。移除時鎖定該筆指定，已移除回傳 409。同一 migration 改寫 `hr.line_web_pilot_staff_role`，只有院級直屬部門的主管回傳 `department`，其他單位主管回傳 `unit`。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-feature-access.sql`。回復會刪除功能清單與指定紀錄，需要保存時先匯出，並還原原本的 `hr.line_web_pilot_staff_role`。
+
+## LINE 大頭照
+
+`20261208100000_add_line_profile_picture` migration 在 `hr.employee_line_binding` 加上 `picture_url` 與 `picture_checked_at`，在 `hr.line_login_session` 加上暫存用的 `picture_url`。網址須以 `https://profile.line-scdn.net/` 開頭，路徑只含英數與 `._~/-`，不含 `..`，全長不超過 530 字元。PostgreSQL 正規式的次數上限是 255，所以長度另以 `char_length` 限制。綁定有照片時須有 `picture_checked_at`。已解除的綁定不得保留照片，觸發器在寫入 `revoked_at` 時清除兩欄。
+
+網頁驗證 LINE ID token 後，以 `picture` 呼叫 `hr.line_web_pilot_picture(登入雜湊, 網址)`，沒有照片時傳入 null。函式只處理全院試用頻道的登入，再交給 `hr.record_line_picture`：已綁定的登入直接更新綁定；首次綁定先存在登入流程，`hr.confirm_line_binding` 建立綁定時一併帶入。不合格的網址回傳 false，不改變既有照片。本機隧道測試用 `hr.line_web_test_picture`，由 `database/tools/line-web-test-functions.sql` 建立。只有 `hr.line_web_pilot_picture` 授權給 `hr_web_pilot`。
+
+回復時先切回不含此功能的網頁部署，並先回復員工資料維護，再以 `psql -1` 執行 `database/tools/rollback-line-profile-picture.sql`。回復會還原原本的 `hr.confirm_line_binding` 並刪除照片欄位，綁定與登入本身不受影響。
+
+## 員工資料維護（查看）
+
+`20261208110000_add_employee_maintenance_read` migration 新增 `hr.employee_maintenance_list(登入雜湊)` 與 `hr.employee_maintenance_detail(登入雜湊, 員工)`。兩者以登入工作階段核對 `hr.access_feature_allowed(員工, 'employee_maintenance')`：沒有登入回傳 401，沒有權限回傳 403，明細找不到員工回傳 404。清單回傳單位樹（依路徑排序，只含底下有員工的單位）與全部員工，員工欄位只標示身分證號與出生日期是否已登錄，不含數值與地址；大頭照取自有效綁定。明細回傳完整主檔、單位路徑（不含院級根部門）、LINE 綁定時間與建立、更新時間，不含卡機編號。內部函式 `hr.employee_maintenance_overview` 與 `hr.employee_maintenance_record` 不開放給應用角色，兩個入口只授權給 `hr_web_pilot`。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-read.sql`。回復只刪除函式，不影響資料。
