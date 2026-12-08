@@ -37,7 +37,7 @@ export const featureAccessFeature = {
 } as const
 
 export const employeeMaintenanceFeature = {
-  slug: "employees", title: "員工資料維護", description: "查看全院員工的資料", icon: "card", group: "management",
+  slug: "employees", title: "員工資料維護", description: "新增與編輯所屬單位員工的資料", icon: "card", group: "management",
 } as const
 
 export const features = [

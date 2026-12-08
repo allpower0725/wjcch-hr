@@ -31,12 +31,16 @@ export type EmployeeSummary = {
 }
 
 export type EmployeeOption = { id: number; name: string }
-/** What the form may choose: active units in tree order, and active job titles, duties and employment types. */
+/**
+ * What the form may choose: the active units within the viewer's scope in tree order, and the active job titles, duties,
+ * employment types and license types.
+ */
 export type EmployeeOptions = {
   units: EmployeeUnit[]
   jobTitles: EmployeeOption[]
   jobDuties: EmployeeOption[]
   employmentTypes: EmployeeOption[]
+  licenseTypes: EmployeeOption[]
 }
 
 export type EmployeeOverview = {
@@ -83,7 +87,7 @@ export type EmployeeRecord = {
   updatedAt: string
   /** Current manager assignments only. */
   managerRoles: { unitId: number; unitPath: string; role: ManagerRole }[]
-  education: { school: string; major: string | null; highest: boolean }[]
+  education: { id: number; school: string; major: string | null; highest: boolean }[]
   licenses: EmployeeLicense[]
   punchAccounts: PunchAccount[]
   /** The person's number in the old ZKTime punch software. */
@@ -96,8 +100,11 @@ export type EmployeeRecord = {
 export type ChangeField = "employeeNo" | "name" | "gender" | "birthDate" | "nationalId" | "unit" | "jobDuty" | "jobTitle"
   | "employmentType" | "employment" | "hireDate" | "resignDate" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt"
   | "email" | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceRequired" | "attendanceExceptionReason"
-  | "zkUserId" | "note"
-/** The ID number and birth date are recorded without their values. */
+  | "zkUserId" | "note" | "education" | "licenses"
+/**
+ * The ID number and birth date are recorded without their values. An education or license row is recorded as text, with
+ * no before when it was added and no after when it was removed.
+ */
 export type FieldChange = { field: ChangeField; before?: unknown; after?: unknown }
 export type EmployeeChange = {
   at: string
@@ -115,6 +122,8 @@ export const licenseStatusLabels: Record<LicenseStatus, string> = {
   valid: "有效", expired: "已過期", not_yet_valid: "尚未生效", validity_unknown: "效期未登錄",
 }
 export type EmployeeLicense = {
+  id: number
+  licenseTypeId: number
   name: string
   certificateNo: string | null
   validFrom: string | null
@@ -129,6 +138,22 @@ export type EmployeeError = { status: number; error: string }
 export type EmployeeListResult = EmployeeOverview | EmployeeError
 export type EmployeeDetailResult = { employee: EmployeeRecord } | EmployeeError
 export type EmployeeSaveResult = { employee: EmployeeRecord } | EmployeeSaveError
+
+/** An education row; a new one has no id. Only one row may be the highest. */
+export type EducationInput = { id: number | null; school: string | null; major: string | null; highest: boolean }
+/** A license row; a new one has no id. A license without expiry has no end date. */
+export type LicenseInput = {
+  id: number | null
+  licenseTypeId: number | null
+  certificateNo: string | null
+  validFrom: string | null
+  validTo: string | null
+  noExpiry: boolean
+}
+export type EducationPart = "school" | "major" | "highest"
+export type LicensePart = "licenseTypeId" | "certificateNo" | "validFrom" | "validTo"
+/** Each list holds at most this many rows. */
+export const listLimit = 20
 
 /** The form's values, as sent to the database. Empty text is null once normalized. */
 export type EmployeeInput = {
@@ -155,10 +180,30 @@ export type EmployeeInput = {
   attendanceRequired: boolean
   attendanceExceptionReason: string | null
   note: string | null
+  /** Saved as listed: rows left out are removed, rows with an id are updated and rows without one are added. */
+  education: EducationInput[]
+  licenses: LicenseInput[]
 }
 export type EmployeeField = keyof EmployeeInput
-export type EmployeeIssues = Partial<Record<EmployeeField, string>>
-export type EmployeeSaveError = EmployeeError & { field?: EmployeeField }
+type ListField = "education" | "licenses"
+/** A field, or one part of a list row, such as `education.0.school`. */
+export type IssueKey = Exclude<EmployeeField, ListField> | `education.${number}.${EducationPart}`
+  | `licenses.${number}.${LicensePart}`
+export type EmployeeIssues = Partial<Record<IssueKey, string>>
+/** A list row's problem names the list, the row's position from 0 and the part at fault. */
+export type EmployeeSaveError = EmployeeError & { field?: EmployeeField; index?: number; part?: string }
+
+const educationParts: readonly string[] = ["school", "major", "highest"] satisfies EducationPart[]
+const licenseParts: readonly string[] = ["licenseTypeId", "certificateNo", "validFrom", "validTo"] satisfies LicensePart[]
+
+/** Where the form shows a problem from the database; nothing when it belongs to no single field or row. */
+export function issueKey(problem: Pick<EmployeeSaveError, "field" | "index" | "part">): IssueKey | undefined {
+  const { field, index, part } = problem
+  if (field !== "education" && field !== "licenses") return field
+  if (typeof index !== "number" || typeof part !== "string") return
+  if (!(field === "education" ? educationParts : licenseParts).includes(part)) return
+  return `${field}.${index}.${part}` as IssueKey
+}
 /** A new employee has no id and no version; an existing one is saved against the version it was read at. */
 export type EmployeeSaveRequest = { action: "save"; employeeId: number | null; updatedAt: string | null; employee: EmployeeInput }
 export type EmployeeRequest = { action: "detail"; employeeId: number } | EmployeeSaveRequest
@@ -175,17 +220,44 @@ const textFields = ["employeeNo", "name", "gender", "birthDate", "nationalId", "
   "attendanceExceptionReason", "note"] as const satisfies readonly EmployeeField[]
 const idFields = ["unitId", "jobTitleId", "jobDutyId", "employmentTypeId"] as const satisfies readonly EmployeeField[]
 
+const text = (value: unknown): value is string | null => value === null || (typeof value === "string" && value.length <= 2000)
+const optionalId = (value: unknown): value is number | null => value === null || positiveId(value)
+
+function parseEducation(value: unknown): EducationInput | undefined {
+  if (!record(value)) return
+  const { id, school, major, highest } = value
+  if (!optionalId(id) || !text(school) || !text(major) || typeof highest !== "boolean") return
+  return { id, school, major, highest }
+}
+
+function parseLicense(value: unknown): LicenseInput | undefined {
+  if (!record(value)) return
+  const { id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry } = value
+  if (!optionalId(id) || !optionalId(licenseTypeId) || !text(certificateNo) || !text(validFrom) || !text(validTo)
+    || typeof noExpiry !== "boolean") return
+  return { id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry }
+}
+
+function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined) {
+  if (!Array.isArray(value) || value.length > listLimit) return
+  const items = value.map(parse)
+  return items.every((item) => item !== undefined) ? items as T[] : undefined
+}
+
 /** Every field with its JSON type; the database checks the values. Text over 2,000 characters is never valid. */
 function parseEmployeeInput(value: unknown): EmployeeInput | undefined {
   if (!record(value)) return
-  for (const key of textFields) {
-    const item = value[key]
-    if (item !== null && (typeof item !== "string" || item.length > 2000)) return
-  }
-  for (const key of idFields) if (value[key] !== null && !positiveId(value[key])) return
+  for (const key of textFields) if (!text(value[key])) return
+  for (const key of idFields) if (!optionalId(value[key])) return
   if (typeof value.attendanceRequired !== "boolean") return
   if (value.employment !== null && !Object.hasOwn(employmentLabels, value.employment as string)) return
-  return Object.fromEntries([...textFields, ...idFields, "attendanceRequired"].map((key) => [key, value[key]])) as EmployeeInput
+  const education = parseList(value.education, parseEducation)
+  const licenses = parseList(value.licenses, parseLicense)
+  if (!education || !licenses) return
+  return {
+    ...Object.fromEntries([...textFields, ...idFields, "attendanceRequired"].map((key) => [key, value[key]])),
+    education, licenses,
+  } as EmployeeInput
 }
 
 export function parseEmployeeRequest(value: unknown): EmployeeRequest | undefined {
@@ -250,6 +322,13 @@ export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
     attendanceRequired: required,
     attendanceExceptionReason: required ? null : trimmed(input.attendanceExceptionReason),
     note: trimmed(input.note),
+    education: input.education.map((item) => ({
+      id: item.id, school: trimmed(item.school), major: trimmed(item.major), highest: item.highest,
+    })),
+    licenses: input.licenses.map((item) => ({
+      id: item.id, licenseTypeId: item.licenseTypeId, certificateNo: trimmed(item.certificateNo?.normalize("NFKC") ?? null),
+      validFrom: item.validFrom || null, validTo: item.noExpiry ? null : item.validTo || null, noExpiry: item.noExpiry,
+    })),
   }
 }
 
@@ -273,6 +352,7 @@ export function employeeIssues(input: EmployeeInput, context: { creating: boolea
   }
   if (!name) issues.name = "請輸入姓名。"
   else if (length(name) > 50) issues.name = "姓名最多 50 字。"
+  if (!input.gender) issues.gender = "請選擇性別。"
   if (birthDate && (birthDate < "1900-01-01" || birthDate > context.today)) {
     issues.birthDate = "請輸入 1900 年以後、不晚於今天的出生日期。"
   }
@@ -301,6 +381,28 @@ export function employeeIssues(input: EmployeeInput, context: { creating: boolea
   else if (attendanceExceptionReason && length(attendanceExceptionReason) > 100) {
     issues.attendanceExceptionReason = "原因最多 100 字。"
   }
+  input.education.forEach((item, index) => {
+    const key = (part: EducationPart) => `education.${index}.${part}` as const
+    const earlier = input.education.slice(0, index)
+    if (!item.school) issues[key("school")] = "請輸入學校名稱。"
+    else if (length(item.school) > 100) issues[key("school")] = "學校名稱最多 100 字。"
+    else if (earlier.some((other) => other.school === item.school && other.major === item.major)) {
+      issues[key("school")] = "這筆學歷和前面的重複。"
+    }
+    if (item.major && length(item.major) > 100) issues[key("major")] = "科系最多 100 字。"
+    if (item.highest && earlier.some((other) => other.highest)) issues[key("highest")] = "只能指定一筆最高學歷。"
+  })
+  input.licenses.forEach((item, index) => {
+    const key = (part: LicensePart) => `licenses.${index}.${part}` as const
+    const earlier = input.licenses.slice(0, index)
+    if (item.licenseTypeId === null) issues[key("licenseTypeId")] = "請選擇證照種類。"
+    else if (earlier.some((other) => other.licenseTypeId === item.licenseTypeId && other.validFrom === item.validFrom
+      && other.validTo === item.validTo)) issues[key("licenseTypeId")] = "這張證照和前面的重複。"
+    if (item.certificateNo && length(item.certificateNo) > 100) issues[key("certificateNo")] = "證號最多 100 字。"
+    if (item.validFrom && item.validFrom < "1900-01-01") issues[key("validFrom")] = "請輸入 1900 年以後的日期。"
+    if (item.validTo && item.validTo < "1900-01-01") issues[key("validTo")] = "請輸入 1900 年以後的日期。"
+    else if (item.validTo && item.validFrom && item.validTo < item.validFrom) issues[key("validTo")] = "迄日不能早於起日。"
+  })
   if (note && length(note) > 1000) issues.note = "備註最多 1000 字。"
   return issues
 }
@@ -311,7 +413,7 @@ export function blankEmployee(): EmployeeInput {
     employeeNo: null, name: null, gender: null, birthDate: null, nationalId: null, unitId: null, jobTitleId: null,
     jobDutyId: null, employmentTypeId: null, employment: "active", hireDate: null, resignDate: null, mobilePhone: null,
     phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null, addressDistrict: null,
-    addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null,
+    addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null, education: [], licenses: [],
   }
 }
 
@@ -321,7 +423,11 @@ export function employeeInput(record: EmployeeRecord): EmployeeInput {
     attendanceRequired, attendanceExceptionReason, note } = record
   return { employeeNo, name, gender, birthDate, nationalId, unitId, jobTitleId, jobDutyId, employmentTypeId, employment,
     hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt, email, addressCity, addressDistrict, addressDetail,
-    attendanceRequired, attendanceExceptionReason, note }
+    attendanceRequired, attendanceExceptionReason, note,
+    education: record.education.map(({ id, school, major, highest }) => ({ id, school, major, highest })),
+    licenses: record.licenses.map(({ id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry }) =>
+      ({ id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry })),
+  }
 }
 
 export const changeFieldLabels: Record<ChangeField, string> = {
@@ -330,6 +436,7 @@ export const changeFieldLabels: Record<ChangeField, string> = {
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址",
   attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", zkUserId: "舊打卡編號", note: "備註",
+  education: "學歷", licenses: "證照",
 }
 
 function changeValue(field: ChangeField, value: unknown) {
@@ -343,14 +450,23 @@ function changeValue(field: ChangeField, value: unknown) {
   return String(value)
 }
 
-/** One line per changed field, e.g. 單位：護理部 → 管理部; fields kept without values read 已變更. */
+function changeLine(item: FieldChange) {
+  const label = changeFieldLabels[item.field] ?? item.field
+  if (!("before" in item) && !("after" in item)) return `${label}：已變更`
+  if (item.field === "education" || item.field === "licenses") {
+    if (item.before == null) return `新增${label}：${String(item.after)}`
+    if (item.after == null) return `刪除${label}：${String(item.before)}`
+  }
+  return `${label}：${changeValue(item.field, item.before)} → ${changeValue(item.field, item.after)}`
+}
+
+/**
+ * One line per change, e.g. 單位：護理部 → 管理部 or 新增證照：護理師; fields kept without values read 已變更. A new
+ * employee's entry starts with 新增員工 and lists the education and licenses it was created with.
+ */
 export function changeLines(change: EmployeeChange) {
-  if (change.action === "created") return ["新增員工"]
-  return change.changes.map((item) => {
-    const label = changeFieldLabels[item.field] ?? item.field
-    if (!("before" in item) && !("after" in item)) return `${label}：已變更`
-    return `${label}：${changeValue(item.field, item.before)} → ${changeValue(item.field, item.after)}`
-  })
+  const lines = change.changes.map(changeLine)
+  return change.action === "created" ? ["新增員工", ...lines] : lines
 }
 
 /** The unit and every unit below it. */

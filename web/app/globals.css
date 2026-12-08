@@ -46,6 +46,10 @@ p { text-wrap: pretty; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Placeholders carry each field's format and limits, so they keep 4.5:1 contrast on the input fill. */
+:is(input, textarea)::placeholder { color: #5b6e81; opacity: 1; }
+/* A required field's label ends in this mark; the field itself tells assistive technology it is required. */
+.required-mark { margin-inline-start: 0.25rem; color: #a43d41; }
 .skip-link:focus {
   position: fixed;
   top: 12px;

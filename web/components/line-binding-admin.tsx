@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
@@ -137,8 +137,7 @@ export function LineBindingAdmin({ initial, initialEvents }: { initial: LineBind
             <search className={`${panel.panel} ${styles.controls}`} aria-label="篩選員工">
               <Field className={styles.field}>
                 <FieldLabel className={panel.label}>搜尋員工</FieldLabel>
-                <FieldDescription className={styles.fieldHint}>輸入姓名、員工編號或單位。</FieldDescription>
-                <Input className={`${draft.note} ${styles.search}`} type="search" name="q" value={query}
+                <Input className={`${draft.note} ${styles.search}`} type="search" name="q" value={query} placeholder="輸入姓名、員編或單位"
                   autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
                   onValueChange={setQuery} />
               </Field>
@@ -397,7 +396,7 @@ function RevokeForm({ saving, submit }: {
           <CircleAlert size={18} aria-hidden="true" />{errors.form}
         </p>}
         <Field name="reason" invalid={errors.reason ? true : undefined} className={styles.field}>
-          <FieldLabel className={panel.label}>解除原因（必填）</FieldLabel>
+          <FieldLabel className={panel.label}>解除原因<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
           <RadioGroup ref={reasonGroup} className={styles.radioGroup} value={reason} required
             onValueChange={(next) => {
               setReason(isRevokeReason(next) ? next : null)
@@ -413,9 +412,9 @@ function RevokeForm({ saving, submit }: {
           {errors.reason && <FieldError match className={styles.error}><CircleAlert size={16} aria-hidden="true" />{errors.reason}</FieldError>}
         </Field>
         <Field name="note" invalid={errors.note ? true : undefined} className={styles.field}>
-          <FieldLabel className={panel.label}>備註（選填）</FieldLabel>
-          <FieldDescription className={styles.fieldHint}>最多 {revokeNoteLimit} 字，目前 {length} 字。</FieldDescription>
+          <FieldLabel className={panel.label}>備註</FieldLabel>
           <Textarea ref={noteField} className={`${draft.note} ${styles.textarea}`} rows={3} value={note} maxLength={revokeNoteLimit}
+            placeholder={`最多 ${revokeNoteLimit} 字`}
             onValueChange={(value) => {
               setNote(value)
               if (errors.note || errors.form) setErrors((current) => ({ ...current, note: undefined, form: undefined }))

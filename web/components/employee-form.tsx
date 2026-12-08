@@ -1,55 +1,79 @@
 "use client"
 
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { DateInput } from "@ui-sdk/react/date-input"
-import { DialogClose, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { DialogClose, DialogTitle } from "@ui-sdk/react/dialog"
+import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { Check, ChevronDown, CircleAlert, Info, Save, X } from "lucide-react"
-import { blankEmployee, employeeInput, employeeIssues, employmentLabels, normalizeEmployee, taipeiToday, unitLabels,
-  type EmployeeField, type EmployeeInput, type EmployeeIssues, type EmployeeOption, type EmployeeOptions,
-  type EmployeeRecord, type EmployeeSaveError, type Employment } from "../lib/employee-maintenance"
+import { Check, ChevronDown, CircleAlert, Info, Lock, Plus, Save, Trash2, X } from "lucide-react"
+import { blankEmployee, employeeInput, employeeIssues, employmentLabels, issueKey, listLimit, normalizeEmployee, taipeiToday,
+  unitLabels, type EducationInput, type EducationPart, type EmployeeField, type EmployeeInput, type EmployeeIssues,
+  type EmployeeOption, type EmployeeOptions, type EmployeeRecord, type EmployeeSaveError, type Employment, type IssueKey,
+  type LicenseInput, type LicensePart } from "../lib/employee-maintenance"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./employee-maintenance.module.css"
 
+type Scalar = Exclude<EmployeeField, ListName>
+type ListName = "education" | "licenses"
 type TextField = "employeeNo" | "name" | "nationalId" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt" | "email"
   | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceExceptionReason"
 type DateField = "birthDate" | "hireDate" | "resignDate"
+type DateKey = DateField | `licenses.${number}.${"validFrom" | "validTo"}`
 type OptionField = "unitId" | "jobDutyId" | "jobTitleId" | "employmentTypeId"
 type Choice = { value: string; label: string; text?: string; depth?: number }
-type InputSettings = Partial<Pick<ComponentProps<typeof Input>,"type" | "inputMode" | "autoCapitalize" | "enterKeyHint">>
+type InputSettings = Partial<Pick<ComponentProps<typeof Input>, "type" | "inputMode" | "autoCapitalize" | "enterKeyHint">>
+// Rows carry a key of their own, so a row keeps its fields while the ones above it are removed.
+type EducationRow = EducationInput & { key: number }
+type LicenseRow = LicenseInput & { key: number }
+type FormValues = Omit<EmployeeInput, ListName> & { education: EducationRow[]; licenses: LicenseRow[] }
 
-const fieldLabels: Record<EmployeeField, string> = {
+const fieldLabels: Record<Scalar, string> = {
   employeeNo: "員工編號", name: "姓名", gender: "性別", birthDate: "出生日期", nationalId: "身分證號", unitId: "單位",
   jobDutyId: "職務", jobTitleId: "職稱", employmentTypeId: "聘用類別", employment: "人事狀態", hireDate: "到職日",
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話號碼", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址", attendanceRequired: "需打卡",
   attendanceExceptionReason: "免打卡原因", note: "備註",
 }
+const listLabels: Record<ListName, string> = { education: "學歷", licenses: "證照" }
+const partLabels: Record<EducationPart | LicensePart, string> = {
+  school: "學校", major: "科系", highest: "最高學歷", licenseTypeId: "證照種類", certificateNo: "證號", validFrom: "起日",
+  validTo: "迄日",
+}
 
 // A change to one of these can settle or raise the error shown on the fields listed with it.
-const dependents: Partial<Record<EmployeeField, EmployeeField[]>> = {
+const dependents: Partial<Record<Scalar, Scalar[]>> = {
   employment: ["resignDate"], hireDate: ["resignDate"], phoneArea: ["phoneNumber"], attendanceRequired: ["attendanceExceptionReason"],
 }
-const dateFields: DateField[] = ["birthDate", "hireDate", "resignDate"]
 const partialDate = "日期未填完整，請補齊或清空。"
 const birthReminder = "出生日期用於 LINE 綁定時核對身分，請確認與證件相符。"
 const statusReminder = "人事狀態會影響登入、排班名單與功能使用權。"
-const noteLimit = 1000
 
-const genders: Choice[] = [{ value: "M", label: "男" }, { value: "F", label: "女" }, { value: "none", label: "未填" }]
+const genders: Choice[] = [{ value: "M", label: "男" }, { value: "F", label: "女" }]
 const statuses = (Object.keys(employmentLabels) as Employment[]).map((value) => ({ value, label: employmentLabels[value] }))
 const attendance: Choice[] = [{ value: "yes", label: "是" }, { value: "no", label: "否" }]
 
 const sameInput = (left: EmployeeInput, right: EmployeeInput) =>
   JSON.stringify(normalizeEmployee(left)) === JSON.stringify(normalizeEmployee(right))
+
+/** The list a row's key belongs to, and the row's position in it. */
+function rowOf(key: string): { list: ListName; index: number; part: string } | undefined {
+  const match = /^(education|licenses)\.(\d+)\.(\w+)$/.exec(key)
+  return match ? { list: match[1] as ListName, index: Number(match[2]), part: match[3] } : undefined
+}
+
+function issueLabel(key: IssueKey) {
+  const row = rowOf(key)
+  if (!row) return fieldLabels[key as Scalar]
+  return `第 ${row.index + 1} 筆${listLabels[row.list]}的${partLabels[row.part as EducationPart | LicensePart]}`
+}
 
 /** The current choice stays listed even after it was retired, so saving other fields keeps it. */
 function choices(list: EmployeeOption[], current: number | null, currentName: string | null): Choice[] {
@@ -73,9 +97,10 @@ function unitChoices(options: EmployeeOptions, record?: EmployeeRecord): Choice[
 
 /**
  * The control a person would type in or pick from first: the radio in the tab order, then any other control. A select
- * keeps its value in a hidden text area of its own, which is left out.
+ * keeps its value in a hidden text area of its own, which is left out. A button stands for itself.
  */
 function control(field: Element) {
+  if (field instanceof HTMLButtonElement) return field
   return field.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? field.querySelector<HTMLElement>(
     ':is(input:not([type="hidden"]), textarea, button):not(:disabled, [tabindex="-1"], [aria-hidden="true"])')
 }
@@ -84,6 +109,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   /** The employee being edited; nothing when adding one. */
   record?: EmployeeRecord
   options: EmployeeOptions
+  /** Whether the viewer is a system administrator, who may change employee and ID numbers and their own unit. */
   canEditIdentity: boolean
   /** Whether the person signed in is editing their own record. */
   self: boolean
@@ -95,23 +121,31 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   cancel(): void
   save(employee: EmployeeInput): Promise<EmployeeSaveError | undefined>
 }) {
-  const [original] = useState(() => record ? employeeInput(record) : blankEmployee())
+  const [original] = useState<FormValues>(() => {
+    const start = record ? employeeInput(record) : blankEmployee()
+    return { ...start, education: start.education.map((row, key) => ({ ...row, key })),
+      licenses: start.licenses.map((row, key) => ({ ...row, key })) }
+  })
   const [values, setValues] = useState(original)
   // Changes can arrive faster than renders, as when two radios are picked in one go, so each builds on the latest.
   const latest = useRef(original)
+  const nextKey = useRef(listLimit)
   const [errors, setErrors] = useState<EmployeeIssues>({})
   // Errors from the database, like a number already in use, stay until their field changes.
   const [serverErrors, setServerErrors] = useState<EmployeeIssues>({})
   const [formError, setFormError] = useState<string>()
   const [announcement, setAnnouncement] = useState("")
   const [focusRequest, setFocusRequest] = useState(0)
+  const [focusField, setFocusField] = useState<{ key: string }>()
   const formRef = useRef<HTMLFormElement>(null)
   const formErrorRef = useRef<HTMLParagraphElement>(null)
-  const touched = useRef(new Set<EmployeeField>())
+  const touched = useRef(new Set<string>())
+  const announced = useRef(new Map<string, string>())
   const announceTimer = useRef<number>(undefined)
   const creating = !record
   const identityLocked = !creating && !canEditIdentity
   const statusLocked = !creating && self
+  const unitLocked = !creating && self && !canEditIdentity
   const dirty = !sameInput(values, original)
 
   useEffect(() => { dirtyChange(dirty) }, [dirty, dirtyChange])
@@ -131,24 +165,49 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     return () => cancelAnimationFrame(frame)
   }, [focusRequest])
 
-  /** A date typed only in part reads as no date, so the input's own state tells it apart from an empty one. */
-  function partial(field: DateField, next: EmployeeInput) {
-    if (field === "resignDate" && next.employment !== "resigned") return false
-    return next[field] === null
-      && Boolean(formRef.current?.querySelector(`[data-field="${field}"] [data-slot="date-input"]:not([data-empty])`))
+  useEffect(() => {
+    if (!focusField) return
+    // A row that was just added or removed is already in the page once the effect runs.
+    const field = formRef.current?.querySelector(`[data-field="${focusField.key}"]`)
+    ;(field && control(field))?.focus()
+  }, [focusField])
+
+  function dateValue(next: FormValues, key: DateKey) {
+    const row = rowOf(key)
+    if (!row) return next[key as DateField]
+    const license = next.licenses[row.index]
+    return !license || (row.part === "validTo" && license.noExpiry) ? undefined : license[row.part as "validFrom" | "validTo"]
   }
 
-  function issuesFor(next: EmployeeInput) {
+  /** A date typed only in part reads as no date, so the input's own state tells it apart from an empty one. */
+  function partial(key: DateKey, next: FormValues) {
+    if (key === "resignDate" && next.employment !== "resigned") return false
+    return dateValue(next, key) === null
+      && Boolean(formRef.current?.querySelector(`[data-field="${key}"] [data-slot="date-input"]:not([data-empty])`))
+  }
+
+  function dateKeys(next: FormValues): DateKey[] {
+    return ["birthDate", "hireDate", "resignDate",
+      ...next.licenses.flatMap((_, index) => [`licenses.${index}.validFrom`, `licenses.${index}.validTo`] as const)]
+  }
+
+  function issuesFor(next: FormValues) {
     const found = employeeIssues(normalizeEmployee(next), { creating, today: taipeiToday(), original })
-    for (const field of dateFields) if (partial(field, next)) found[field] = partialDate
+    for (const key of dateKeys(next)) if (partial(key, next)) found[key] = partialDate
     return found
   }
 
-  const shown = (field: EmployeeField) => {
-    if (identityLocked && (field === "employeeNo" || field === "nationalId")) return false
-    if (statusLocked && field === "employment") return false
-    if (field === "resignDate") return values.employment === "resigned"
-    if (field === "attendanceExceptionReason") return !values.attendanceRequired
+  const shown = (key: IssueKey) => {
+    const row = rowOf(key)
+    if (row) {
+      const license = row.list === "licenses" ? values.licenses[row.index] : undefined
+      return row.index < values[row.list].length && !(row.part === "validTo" && license?.noExpiry)
+    }
+    if (identityLocked && (key === "employeeNo" || key === "nationalId")) return false
+    if (statusLocked && key === "employment") return false
+    if (unitLocked && key === "unitId") return false
+    if (key === "resignDate") return values.employment === "resigned"
+    if (key === "attendanceExceptionReason") return !values.attendanceRequired
     return true
   }
 
@@ -159,33 +218,114 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     announceTimer.current = window.setTimeout(() => setAnnouncement(text), 500)
   }
 
-  function change<F extends EmployeeField>(field: F, value: EmployeeInput[F]) {
-    const next = { ...latest.current, [field]: value }
+  function commit(next: FormValues) {
     latest.current = next
-    touched.current.add(field)
     setValues(next)
     edit()
     setFormError(undefined)
-    if (serverErrors[field]) setServerErrors((current) => ({ ...current, [field]: undefined }))
-    // Errors already shown follow the value, and clear as soon as it is fixed.
-    const affected = [field, ...(dependents[field] ?? [])].filter((key) => errors[key])
-    if (!affected.length) return
+  }
+
+  /**
+   * Checks the changed field as it is typed in, along with the fields that depend on it: within a list, every row,
+   * since rows are compared with each other. A field nobody has touched yet stays quiet until the form is saved.
+   */
+  function update(next: FormValues, changed: IssueKey) {
+    commit(next)
+    touched.current.add(changed)
+    setServerErrors((current) => current[changed] ? { ...current, [changed]: undefined } : current)
     const found = issuesFor(next)
-    setErrors((current) => ({ ...current, ...Object.fromEntries(affected.map((key) => [key, found[key]])) }))
-    if (!found[field]) {
+    const list = rowOf(changed)?.list
+    setErrors((current) => {
+      const keys = new Set<string>([changed, ...(list ? [] : dependents[changed as Scalar] ?? [])])
+      if (list) for (const key of [...Object.keys(current), ...touched.current]) if (rowOf(key)?.list === list) keys.add(key)
+      const result: EmployeeIssues = { ...current }
+      for (const key of keys as Set<IssueKey>) if (touched.current.has(key) || current[key]) result[key] = found[key]
+      return result
+    })
+    if (!found[changed]) {
+      announced.current.delete(changed)
       window.clearTimeout(announceTimer.current)
       setAnnouncement("")
     }
   }
 
-  /** Checks a field once someone has changed it and moves on, so nothing is flagged while it is being typed. */
-  function blur(field: EmployeeField) {
-    const date = dateFields.find((item) => item === field)
-    if (!touched.current.has(field) && !(date && partial(date, latest.current))) return
-    const message = issuesFor(latest.current)[field]
-    if (message === errors[field]) return
-    setErrors((current) => ({ ...current, [field]: message }))
-    if (message) announce(`${fieldLabels[field]}：${message}`)
+  function change<F extends Scalar>(field: F, value: FormValues[F]) {
+    update({ ...latest.current, [field]: value }, field)
+  }
+
+  function changeEducation(index: number, part: EducationPart, value: Partial<EducationInput>) {
+    const current = latest.current
+    // Only one row is the highest, so marking one clears the others.
+    const education = current.education.map((row, at) => at === index ? { ...row, ...value }
+      : value.highest ? { ...row, highest: false } : row)
+    update({ ...current, education }, `education.${index}.${part}`)
+  }
+
+  function changeLicense(index: number, part: LicensePart, value: Partial<LicenseInput>) {
+    const current = latest.current
+    update({ ...current, licenses: current.licenses.map((row, at) => at === index ? { ...row, ...value } : row) },
+      `licenses.${index}.${part}`)
+  }
+
+  function addRow(list: ListName) {
+    const current = latest.current
+    const key = nextKey.current++
+    const next = list === "education"
+      ? { ...current, education: [...current.education, { key, id: null, school: null, major: null, highest: false }] }
+      : { ...current, licenses: [...current.licenses, { key, id: null, licenseTypeId: null, certificateNo: null,
+        validFrom: null, validTo: null, noExpiry: false }] }
+    commit(next)
+    const index = next[list].length - 1
+    setFocusField({ key: list === "education" ? `education.${index}.school` : `licenses.${index}.licenseTypeId` })
+  }
+
+  /** Rows below the removed one move up, and so do their errors. */
+  function removeRow(list: ListName, index: number) {
+    const current = latest.current
+    const next = list === "education"
+      ? { ...current, education: current.education.filter((_, at) => at !== index) }
+      : { ...current, licenses: current.licenses.filter((_, at) => at !== index) }
+    commit(next)
+    const moved = (key: string) => {
+      const row = rowOf(key)
+      if (!row || row.list !== list || row.index < index) return key
+      return row.index === index ? undefined : `${list}.${row.index - 1}.${row.part}`
+    }
+    const shift = (issues: EmployeeIssues) => Object.fromEntries(Object.entries(issues).flatMap(([key, text]) => {
+      const to = moved(key)
+      return to ? [[to, text]] : []
+    })) as EmployeeIssues
+    touched.current = new Set([...touched.current].flatMap((key) => moved(key) ?? []))
+    announced.current = new Map([...announced.current].flatMap(([key, text]) => {
+      const to = moved(key)
+      return to ? [[to, text] as const] : []
+    }))
+    setServerErrors(shift)
+    // The page still shows the old rows, so a date typed in part keeps its error until it is touched again.
+    const found = employeeIssues(normalizeEmployee(next), { creating, today: taipeiToday(), original })
+    setErrors((issues) => {
+      const result = shift(issues)
+      for (const key of Object.keys(result) as IssueKey[]) {
+        if (rowOf(key)?.list === list && result[key] !== partialDate) result[key] = found[key]
+      }
+      return result
+    })
+    announce(`已移除第 ${index + 1} 筆${listLabels[list]}。`)
+    setFocusField({ key: `${list}.add` })
+  }
+
+  /** Announces the field's problem once someone has changed it and moves on. */
+  function blur(key: IssueKey) {
+    const date = key === "birthDate" || key === "hireDate" || key === "resignDate" || /\.valid(From|To)$/.test(key)
+    if (!touched.current.has(key) && !(date && partial(key as DateKey, latest.current))) return
+    const message = issuesFor(latest.current)[key]
+    if (message !== errors[key]) setErrors((current) => ({ ...current, [key]: message }))
+    if (!message) {
+      announced.current.delete(key)
+    } else if (announced.current.get(key) !== message) {
+      announced.current.set(key, message)
+      announce(`${issueLabel(key)}：${message}`)
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -203,19 +343,23 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     }
     const problem = await save(normalizeEmployee(latest.current))
     if (!problem) return
-    if (problem.field && shown(problem.field)) setServerErrors({ [problem.field]: problem.error })
+    const key = issueKey(problem)
+    if (key && shown(key)) setServerErrors({ [key]: problem.error })
     else setFormError(problem.error)
     setFocusRequest((count) => count + 1)
   }
 
-  const error = (field: EmployeeField) => errors[field] ?? serverErrors[field]
-  const invalid = (field: EmployeeField) => error(field) ? true : undefined
-  const message = (field: EmployeeField) => {
-    const text = error(field)
+  const error = (key: IssueKey) => errors[key] ?? serverErrors[key]
+  const invalid = (key: IssueKey) => error(key) ? true : undefined
+  const message = (key: IssueKey) => {
+    const text = error(key)
     return text && <FieldError match className={styles.fieldError}><ErrorMark />{text}</FieldError>
   }
-  const label = (field: EmployeeField, required = false) =>
-    <FieldLabel className={panel.label}>{fieldLabels[field]}{required && "（必填）"}</FieldLabel>
+  const label = (text: string, required = false, hidden = false) => (
+    <FieldLabel className={`${panel.label} ${styles.fieldLabel} ${hidden ? "sr-only" : ""}`}>
+      {text}{required && <span className="required-mark" aria-hidden="true">*</span>}
+    </FieldLabel>
+  )
   // The region stays in the page so the reminder is announced when it appears.
   const reminder = (text: string, show: boolean) => (
     <div aria-live="polite">
@@ -223,48 +367,59 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     </div>
   )
 
-  function textField(field: TextField, settings: {
+  function textInput(key: IssueKey, text: string, value: string | null, onChange: (value: string) => void, settings: {
     required?: boolean
     wide?: boolean
-    hint?: ReactNode
+    placeholder?: string
     autoFocus?: boolean
     input?: InputSettings
     identifier?: boolean
+    area?: string
   } = {}) {
     return (
-      <Field name={field} invalid={invalid(field)} className={`${styles.formField} ${settings.wide ? styles.wide : ""}`}>
-        {label(field, settings.required)}
-        <Input className={draft.note} value={values[field] ?? ""} required={settings.required} autoFocus={settings.autoFocus}
-          autoComplete="off" {...(settings.identifier ? { autoCorrect: "off", autoCapitalize: "characters", spellCheck: false } : {})}
-          {...settings.input} onValueChange={(value) => change(field, value)} onBlur={() => blur(field)} />
-        {settings.hint && <FieldDescription className={styles.fieldHint}>{settings.hint}</FieldDescription>}
-        {message(field)}
+      <Field name={key} invalid={invalid(key)} data-field={key} style={settings.area ? { gridArea: settings.area } : undefined}
+        className={`${styles.formField} ${settings.wide ? styles.wide : ""}`}>
+        {label(text, settings.required)}
+        <Input className={draft.note} value={value ?? ""} required={settings.required} autoFocus={settings.autoFocus}
+          placeholder={settings.placeholder} autoComplete="off"
+          {...(settings.identifier ? { autoCorrect: "off", autoCapitalize: "characters", spellCheck: false } : {})}
+          {...settings.input} onValueChange={onChange} onBlur={() => blur(key)} />
+        {message(key)}
       </Field>
     )
   }
 
-  function dateField(field: DateField, settings: { required?: boolean; after?: ReactNode } = {}) {
+  const textField = (field: TextField, settings: Parameters<typeof textInput>[4] = {}) =>
+    textInput(field, fieldLabels[field], values[field], (value) => change(field, value), settings)
+
+  function dateInput(key: DateKey, text: string, value: string | null, onChange: (value: string | null) => void,
+    settings: { required?: boolean; disabled?: boolean; after?: ReactNode; area?: string } = {}) {
     return (
-      <Field name={field} invalid={invalid(field)} className={styles.formField} data-field={field}
+      <Field name={key} invalid={invalid(key)} className={styles.formField} data-field={key}
+        style={settings.area ? { gridArea: settings.area } : undefined}
         onBlur={(event: FocusEvent<HTMLElement>) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) blur(field)
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) blur(key)
         }}>
-        {label(field, settings.required)}
-        <DateInput className={`${draft.note} ${styles.date}`} locale="zh-TW" value={values[field]} required={settings.required}
-          onValueChange={(value) => change(field, value)} />
+        {label(text, settings.required)}
+        <DateInput className={`${draft.note} ${styles.date}`} locale="zh-TW" value={value} required={settings.required}
+          disabled={settings.disabled} onValueChange={onChange} />
         {settings.after}
-        {message(field)}
+        {message(key)}
       </Field>
     )
   }
 
-  function selectField(field: OptionField, items: Choice[], wide = false) {
-    const value = values[field]
+  const dateField = (field: DateField, settings: Parameters<typeof dateInput>[4] = {}) =>
+    dateInput(field, fieldLabels[field], values[field], (value) => change(field, value), settings)
+
+  function selectInput(key: IssueKey, text: string, items: Choice[], value: number | null,
+    onChange: (value: number | null) => void, settings: { wide?: boolean; area?: string } = {}) {
     return (
-      <Field name={field} invalid={invalid(field)} className={`${styles.formField} ${wide ? styles.wide : ""}`}>
-        {label(field, true)}
+      <Field name={key} invalid={invalid(key)} data-field={key} style={settings.area ? { gridArea: settings.area } : undefined}
+        className={`${styles.formField} ${settings.wide ? styles.wide : ""}`}>
+        {label(text, true)}
         <Select items={items} value={value === null ? null : String(value)} placeholder="請選擇" required presentation="auto"
-          onValueChange={(next) => change(field, next === null ? null : Number(next))}>
+          onValueChange={(next) => onChange(next === null ? null : Number(next))}>
           <SelectTrigger className={`${panel.trigger} ${styles.choice}`}>
             <SelectValue className={panel.triggerValue} />
             <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
@@ -279,17 +434,21 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
             ))}
           </SelectContent>
         </Select>
-        {message(field)}
+        {message(key)}
       </Field>
     )
   }
 
-  function radioField(field: "gender" | "employment" | "attendanceRequired", items: Choice[], value: string,
-    pick: (value: string) => void, after?: ReactNode) {
+  const selectField = (field: OptionField, items: Choice[], wide = false) =>
+    selectInput(field, fieldLabels[field], items, values[field], (value) => change(field, value), { wide })
+
+  function radioField(field: "gender" | "employment" | "attendanceRequired", items: Choice[], value: string | null,
+    pick: (value: string) => void, settings: { wide?: boolean; after?: ReactNode } = {}) {
     return (
-      <Field name={field} invalid={invalid(field)} className={`${styles.formField} ${styles.wide}`}>
-        {label(field, field !== "gender")}
-        <RadioGroup className={shared.radioGroup} value={value} required={field !== "gender"} onValueChange={(next) => {
+      <Field name={field} invalid={invalid(field)} data-field={field}
+        className={`${styles.formField} ${settings.wide ? styles.wide : ""}`}>
+        {label(fieldLabels[field], true)}
+        <RadioGroup className={shared.radioGroup} value={value} required onValueChange={(next) => {
           const item = items.find((option) => option.value === next)
           if (item) pick(item.value)
         }}>
@@ -300,34 +459,40 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
             </label>
           ))}
         </RadioGroup>
-        {after}
+        {settings.after}
         {message(field)}
       </Field>
     )
   }
 
-  // Values only a system administrator may change are shown as text to everyone else.
-  const fixed = (field: EmployeeField, value: ReactNode, note: string) => (
-    <div className={styles.formField}>
-      <p className={`${panel.label} ${styles.fixedLabel}`}>{fieldLabels[field]}</p>
-      <p className={styles.fixedValue}>{value || <span className={styles.muted}>未填</span>}</p>
-      <p className={styles.fieldHint}>{note}</p>
+  // Values the viewer may not change read as text in a box the size of a field, with the reason for screen readers.
+  const fixed = (field: Scalar, value: ReactNode, reason: string, wide = false) => (
+    <div className={`${styles.formField} ${wide ? styles.wide : ""}`} role="group" aria-labelledby={`fixed-${field}`}>
+      <p id={`fixed-${field}`} className={`${panel.label} ${styles.fieldLabel}`}>{fieldLabels[field]}</p>
+      <p className={styles.fixed}>
+        <span className={styles.fixedValue}>{value || <span className={styles.muted}>未填</span>}</span>
+        <Lock size={16} aria-hidden="true" /><span className="sr-only">（{reason}）</span>
+      </p>
     </div>
   )
 
-  const identityHint = creating ? "建立後只有系統管理者可以修改。" : undefined
-  const noteLength = [...(values.note ?? "")].length
+  const removeButton = (list: ListName, index: number) => (
+    <Button type="button" className={`${buttons.basic} ${styles.remove}`} data-tone="danger" style={{ gridArea: "remove" }}
+      onClick={() => removeRow(list, index)}>
+      <Trash2 size={18} aria-hidden="true" /><span className="sr-only">移除第 {index + 1} 筆{listLabels[list]}</span>
+    </Button>
+  )
+
+  const addButton = (list: ListName) => values[list].length < listLimit && (
+    <Button type="button" className={`${buttons.basic} ${styles.add}`} data-tone="neutral" data-field={`${list}.add`}
+      onClick={() => addRow(list)}>
+      <Plus size={18} aria-hidden="true" /><span>新增{listLabels[list]}</span>
+    </Button>
+  )
 
   return (
     <form ref={formRef} className={`${styles.detail} ${styles.form}`} onSubmit={submit} noValidate aria-busy={saving}>
-      <div className={styles.formHead}>
-        <DialogTitle className={draft.dialogTitle}>{record ? "編輯員工資料" : "新增員工"}</DialogTitle>
-        <DialogDescription className={styles.headMeta}>
-          {record ? <><span>{record.name}</span><span className={shared.number}>{record.employeeNo}</span></>
-            : "填寫新員工的人事與聯絡資料。"}
-        </DialogDescription>
-        <p className={styles.fieldHint}>學歷、證照、主管職與打卡帳號不在此表單編輯。</p>
-      </div>
+      <DialogTitle className={`${draft.dialogTitle} ${styles.formTitle}`}>{record ? "編輯員工資料" : "新增員工"}</DialogTitle>
 
       <div className={styles.formBody} inert={saving}>
         {formError && <p ref={formErrorRef} tabIndex={-1} className={`notice error ${styles.error}`} role="alert">
@@ -335,52 +500,108 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
         </p>}
 
         <FormSection title="基本資料">
-          {identityLocked ? fixed("employeeNo", record?.employeeNo, "只有系統管理者可以修改。")
-            : textField("employeeNo", { required: true, autoFocus: true, identifier: true,
-              hint: <>1 個英文大寫字母加 3–9 位數字，例如 P001。{identityHint}</> })}
+          {identityLocked ? fixed("employeeNo", record?.employeeNo, "只有系統管理者可以修改")
+            : textField("employeeNo", { required: true, autoFocus: true, identifier: true, placeholder: "例如 P001" })}
           {textField("name", { required: true, autoFocus: identityLocked })}
-          {radioField("gender", genders, values.gender ?? "none", (next) => change("gender", next === "none" ? null : next))}
+          {identityLocked ? fixed("nationalId", record?.nationalId, "只有系統管理者可以修改")
+            : textField("nationalId", { required: creating || original.nationalId !== null, identifier: true,
+              placeholder: "例如 A123456789" })}
           {dateField("birthDate", { after: reminder(birthReminder, values.birthDate !== original.birthDate) })}
-          {identityLocked ? fixed("nationalId", record?.nationalId, "只有系統管理者可以修改。")
-            : textField("nationalId", { required: creating, identifier: true, hint: identityHint })}
+          {radioField("gender", genders, values.gender, (next) => change("gender", next))}
         </FormSection>
 
         <FormSection title="任職">
-          {selectField("unitId", unitChoices(options, record), true)}
+          {unitLocked ? fixed("unitId", record?.unitPath, "不能變更自己的單位", true)
+            : selectField("unitId", unitChoices(options, record), true)}
           {selectField("jobDutyId", choices(options.jobDuties, record?.jobDutyId ?? null, record?.jobDuty ?? null))}
           {selectField("jobTitleId", choices(options.jobTitles, record?.jobTitleId ?? null, record?.jobTitle ?? null))}
           {selectField("employmentTypeId",
             choices(options.employmentTypes, record?.employmentTypeId ?? null, record?.employmentType ?? null))}
-          {statusLocked ? fixed("employment", employmentLabels[original.employment ?? "active"], "不能變更自己的人事狀態。")
-            : radioField("employment", statuses, values.employment ?? "", (next) => change("employment", next as Employment),
-              reminder(statusReminder, values.employment !== original.employment))}
           {dateField("hireDate")}
+          {statusLocked ? fixed("employment", employmentLabels[original.employment ?? "active"], "不能變更自己的人事狀態")
+            : radioField("employment", statuses, values.employment, (next) => change("employment", next as Employment),
+              { wide: true, after: reminder(statusReminder, values.employment !== original.employment) })}
           {values.employment === "resigned" && dateField("resignDate", { required: true })}
         </FormSection>
 
         <FormSection title="聯絡">
-          {textField("mobilePhone", { hint: "09 開頭的 10 位數字。", input: { type: "tel", inputMode: "tel" } })}
-          {textField("phoneArea", { hint: "例如 02。", input: { inputMode: "numeric" } })}
-          {textField("phoneNumber", { input: { type: "tel", inputMode: "tel" } })}
-          {textField("phoneExt", { input: { inputMode: "numeric" } })}
-          {textField("email", { wide: true, input: { type: "email", inputMode: "email", autoCapitalize: "none" } })}
-          {textField("addressCity")}
-          {textField("addressDistrict")}
-          {textField("addressDetail", { wide: true })}
+          {textField("mobilePhone", { placeholder: "0912345678", input: { type: "tel", inputMode: "tel" } })}
+          {textField("phoneExt", { placeholder: "例如 123", input: { inputMode: "numeric" } })}
+          {textField("phoneArea", { placeholder: "例如 04", input: { inputMode: "numeric" } })}
+          {textField("phoneNumber", { placeholder: "例如 23380000", input: { type: "tel", inputMode: "tel" } })}
+          {textField("email", { wide: true, placeholder: "name@example.com",
+            input: { type: "email", inputMode: "email", autoCapitalize: "none" } })}
+          {textField("addressCity", { placeholder: "例如 臺中市" })}
+          {textField("addressDistrict", { placeholder: "例如 烏日區" })}
+          {textField("addressDetail", { wide: true, placeholder: "路名與門牌" })}
         </FormSection>
 
         <FormSection title="出勤">
           {radioField("attendanceRequired", attendance, values.attendanceRequired ? "yes" : "no",
             (next) => change("attendanceRequired", next === "yes"))}
-          {!values.attendanceRequired && textField("attendanceExceptionReason", { required: true, wide: true, hint: "最多 100 字。" })}
+          {!values.attendanceRequired && textField("attendanceExceptionReason", { required: true, placeholder: "最多 100 字" })}
+        </FormSection>
+
+        <FormSection title="學歷" list>
+          {values.education.map((row, index) => (
+            <FieldSet key={row.key} className={styles.entry} data-kind="education">
+              <FieldLegend className="sr-only">第 {index + 1} 筆學歷</FieldLegend>
+              {textInput(`education.${index}.school`, "學校", row.school,
+                (value) => changeEducation(index, "school", { school: value }),
+                { required: true, placeholder: "例如 中臺科技大學", area: "school" })}
+              {textInput(`education.${index}.major`, "科系", row.major,
+                (value) => changeEducation(index, "major", { major: value }), { placeholder: "例如 護理系", area: "major" })}
+              <label className={`${shared.radioOption} ${styles.toggle}`} style={{ gridArea: "toggle" }}>
+                <Checkbox checked={row.highest} onCheckedChange={(checked) =>
+                  changeEducation(index, "highest", { highest: checked === true })}>
+                  <CheckboxIndicator><Check size={14} aria-hidden="true" /></CheckboxIndicator>
+                </Checkbox>
+                <span className={shared.optionText}>最高學歷</span>
+              </label>
+              {removeButton("education", index)}
+              {error(`education.${index}.highest`) && <p className={styles.fieldError} style={{ gridArea: "note" }}>
+                <ErrorMark />{error(`education.${index}.highest`)}
+              </p>}
+            </FieldSet>
+          ))}
+          {addButton("education")}
+        </FormSection>
+
+        <FormSection title="證照" list>
+          {values.licenses.map((row, index) => {
+            const stored = record?.licenses.find((item) => item.id === row.id)
+            return (
+              <FieldSet key={row.key} className={styles.entry} data-kind="license">
+                <FieldLegend className="sr-only">第 {index + 1} 筆證照</FieldLegend>
+                {selectInput(`licenses.${index}.licenseTypeId`, "證照種類",
+                  choices(options.licenseTypes, stored?.licenseTypeId ?? null, stored?.name ?? null), row.licenseTypeId,
+                  (value) => changeLicense(index, "licenseTypeId", { licenseTypeId: value }), { area: "type" })}
+                {textInput(`licenses.${index}.certificateNo`, "證號", row.certificateNo,
+                  (value) => changeLicense(index, "certificateNo", { certificateNo: value }),
+                  { placeholder: "證書上的字號", identifier: true, area: "number" })}
+                {removeButton("licenses", index)}
+                {dateInput(`licenses.${index}.validFrom`, "起日", row.validFrom,
+                  (value) => changeLicense(index, "validFrom", { validFrom: value }), { area: "from" })}
+                {dateInput(`licenses.${index}.validTo`, "迄日", row.noExpiry ? null : row.validTo,
+                  (value) => changeLicense(index, "validTo", { validTo: value }), { disabled: row.noExpiry, area: "to" })}
+                <label className={`${shared.radioOption} ${styles.toggle}`} style={{ gridArea: "toggle" }}>
+                  <Checkbox checked={row.noExpiry} onCheckedChange={(checked) =>
+                    changeLicense(index, "validTo", { noExpiry: checked === true })}>
+                    <CheckboxIndicator><Check size={14} aria-hidden="true" /></CheckboxIndicator>
+                  </Checkbox>
+                  <span className={shared.optionText}>永久有效</span>
+                </label>
+              </FieldSet>
+            )
+          })}
+          {addButton("licenses")}
         </FormSection>
 
         <FormSection title="備註">
-          <Field name="note" invalid={invalid("note")} className={`${styles.formField} ${styles.wide}`}>
-            {label("note")}
-            <Textarea className={`${draft.note} ${styles.textarea}`} value={values.note ?? ""} rows={3} autoResize
-              onValueChange={(value) => change("note", value)} onBlur={() => blur("note")} />
-            <FieldDescription className={styles.fieldHint}>{noteLength}/{noteLimit} 字。</FieldDescription>
+          <Field name="note" invalid={invalid("note")} data-field="note" className={`${styles.formField} ${styles.wide}`}>
+            {label(fieldLabels.note, false, true)}
+            <Textarea className={`${draft.note} ${styles.textarea}`} value={values.note ?? ""} rows={2} autoResize
+              placeholder="最多 1000 字" onValueChange={(value) => change("note", value)} onBlur={() => blur("note")} />
             {message("note")}
           </Field>
         </FormSection>
@@ -406,11 +627,13 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   )
 }
 
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
+/** A section's title runs down the side on a wide form and sits in a band above its fields on a narrow one. */
+function FormSection({ title, list = false, children }: { title: string; list?: boolean; children: ReactNode }) {
+  const id = useId()
   return (
-    <section className={styles.section}>
-      <h3 className={styles.sectionTitle}>{title}</h3>
-      <div className={styles.formGrid}>{children}</div>
+    <section className={styles.formSection} aria-labelledby={id}>
+      <h3 id={id} className={styles.rail}>{title}</h3>
+      <div className={list ? styles.entries : styles.formGrid}>{children}</div>
     </section>
   )
 }

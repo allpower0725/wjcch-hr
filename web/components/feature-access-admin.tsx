@@ -6,7 +6,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList,
   ComboboxTrigger } from "@ui-sdk/react/combobox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Textarea } from "@ui-sdk/react/textarea"
@@ -150,7 +150,7 @@ export function FeatureAccessAdmin({ initial }: { initial: AccessOverview }) {
                   移除後，這位員工下次開啟「{feature.title}」時就無法使用。紀錄會保留在授權紀錄。
                 </DialogDescription>
                 {target?.kind === "revoke" && <NoteForm key={target.grant.grantId} saving={busy} tone="danger"
-                  label="移除原因（必填）" emptyError="請填寫移除原因。" submitLabel="確認移除"
+                  label="移除原因" emptyError="請填寫移除原因。" submitLabel="確認移除"
                   submit={(note) => submit({ action: "revoke", grantId: target.grant.grantId, note }, {
                     title: "已移除指定", text: `已移除 ${person(target.grant.employee)} 的「${feature.title}」使用權。`,
                   })} />}
@@ -325,10 +325,9 @@ function NoteField({ label, value, error, change, field }: {
 }) {
   return (
     <Field name="note" invalid={error ? true : undefined} className={shared.field}>
-      <FieldLabel className={panel.label}>{label}</FieldLabel>
-      <FieldDescription className={shared.fieldHint}>最多 {accessNoteLimit} 字，目前 {noteLength(value)} 字。</FieldDescription>
+      <FieldLabel className={panel.label}>{label}<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
       <Textarea ref={field} className={`${draft.note} ${shared.textarea}`} rows={3} value={value} required
-        maxLength={accessNoteLimit} onValueChange={change} />
+        maxLength={accessNoteLimit} placeholder={`最多 ${accessNoteLimit} 字`} onValueChange={change} />
       {error && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{error}</FieldError>}
     </Field>
   )
@@ -382,14 +381,13 @@ function GrantForm({ feature, overview, saving, submit }: {
       <div className={`${draft.fields} ${shared.fields} ${styles.fields}`} inert={saving}>
         <FormError text={errors.form} ref={formError} />
         <Field name="employee" invalid={errors.employee ? true : undefined} className={`${shared.field} ${styles.employee}`}>
-          <FieldLabel className={panel.label}>員工（必填）</FieldLabel>
-          <FieldDescription className={shared.fieldHint}>輸入姓名、員工編號或單位，清單只列出在職員工。</FieldDescription>
+          <FieldLabel className={panel.label}>員工<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
           <Combobox value={chosen} required onValueChange={(value) => {
             setChosen(value)
             setErrors((current) => ({ ...current, employee: undefined, form: undefined }))
           }}>
             <div className={identity.inputRow}>
-              <ComboboxInput ref={personField} className={action.input} placeholder="輸入姓名、員編或單位" />
+              <ComboboxInput ref={personField} className={action.input} placeholder="輸入在職員工的姓名、員編或單位" />
               <ComboboxTrigger render={<Button />} type="button" className={action.action} aria-label="顯示在職員工">
                 <ChevronDown size={18} aria-hidden="true" />
               </ComboboxTrigger>
@@ -412,7 +410,7 @@ function GrantForm({ feature, overview, saving, submit }: {
           </Combobox>
           {errors.employee && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{errors.employee}</FieldError>}
         </Field>
-        <NoteField label="備註（必填）" value={note} error={errors.note} field={noteField} change={(value) => {
+        <NoteField label="備註" value={note} error={errors.note} field={noteField} change={(value) => {
           setNote(value)
           if (errors.note || errors.form) setErrors((current) => ({ ...current, note: undefined, form: undefined }))
         }} />

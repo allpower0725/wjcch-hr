@@ -144,7 +144,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
         <form method="post" action="/api/roster/approval" onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
           {chooseHospitalAction && <Field>
-            <FieldLabel className={panel.label}>院級動作（必填）</FieldLabel>
+            <FieldLabel className={panel.label}>院級動作<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
             <RadioGroup className={styles.radioGroup} name="hospitalAction" value={hospitalAction}
               onValueChange={(value) => {
                 setHospitalAction(isHospitalAction(value) ? value : null)
@@ -164,7 +164,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
             </RadioGroup>
           </Field>}
           {(reasonRequired || action === "approve" || approveOnSubmit) && <Field>
-            <FieldLabel className={panel.label}>{reasonRequired ? "處理原因（必填）" : "簽核意見（選填）"}</FieldLabel>
+            <FieldLabel className={panel.label}>{reasonRequired ? <>處理原因<span className="required-mark" aria-hidden="true">*</span></> : "簽核意見"}</FieldLabel>
             <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}
               onChange={(event) => { setReason(event.target.value); setError("") }} required={reasonRequired} disabled={pending} />
           </Field>}

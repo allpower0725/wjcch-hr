@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { useRouter } from "next/navigation"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
 import { Button } from "@ui-sdk/react/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { Check, ChevronDown, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
 import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
   licenseStatusLabels, managerRoleLabels, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
   unitLabels, type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
@@ -40,9 +41,11 @@ async function post<T extends object>(body: object, fallback: { status: number; 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     })
-    const result: T | { error?: unknown; field?: EmployeeSaveError["field"] } = await response.json()
+    const result: T | { error?: unknown; field?: EmployeeSaveError["field"]; index?: unknown; part?: unknown } = await response.json()
     if ("error" in result && typeof result.error === "string") {
-      return { status: response.status, error: result.error, ...(result.field ? { field: result.field } : {}) }
+      const { field, index, part } = result
+      return { status: response.status, error: result.error, ...(field ? { field } : {}),
+        ...(typeof index === "number" ? { index } : {}), ...(typeof part === "string" ? { part } : {}) }
     }
     return response.ok && "employee" in result ? result as T : fallback
   } catch {
@@ -322,10 +325,9 @@ function DetailView({ view, busy, edit }: {
       {notice && <p ref={noticeRef} tabIndex={-1} className={`notice info ${styles.error}`} role="status">
         <CircleCheck size={18} aria-hidden="true" />{notice}
       </p>}
-      <div className={styles.sections}>
-        <RecordSections record={record} />
-      </div>
-      <DetailFooter updatedAt={record.updatedAt}>
+      <RecordSections record={record} />
+      <History items={record.history} total={record.historyTotal} />
+      <DetailFooter>
         <Button ref={editRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
           onClick={() => edit(record)}>
           <Pencil size={18} aria-hidden="true" /><span>編輯</span>
@@ -335,10 +337,9 @@ function DetailView({ view, busy, edit }: {
   )
 }
 
-function DetailFooter({ updatedAt, children }: { updatedAt?: string; children?: ReactNode }) {
+function DetailFooter({ children }: { children?: ReactNode }) {
   return (
     <div className={styles.detailFoot}>
-      {updatedAt && <p className={shared.meta}>最後更新 <time dateTime={updatedAt}>{employeeTime(updatedAt)}</time></p>}
       <div className={styles.footActions}>
         {children}
         <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral">
@@ -349,96 +350,113 @@ function DetailFooter({ updatedAt, children }: { updatedAt?: string; children?: 
   )
 }
 
+/**
+ * Two columns once the dialog is wide: the person and their post on one side, how to reach them, attendance and
+ * qualifications on the other. One column keeps the same order.
+ */
 function RecordSections({ record }: { record: EmployeeRecord }) {
   const address = [record.addressCity, record.addressDistrict, record.addressDetail].filter(Boolean).join("")
-  return <>
-    <Section title="基本資料">
-      <Fact label="員工編號">{record.employeeNo}</Fact>
-      <Fact label="姓名">{record.name}</Fact>
-      <Fact label="性別">{record.gender ? genderLabels[record.gender] ?? record.gender : undefined}</Fact>
-      <Fact label="出生日期" required>{employeeDate(record.birthDate)}</Fact>
-      <Fact label="身分證號" required>{record.nationalId ?? undefined}</Fact>
-    </Section>
-    <Section title="任職">
-      <Fact label="單位">{record.unitPath ?? undefined}</Fact>
-      {record.managerRoles.length > 0 && <Fact label="主管職">
-        <Lines items={record.managerRoles.map((role) => `${role.unitPath} ${managerRoleLabels[role.role]}`)} />
-      </Fact>}
-      <Fact label="職務">{record.jobDuty ?? undefined}</Fact>
-      <Fact label="職稱">{record.jobTitle ?? undefined}</Fact>
-      <Fact label="聘用類別">{record.employmentType ?? undefined}</Fact>
-      <Fact label="人事狀態">{employmentLabels[record.employment]}</Fact>
-      <Fact label="到職日">{employeeDate(record.hireDate)}</Fact>
-      {(record.employment === "resigned" || record.resignDate) && <Fact label="離職日">{employeeDate(record.resignDate)}</Fact>}
-    </Section>
-    <Section title="學歷" list={false}>
-      {record.education.length ? (
-        <ul className={styles.items}>
-          {record.education.map((item, index) => (
-            <li key={index}>
-              <span>{item.school}{item.major && <> {item.major}</>}</span>
-              {item.highest && <span className={`${styles.status} ${styles.tag}`}>最高學歷</span>}
-            </li>
-          ))}
-        </ul>
-      ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
-    </Section>
-    <Section title="證照" list={false}>
-      {record.licenses.length ? (
-        <ul className={styles.items}>
-          {record.licenses.map((license, index) => <LicenseItem key={index} license={license} />)}
-        </ul>
-      ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
-    </Section>
-    <Section title="聯絡">
-      <Fact label="手機">{record.mobilePhone ?? undefined}</Fact>
-      <Fact label="電話">{phoneText(record)}</Fact>
-      <Fact label="院內分機">{record.phoneExt ?? undefined}</Fact>
-      <Fact label="電子郵件">{record.email ?? undefined}</Fact>
-      <Fact label="地址">{address || undefined}</Fact>
-      <Fact label="LINE">{record.lineBoundAt ? <>已綁定（<time dateTime={record.lineBoundAt}>{employeeTime(record.lineBoundAt)}</time>）</> : "未綁定"}</Fact>
-    </Section>
-    <Section title="出勤">
-      <Fact label="需打卡">{record.attendanceRequired ? "是" : "否"}</Fact>
-      {!record.attendanceRequired && <Fact label="免打卡原因">{record.attendanceExceptionReason ?? undefined}</Fact>}
-      <Fact label="打卡帳號" empty="未對照">
-        {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
-      </Fact>
-      <Fact label="舊打卡編號">{record.zkUserId ?? undefined}</Fact>
-    </Section>
-    <Section title="備註" list={false}>
-      <p className={styles.note}>{record.note?.trim() || <span className={styles.muted}>無</span>}</p>
-    </Section>
-    <Section title="異動紀錄" list={false}>
-      <History items={record.history} total={record.historyTotal} />
-    </Section>
-  </>
+  const note = record.note?.trim()
+  return (
+    <div className={styles.sections}>
+      <div className={styles.column}>
+        <Section title="基本資料">
+          <Fact label="性別">{record.gender ? genderLabels[record.gender] ?? record.gender : undefined}</Fact>
+          <Fact label="出生日期" required>{employeeDate(record.birthDate)}</Fact>
+          <Fact label="身分證號" required>{record.nationalId ?? undefined}</Fact>
+        </Section>
+        <Section title="任職">
+          <Fact label="單位">{record.unitPath ?? undefined}</Fact>
+          {record.managerRoles.length > 0 && <Fact label="主管職">
+            <Lines items={record.managerRoles.map((role) => `${role.unitPath} ${managerRoleLabels[role.role]}`)} />
+          </Fact>}
+          <Fact label="職務">{record.jobDuty ?? undefined}</Fact>
+          <Fact label="職稱">{record.jobTitle ?? undefined}</Fact>
+          <Fact label="聘用類別">{record.employmentType ?? undefined}</Fact>
+          <Fact label="到職日">{employeeDate(record.hireDate)}</Fact>
+          {(record.employment === "resigned" || record.resignDate) && <Fact label="離職日">{employeeDate(record.resignDate)}</Fact>}
+        </Section>
+        <Section title="出勤">
+          <Fact label="需打卡">{record.attendanceRequired ? "是" : "否"}</Fact>
+          {!record.attendanceRequired && <Fact label="免打卡原因">{record.attendanceExceptionReason ?? undefined}</Fact>}
+          <Fact label="打卡帳號" empty="未對照">
+            {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
+          </Fact>
+        </Section>
+      </div>
+      <div className={styles.column}>
+        <Section title="聯絡">
+          <Fact label="手機">{record.mobilePhone ?? undefined}</Fact>
+          <Fact label="電話">{phoneText(record)}</Fact>
+          <Fact label="院內分機">{record.phoneExt ?? undefined}</Fact>
+          <Fact label="電子郵件">{record.email ?? undefined}</Fact>
+          <Fact label="地址">{address || undefined}</Fact>
+          <Fact label="LINE">{record.lineBoundAt ? "已綁定" : "未綁定"}</Fact>
+        </Section>
+        <Section title="學歷" list={false}>
+          {record.education.length ? (
+            <ul className={styles.items}>
+              {record.education.map((item) => (
+                <li key={item.id}>
+                  <span>{item.school}{item.major && <> {item.major}</>}</span>
+                  {item.highest && <span className={`${styles.status} ${styles.tag}`}>最高學歷</span>}
+                </li>
+              ))}
+            </ul>
+          ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
+        </Section>
+        <Section title="證照" list={false}>
+          {record.licenses.length ? (
+            <ul className={styles.items}>
+              {record.licenses.map((license) => <LicenseItem key={license.id} license={license} />)}
+            </ul>
+          ) : <p className={styles.note}><span className={styles.muted}>未登錄</span></p>}
+        </Section>
+      </div>
+      {note && <Section title="備註" list={false} wide><p className={styles.note}>{note}</p></Section>}
+    </div>
+  )
 }
 
-/** Newest first. A change without a person was made in the database directly. */
+/** Newest first, closed until asked for. A change without a person was made in the database directly. */
 function History({ items, total }: { items: EmployeeChange[]; total: number }) {
-  if (!items.length) return <p className={styles.note}><span className={styles.muted}>尚無紀錄</span></p>
-  return <>
-    <ol className={styles.history}>
-      {items.map((change, index) => (
-        <li key={index}>
-          <p className={styles.historyMeta}>
-            <time dateTime={change.at}>{employeeTime(change.at)}</time>
-            <span>{change.actor ? <>{change.actor.name} <span className={shared.number}>{change.actor.employeeNo}</span></>
-              : "資料庫直接修改"}</span>
-          </p>
-          <ul className={styles.lines}>{changeLines(change).map((line, item) => <li key={item}>{line}</li>)}</ul>
-        </li>
-      ))}
-    </ol>
-    {total > items.length && <p className={styles.muted}>共 {total} 筆，僅顯示最近 {items.length} 筆。</p>}
-  </>
+  return (
+    <Collapsible className={styles.historyBox}>
+      <h3 className={styles.disclosureHeading}>
+        <CollapsibleTrigger className={styles.disclosure} disabled={!total}>
+          <ChevronRight className={styles.disclosureIcon} size={20} aria-hidden="true" />
+          <span>異動紀錄</span>
+          <span className={panel.count}>{total}<span className="sr-only">筆</span></span>
+        </CollapsibleTrigger>
+      </h3>
+      <CollapsiblePanel hiddenUntilFound>
+        <ol className={styles.history}>
+          {items.map((change, index) => (
+            <li key={index}>
+              <p className={styles.historyMeta}>
+                <time dateTime={change.at}>{employeeTime(change.at)}</time>
+                <span>{change.actor ? <>{change.actor.name} <span className={shared.number}>{change.actor.employeeNo}</span></>
+                  : "資料庫直接修改"}</span>
+              </p>
+              <ul className={styles.lines}>{changeLines(change).map((line, item) => <li key={item}>{line}</li>)}</ul>
+            </li>
+          ))}
+        </ol>
+        {total > items.length && <p className={styles.muted}>共 {total} 筆，僅顯示最近 {items.length} 筆。</p>}
+      </CollapsiblePanel>
+    </Collapsible>
+  )
 }
 
 // Sections hold term and value pairs unless told otherwise.
-function Section({ title, list = true, children }: { title: string; list?: boolean; children: ReactNode }) {
+function Section({ title, list = true, wide = false, children }: {
+  title: string
+  list?: boolean
+  wide?: boolean
+  children: ReactNode
+}) {
   return (
-    <section className={styles.section}>
+    <section className={`${styles.section} ${wide ? styles.wide : ""}`}>
       <h3 className={styles.sectionTitle}>{title}</h3>
       {list ? <dl className={styles.facts}>{children}</dl> : children}
     </section>

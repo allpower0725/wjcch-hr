@@ -5,7 +5,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
@@ -458,24 +458,24 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
         </p>}
         {!shift && (
           <Field name="code" invalid={errors.code ? true : undefined} className={styles.field}>
-            <FieldLabel className={panel.label}>代號</FieldLabel>
-            <FieldDescription className={styles.fieldHint}>英文大寫開頭，可含數字、「:」和「-」，最多 12 字元。建立後不可修改。</FieldDescription>
+            <FieldLabel className={panel.label}>代號<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
             <Input className={draft.note} value={code} required maxLength={12} autoFocus autoComplete="off" autoCapitalize="characters"
-              spellCheck={false} onValueChange={(value) => {
+              placeholder="例如 A 或 N2，建立後不可修改" spellCheck={false} onValueChange={(value) => {
                 const next = value.toUpperCase()
                 edited.current.code = true
                 edit()
                 setCode(next)
-                if (errors.code) setErrors((current) => ({ ...current, code: codeError(next) }))
+                // The code's rules show as it is typed, since no line below the field spells them out.
+                setErrors((current) => ({ ...current, code: codeError(next) }))
               }}
               onBlur={() => { if (edited.current.code) setErrors((current) => ({ ...current, code: codeError(code) })) }} />
             {errors.code && <FieldError match className={styles.error}><ErrorMark />{errors.code}</FieldError>}
           </Field>
         )}
         <Field name="name" invalid={errors.name ? true : undefined} className={styles.field}>
-          <FieldLabel className={panel.label}>名稱</FieldLabel>
-          <FieldDescription className={styles.fieldHint}>最多 {shiftNameLimit} 字。</FieldDescription>
+          <FieldLabel className={panel.label}>名稱<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
           <Input className={draft.note} value={name} required maxLength={shiftNameLimit} autoFocus={Boolean(shift)} autoComplete="off"
+            placeholder={`最多 ${shiftNameLimit} 字`}
             onValueChange={(value) => {
               edited.current.name = true
               edit()
@@ -529,9 +529,9 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
         <p className={draft.shiftHelp}>{rosterAllowanceNote}</p>
 
         <Field name="note" invalid={errors.note ? true : undefined} className={styles.field}>
-          <FieldLabel className={panel.label}>備註（選填）</FieldLabel>
-          <FieldDescription className={styles.fieldHint}>顯示在班表編輯的班別選單下方。{Array.from(note).length}/{shiftNoteLimit} 字。</FieldDescription>
+          <FieldLabel className={panel.label}>備註</FieldLabel>
           <Textarea className={`${draft.note} ${styles.textarea}`} value={note} maxLength={shiftNoteLimit} rows={2} autoResize
+            placeholder={`顯示在班別選單下方，最多 ${shiftNoteLimit} 字`}
             onValueChange={(value) => {
               edit()
               setNote(value)

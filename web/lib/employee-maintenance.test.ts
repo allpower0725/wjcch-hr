@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { avatarSource, blankEmployee, changeLines, employeeDate, employeeIssues, filterEmployees, licensePeriod,
-  missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText, punchAccountLines, statusCounts,
-  taipeiToday, unitLabels, unitScope, type EmployeeField, type EmployeeInput, type EmployeeSummary,
-  type EmployeeUnit } from "./employee-maintenance"
+import { avatarSource, blankEmployee, changeLines, employeeDate, employeeInput, employeeIssues, filterEmployees, issueKey,
+  licensePeriod, missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText, punchAccountLines,
+  statusCounts, taipeiToday, unitLabels, unitScope, type EducationInput, type EmployeeInput, type EmployeeRecord,
+  type EmployeeSummary, type EmployeeUnit, type IssueKey, type LicenseInput } from "./employee-maintenance"
 
 const units: EmployeeUnit[] = [
   { id: 1, name: "烏日澄清醫院", parentId: null, depth: 0 },
@@ -113,9 +113,14 @@ function input(changes: Partial<EmployeeInput> = {}): EmployeeInput {
     jobTitleId: 2, jobDutyId: 3, employmentTypeId: 4, employment: "active", hireDate: "2020-05-06", resignDate: null,
     mobilePhone: null, phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null,
     addressDistrict: null, addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null,
-    ...changes,
+    education: [], licenses: [], ...changes,
   }
 }
+
+const school = (name: string | null, changes: Partial<EducationInput> = {}): EducationInput =>
+  ({ id: null, school: name, major: null, highest: false, ...changes })
+const license = (changes: Partial<LicenseInput> = {}): LicenseInput =>
+  ({ id: null, licenseTypeId: 5, certificateNo: null, validFrom: null, validTo: null, noExpiry: false, ...changes })
 
 const creating = { creating: true, today: "2026-12-08" }
 
@@ -146,16 +151,25 @@ test("values are trimmed, plain and cleared when they no longer apply", () => {
     attendanceExceptionReason: " 外派 " }))
   assert.equal(resigned.resignDate, "2024-01-31")
   assert.equal(resigned.attendanceExceptionReason, "外派")
+  // Rows keep their place, even blank ones, so a problem points at the row someone sees.
+  const lists = normalizeEmployee(input({
+    education: [school(" 合成大學 ", { id: 4, major: " ", highest: true }), school("  ")],
+    licenses: [license({ certificateNo: " ＡＢ－１２３ ", validFrom: "", validTo: "2030-01-01", noExpiry: true })],
+  }))
+  assert.deepEqual(lists.education, [school("合成大學", { id: 4, highest: true }), school(null)])
+  assert.deepEqual(lists.licenses, [license({ certificateNo: "AB-123", noExpiry: true })])
 })
 
 test("each field follows the rules the database checks", () => {
   const issue = (changes: Partial<EmployeeInput>, context = creating) => employeeIssues(normalizeEmployee(input(changes)), context)
   assert.deepEqual(issue({}), {})
-  const cases: [Partial<EmployeeInput>, EmployeeField, string][] = [
+  const cases: [Partial<EmployeeInput>, IssueKey, string][] = [
     [{ employeeNo: " " }, "employeeNo", "請輸入員工編號。"],
     [{ employeeNo: "AB123" }, "employeeNo", "員工編號須為 1 個英文大寫字母加 3–9 位數字。"],
     [{ name: "" }, "name", "請輸入姓名。"],
     [{ name: "名".repeat(51) }, "name", "姓名最多 50 字。"],
+    [{ gender: null }, "gender", "請選擇性別。"],
+    [{ gender: " " }, "gender", "請選擇性別。"],
     [{ birthDate: "2026-12-09" }, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"],
     [{ birthDate: "1899-12-31" }, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"],
     [{ nationalId: null }, "nationalId", "請輸入身分證號。"],
@@ -181,12 +195,37 @@ test("each field follows the rules the database checks", () => {
     [{ attendanceRequired: false }, "attendanceExceptionReason", "不需打卡時請填寫原因。"],
     [{ attendanceRequired: false, attendanceExceptionReason: "因".repeat(101) }, "attendanceExceptionReason", "原因最多 100 字。"],
     [{ note: "註".repeat(1001) }, "note", "備註最多 1000 字。"],
+    [{ education: [school(" ")] }, "education.0.school", "請輸入學校名稱。"],
+    [{ education: [school("校".repeat(101))] }, "education.0.school", "學校名稱最多 100 字。"],
+    [{ education: [school("合成大學", { major: "系".repeat(101) })] }, "education.0.major", "科系最多 100 字。"],
+    [{ education: [school("合成大學"), school(" 合成大學 ", { major: " " })] }, "education.1.school", "這筆學歷和前面的重複。"],
+    [{ education: [school("甲", { highest: true }), school("乙", { highest: true })] }, "education.1.highest",
+      "只能指定一筆最高學歷。"],
+    [{ licenses: [license({ licenseTypeId: null })] }, "licenses.0.licenseTypeId", "請選擇證照種類。"],
+    [{ licenses: [license({ certificateNo: "號".repeat(101) })] }, "licenses.0.certificateNo", "證號最多 100 字。"],
+    [{ licenses: [license({ validFrom: "1899-12-31" })] }, "licenses.0.validFrom", "請輸入 1900 年以後的日期。"],
+    [{ licenses: [license({ validTo: "1899-12-31" })] }, "licenses.0.validTo", "請輸入 1900 年以後的日期。"],
+    [{ licenses: [license({ validFrom: "2024-01-02", validTo: "2024-01-01" })] }, "licenses.0.validTo", "迄日不能早於起日。"],
+    [{ licenses: [license({ certificateNo: "A-1" }), license({ certificateNo: "A-2" })] }, "licenses.1.licenseTypeId",
+      "這張證照和前面的重複。"],
   ]
   for (const [changes, field, message] of cases) assert.deepEqual(issue(changes), { [field]: message }, JSON.stringify(changes))
   // Characters outside the basic plane count once, like the database counts them.
   assert.deepEqual(issue({ name: "𠀋".repeat(50) }), {})
   // Several problems are reported together.
   assert.deepEqual(Object.keys(issue({ name: "", unitId: null })), ["name", "unitId"])
+  // A license without expiry has no end date to check, and other rows of the same type are fine.
+  assert.deepEqual(issue({ licenses: [license({ validFrom: "2024-01-02", validTo: "2024-01-01", noExpiry: true })] }), {})
+  assert.deepEqual(issue({ licenses: [license({ validFrom: "2020-01-01" }), license({ validFrom: "2024-01-01" })] }), {})
+})
+
+test("a problem from the database lands on its field or row", () => {
+  assert.equal(issueKey({ field: "email" }), "email")
+  assert.equal(issueKey({ field: "education", index: 2, part: "major" }), "education.2.major")
+  assert.equal(issueKey({ field: "licenses", index: 0, part: "validTo" }), "licenses.0.validTo")
+  assert.equal(issueKey({ field: "licenses" }), undefined)
+  assert.equal(issueKey({ field: "education", index: 0, part: "validTo" }), undefined)
+  assert.equal(issueKey({}), undefined)
 })
 
 test("stored identity values that predate the rules can stay", () => {
@@ -202,6 +241,8 @@ test("stored identity values that predate the rules can stay", () => {
 test("a save request carries every field with its type", () => {
   const save = { action: "save", employeeId: null, updatedAt: null, employee: input() }
   assert.deepEqual(parseEmployeeRequest(save), save)
+  const full = { ...save, employee: input({ education: [school("甲", { id: 3, highest: true })], licenses: [license({ id: 9 })] }) }
+  assert.deepEqual(parseEmployeeRequest(full), full)
   const update = { ...save, employeeId: 7, updatedAt: "2026-12-08T10:00:00.123456+08:00" }
   assert.deepEqual(parseEmployeeRequest(update), update)
   const { note: _, ...missing } = input()
@@ -211,6 +252,12 @@ test("a save request carries every field with its type", () => {
     { ...save, employee: { ...input(), unitId: 1.5 } }, { ...save, employee: { ...input(), attendanceRequired: null } },
     { ...save, employee: { ...input(), name: 7 } }, { ...save, employee: { ...input(), note: "註".repeat(2001) } },
     { ...save, employee: null }, { ...update, updatedAt: "x".repeat(65) },
+    { ...save, employee: { ...input(), education: undefined } }, { ...save, employee: { ...input(), licenses: {} } },
+    { ...save, employee: { ...input(), education: [{ ...school("甲"), highest: null }] } },
+    { ...save, employee: { ...input(), education: [{ ...school("甲"), id: "4" }] } },
+    { ...save, employee: { ...input(), education: Array.from({ length: 21 }, (_, n) => school(`校${n}`)) } },
+    { ...save, employee: { ...input(), licenses: [{ ...license(), licenseTypeId: 1.5 }] } },
+    { ...save, employee: { ...input(), licenses: [{ ...license(), noExpiry: undefined }] } },
   ]) assert.equal(parseEmployeeRequest(request), undefined, JSON.stringify(request).slice(0, 120))
 })
 
@@ -219,11 +266,32 @@ test("a record turns into the form's values", () => {
   assert.equal(blank.employment, "active")
   assert.equal(blank.attendanceRequired, true)
   assert.equal(blank.employeeNo, null)
+  assert.deepEqual([blank.education, blank.licenses], [[], []])
+
+  const values = input({ education: [school("甲", { id: 3, highest: true })],
+    licenses: [license({ id: 9, certificateNo: "A-1", validFrom: "2020-01-01", noExpiry: true })] })
+  const stored = {
+    ...values, employeeId: 7, unitPath: "護理部", jobTitle: null, jobDuty: null, employmentType: null, avatarUrl: null,
+    lineBoundAt: null, createdAt: "2026-12-08T10:00:00+08:00", updatedAt: "2026-12-08T10:00:00+08:00", managerRoles: [],
+    education: [{ id: 3, school: "甲", major: null, highest: true }],
+    licenses: [{ id: 9, licenseTypeId: 5, name: "護理師", certificateNo: "A-1", validFrom: "2020-01-01", validTo: null,
+      noExpiry: true, status: "valid" }],
+    punchAccounts: [], zkUserId: null, history: [], historyTotal: 0,
+  } as EmployeeRecord
+  assert.deepEqual(employeeInput(stored), values)
 })
 
 test("history lines name each change in words", () => {
   const actor = { employeeId: 1, employeeNo: "P001", name: "院長" }
   assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "created", actor, changes: [] }), ["新增員工"])
+  assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "created", actor, changes: [
+    { field: "education", before: null, after: "合成大學（最高學歷）" },
+  ] }), ["新增員工", "新增學歷：合成大學（最高學歷）"])
+  assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "updated", actor, changes: [
+    { field: "licenses", before: "護理師 證號 A-1", after: null },
+    { field: "licenses", before: "護理師", after: "護理師 證號 A-2" },
+    { field: "education", before: null, after: "合成高中" },
+  ] }), ["刪除證照：護理師 證號 A-1", "證照：護理師 → 護理師 證號 A-2", "新增學歷：合成高中"])
   assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "updated", actor: null, changes: [
     { field: "unit", before: "護理部／病房組", after: "管理部" },
     { field: "nationalId" },

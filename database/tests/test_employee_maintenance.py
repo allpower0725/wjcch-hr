@@ -307,17 +307,22 @@ def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
                      (person, device, account))
 
     record = detail(conn, login, person)["employee"]
+    schools = dict(conn.execute("SELECT school_name, employee_education_id FROM hr.employee_education WHERE employee_id = %s",
+                                (person,)).fetchall())
     assert record["education"] == [
-        {"school": "合成大學", "major": "合成學系", "highest": True},
-        {"school": "合成高中", "major": None, "highest": False},
+        {"id": schools["合成大學"], "school": "合成大學", "major": "合成學系", "highest": True},
+        {"id": schools["合成高中"], "school": "合成高中", "major": None, "highest": False},
     ]
+    held = [row[0] for row in conn.execute("""
+        SELECT employee_license_id FROM hr.employee_license WHERE employee_id = %s ORDER BY valid_from NULLS FIRST
+    """, (person,)).fetchall()]
     assert record["licenses"] == [
-        {"name": kind, "certificateNo": None, "validFrom": None, "validTo": None, "noExpiry": False,
-         "status": "validity_unknown"},
-        {"name": kind, "certificateNo": "C-001", "validFrom": "2020-01-01", "validTo": "2021-12-31", "noExpiry": False,
-         "status": "expired"},
-        {"name": kind, "certificateNo": "C-002", "validFrom": "2022-01-01", "validTo": None, "noExpiry": True,
-         "status": "valid"},
+        {"id": held[0], "licenseTypeId": license_type, "name": kind, "certificateNo": None, "validFrom": None,
+         "validTo": None, "noExpiry": False, "status": "validity_unknown"},
+        {"id": held[1], "licenseTypeId": license_type, "name": kind, "certificateNo": "C-001", "validFrom": "2020-01-01",
+         "validTo": "2021-12-31", "noExpiry": False, "status": "expired"},
+        {"id": held[2], "licenseTypeId": license_type, "name": kind, "certificateNo": "C-002", "validFrom": "2022-01-01",
+         "validTo": None, "noExpiry": True, "status": "valid"},
     ]
     # Only current assignments, each with the unit's path like the employee's own unit.
     assert sorted(record["managerRoles"], key=lambda role: role["unitId"]) == sorted([
@@ -356,6 +361,9 @@ def test_read_functions_are_private(isolated_db):
         ("employee_maintenance_detail", True, "hr", granted),
         ("employee_maintenance_list", True, "hr", granted),
         ("employee_maintenance_overview", False, "hr", []),
+        ("employee_maintenance_reachable", False, "hr", []),
         ("employee_maintenance_record", False, "hr", []),
         ("employee_maintenance_save", True, "hr", granted),
+        ("employee_maintenance_scope", False, "hr", []),
+        ("employee_maintenance_units", False, "hr", []),
     ]

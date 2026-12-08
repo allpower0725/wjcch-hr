@@ -49,7 +49,7 @@ def new_person(unit, options, **changes):
         "employmentTypeId": options["kind"], "employment": "active", "hireDate": "2020-05-06", "resignDate": None,
         "mobilePhone": None, "phoneArea": None, "phoneNumber": None, "phoneExt": None, "email": None,
         "addressCity": None, "addressDistrict": None, "addressDetail": None, "attendanceRequired": True,
-        "attendanceExceptionReason": None, "note": None, **changes,
+        "attendanceExceptionReason": None, "note": None, "education": [], "licenses": [], **changes,
     }
 
 
@@ -57,10 +57,19 @@ def record(conn, person):
     return conn.execute("SELECT hr.employee_maintenance_record(%s)", (person,)).fetchone()[0]
 
 
+def qualifications(current):
+    """The education and licenses of a record as the form sends them back."""
+    return {
+        "education": [{key: item[key] for key in ("id", "school", "major", "highest")} for item in current["education"]],
+        "licenses": [{key: item[key] for key in ("id", "licenseTypeId", "certificateNo", "validFrom", "validTo", "noExpiry")}
+                     for item in current["licenses"]],
+    }
+
+
 def edit(conn, person, **changes):
     current = record(conn, person)
     return {"employeeId": person, "updatedAt": current["updatedAt"],
-            "employee": {**{key: current[key] for key in FIELDS}, **changes}}
+            "employee": {**{key: current[key] for key in FIELDS}, **qualifications(current), **changes}}
 
 
 def create(employee_input):
@@ -69,6 +78,11 @@ def create(employee_input):
 
 def save(conn, login, request):
     return conn.execute("SELECT hr.employee_maintenance_save(%s, %s::jsonb)", (login, json.dumps(request))).fetchone()[0]
+
+
+def settle(conn):
+    """Close this transaction's history entries as a commit would, so later changes start new ones."""
+    conn.execute("UPDATE hr.employee_change_event SET transaction_id = NULL WHERE transaction_id = pg_current_xact_id()")
 
 
 def events(conn, person):
@@ -88,7 +102,7 @@ def placed(conn, unit, options, **fields):
     """An existing employee with complete required fields, last updated an hour ago."""
     return employee(conn, unit, job_title_id=options["title"], job_duty_id=options["duty"],
                     employment_type_id=options["kind"], updated_at=conn.execute(
-                        "SELECT now() - interval '1 hour'").fetchone()[0], **fields)
+                        "SELECT now() - interval '1 hour'").fetchone()[0], **{"gender": "F", **fields})
 
 
 def test_save_requires_sign_in_and_access(isolated_db):
@@ -164,7 +178,8 @@ def test_cannot_change_own_status(isolated_db):
     refused = {"status": 403, "error": "不能變更自己的人事狀態。", "field": "employment"}
     for person, sign in ((people["department"], login), (admin, sign_in(conn, admin))):
         options = lookups(conn)
-        complete = {"jobTitleId": options["title"], "jobDutyId": options["duty"], "employmentTypeId": options["kind"]}
+        complete = {"jobTitleId": options["title"], "jobDutyId": options["duty"], "employmentTypeId": options["kind"],
+                    "gender": "M"}
         assert save(conn, sign, edit(conn, person, employment="on_leave", **complete)) == refused
         assert save(conn, sign, edit(conn, person, note="自己的備註", **complete))["employee"]["note"] == "自己的備註"
 
@@ -176,11 +191,11 @@ def test_fields_are_normalized(isolated_db):
     address = f"Someone.{uuid4().hex[:6]}@Example.TEST"
 
     saved = save(conn, login, create(new_person(
-        unit, options, name="  王小明  ", gender="", email=f" {address} ", mobilePhone="0912-345 678", phoneArea=" 04 ",
+        unit, options, name="  王小明  ", gender=" M ", email=f" {address} ", mobilePhone="0912-345 678", phoneArea=" 04 ",
         phoneNumber="2330 0000", phoneExt=" 123 ", addressCity=" 臺中市 ", note="   ", employment="active",
         resignDate="2024-01-01", attendanceRequired=True, attendanceExceptionReason="不需要",
         birthDate="1990-01-02")))["employee"]
-    assert (saved["name"], saved["gender"], saved["email"]) == ("王小明", None, address.lower())
+    assert (saved["name"], saved["gender"], saved["email"]) == ("王小明", "M", address.lower())
     assert (saved["mobilePhone"], saved["phoneArea"], saved["phoneNumber"], saved["phoneExt"]) == (
         "0912345678", "04", "23300000", "123")
     assert (saved["addressCity"], saved["note"], saved["resignDate"], saved["attendanceExceptionReason"]) == (
@@ -195,6 +210,8 @@ def test_fields_are_normalized(isolated_db):
 FIELD_RULES = [
     ({"name": " "}, "name", "請輸入姓名。"),
     ({"name": "名" * 51}, "name", "姓名最多 50 字。"),
+    ({"gender": None}, "gender", "請選擇性別。"),
+    ({"gender": " "}, "gender", "請選擇性別。"),
     ({"employeeNo": "AB123"}, "employeeNo", "員工編號須為 1 個英文大寫字母加 3–9 位數字。"),
     ({"birthDate": "2099-01-01"}, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"),
     ({"birthDate": "1899-12-31"}, "birthDate", "請輸入 1900 年以後、不晚於今天的出生日期。"),
@@ -247,6 +264,20 @@ def test_malformed_requests(isolated_db):
         {**valid, "gender": "X"}, {**valid, "employment": "retired"}, {**valid, "unitId": str(unit)},
         {**valid, "unitId": 1.5}, {**valid, "attendanceRequired": None}, {**valid, "birthDate": "2020-02-30"},
         {**valid, "hireDate": "today"}, {**valid, "name": 7}, missing,
+        {key: value for key, value in valid.items() if key != "education"}, {**valid, "licenses": None},
+        {**valid, "education": [{"id": None, "school": "合成大學", "major": None}]},
+        {**valid, "education": [{"id": "1", "school": "合成大學", "major": None, "highest": False}]},
+        {**valid, "education": [{"id": None, "school": 7, "major": None, "highest": False}]},
+        {**valid, "education": ["合成大學"]},
+        {**valid, "education": [{"id": None, "school": f"校{n}", "major": None, "highest": False} for n in range(21)]},
+        {**valid, "licenses": [{"id": None, "licenseTypeId": None, "certificateNo": None, "validFrom": None,
+                                "validTo": None}]},
+        {**valid, "licenses": [{"id": None, "licenseTypeId": 1.5, "certificateNo": None, "validFrom": None,
+                                "validTo": None, "noExpiry": False}]},
+        {**valid, "licenses": [{"id": None, "licenseTypeId": None, "certificateNo": None, "validFrom": "2020-02-30",
+                                "validTo": None, "noExpiry": False}]},
+        {**valid, "licenses": [{"id": None, "licenseTypeId": None, "certificateNo": None, "validFrom": "2020/01/01",
+                                "validTo": None, "noExpiry": False}]},
     ):
         assert save(conn, login, create(employee_input)) == SHAPE, employee_input
     assert save(conn, login, {"employeeId": person, "updatedAt": None, "employee": valid}) == SHAPE
@@ -398,7 +429,9 @@ def test_direct_changes_have_no_actor(isolated_db):
     assert [(action, actor is None) for action, actor, _ in events(conn, person)] == [
         ("created", True), ("updated", False), ("updated", True)]
 
+    # Changes in one transaction share an entry; each commit starts a new one.
     for index in range(55):
+        settle(conn)
         conn.execute("UPDATE hr.employee SET phone_ext = %s WHERE employee_id = %s", (str(index), person))
     history = record(conn, person)
     assert history["historyTotal"] == 58 and len(history["history"]) == 50
@@ -419,11 +452,14 @@ def test_overview_options_and_identity_flag(isolated_db):
 
     plain, admin = listing(conn, login), listing(conn, admin_login)
     assert (plain["canEditIdentity"], admin["canEditIdentity"]) == (False, True)
+    # A department head chooses among the department and the units below it, the department at the top of the tree.
     units = {entry["id"]: entry for entry in plain["options"]["units"]}
-    assert (units[1]["depth"], units[top]["depth"], units[unit]["depth"]) == (0, 1, 2)
-    assert units[unit]["parentId"] == top and retired_unit not in units
+    assert (units[top]["depth"], units[unit]["depth"]) == (0, 1)
+    assert units[unit]["parentId"] == top and retired_unit not in units and 1 not in units
     order = [entry["id"] for entry in plain["options"]["units"]]
-    assert order.index(1) < order.index(top) < order.index(unit)
+    assert order.index(top) < order.index(unit)
+    everything = {entry["id"]: entry for entry in admin["options"]["units"]}
+    assert (everything[1]["depth"], everything[top]["depth"], everything[unit]["depth"]) == (0, 1, 2)
     titles = {entry["id"] for entry in plain["options"]["jobTitles"]}
     assert options["title"] in titles and retired["title"] not in titles
     assert options["duty"] in {entry["id"] for entry in plain["options"]["jobDuties"]}
@@ -439,15 +475,21 @@ def test_edit_objects_are_private(isolated_db):
         WHERE p.oid IN ('hr.employee_maintenance_save(bytea,jsonb)'::regprocedure,
                         'hr.employee_record_change()'::regprocedure,
                         'hr.employee_change_value(text,jsonb)'::regprocedure,
+                        'hr.employee_change_add(integer,text,jsonb)'::regprocedure,
+                        'hr.employee_qualification_text(text,jsonb)'::regprocedure,
+                        'hr.employee_qualification_change()'::regprocedure,
                         'hr.employee_national_id_valid(text)'::regprocedure)
           AND r.rolname = ANY(%s)
         GROUP BY p.oid, p.proname, p.prosecdef ORDER BY 1
     """, (list(WEB_ROLES),)).fetchall()
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
     assert functions == [
+        ("employee_change_add", False, []),
         ("employee_change_value", False, []),
         ("employee_maintenance_save", True, ["hr_web_pilot"] if pilot else []),
         ("employee_national_id_valid", False, []),
+        ("employee_qualification_change", False, []),
+        ("employee_qualification_text", False, []),
         ("employee_record_change", False, []),
     ]
     table = conn.execute("""

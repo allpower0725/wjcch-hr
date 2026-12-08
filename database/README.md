@@ -207,3 +207,9 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `hr.employee` 上的 `trg_employee_record_change` 在新增與每次欄位變更後寫入異動紀錄：操作者取自交易內的 `hr.employee_actor`，由儲存函式設定；資料庫直接修改的紀錄沒有操作者。單位記完整路徑，職務、職稱與聘用類別記名稱，身分證號與出生日期只記「已變更」。只動到 `updated_at` 的修改不記，既有資料不回填。清單另回傳 `canEditIdentity` 與表單選項，明細另回傳選項編號與最近 50 筆異動紀錄及總筆數。異動紀錄表不授權給任何應用角色，儲存入口只授權給 `hr_web_pilot`。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 依序執行 `database/tools/rollback-employee-maintenance-edit.sql`（刪除儲存函式、觸發器與異動紀錄表，把清單與明細函式還原成 `20261208120000` 時的版本）、`database/tools/rollback-employee-maintenance-details.sql`（把明細函式還原成 `20261208110000` 的版本）與 `database/tools/rollback-employee-maintenance-read.sql`。只回復新增與編輯時執行第一個即可，已新增或修改的員工資料保留；異動紀錄會一併刪除，須保留時先匯出。其餘回復只改寫或刪除函式，不影響資料。
+
+`20261208140000_scope_employee_maintenance` migration 加上資料範圍與學歷、證照編輯。`hr.employee_maintenance_scope(員工)` 回傳可操作的單位：系統管理者為全院；其他人為本人所屬單位與 `hr.approval_active_assignments()` 中本人的有效主管指派單位，各含所有下層。`hr.employee_maintenance_reachable(員工, 對象)` 判斷對象是否在範圍內，`hr.employee_maintenance_units(單位陣列)` 依樹狀順序回傳單位與相對深度。清單只列範圍內的員工，篩選單位與表單單位也只含範圍內，另回傳啟用中的證照種類；明細與儲存的對象不在範圍內時回傳 404。新增或修改時單位須在範圍內，非系統管理者不能變更自己的單位（403）。性別改為必填（M／F）。儲存請求另帶 `education` 與 `licenses`（各最多 20 筆），依送出的內容新增、修改或刪除：學歷須填學校，同校同科系不重複，最高學歷最多一筆；證照須選種類且不重複，停用的種類只能保留，證號轉半形，永久有效不存迄日，迄日不得早於起日。錯誤另回傳 `index` 與 `part` 指出列與欄位。明細的學歷與證照另回傳編號。
+
+`hr.employee_change_event` 新增 `transaction_id`（預設 `pg_current_xact_id()`），`hr.employee_change_add` 把同一交易、同一操作者對同一員工的變更併成一筆，一次儲存只記一筆。`hr.employee_education` 與 `hr.employee_license` 的觸發器把學歷與證照的新增、刪除與修改前後記入同一筆。功能說明改為「新增與編輯所屬單位員工的資料」。除此之外不新增、修改或刪除既有資料，權限不變。
+
+回復時先切回不含資料範圍與學歷、證照編輯的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-scope.sql`：刪除學歷與證照的異動觸發器、範圍函式與 `transaction_id`，把清單、明細、儲存與異動觸發器還原成 `20261208130000` 的版本，還原功能說明並刪除 journal 列。已儲存的學歷、證照與異動紀錄保留。須再往前回復時，接著依上一段的順序執行。
