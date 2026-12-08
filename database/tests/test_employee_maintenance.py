@@ -324,11 +324,14 @@ def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
         {"id": held[2], "licenseTypeId": license_type, "name": kind, "certificateNo": "C-002", "validFrom": "2022-01-01",
          "validTo": None, "noExpiry": True, "status": "valid"},
     ]
-    # Only current assignments, each with the unit's path like the employee's own unit.
-    assert sorted(record["managerRoles"], key=lambda role: role["unitId"]) == sorted([
-        {"unitId": led, "unitPath": f"{names[top]}／{names[led]}", "role": "head"},
-        {"unitId": other, "unitPath": f"{names[top]}／{names[other]}", "role": "acting"},
-    ], key=lambda role: role["unitId"])
+    # Current assignments and those still to come, not ended ones, each with the unit's path like the employee's own unit.
+    def shown(roles):
+        return sorted(({key: role[key] for key in ("unitId", "unitPath", "role", "start", "end")} for role in roles),
+                      key=lambda role: role["unitId"])
+    assert shown(record["managerRoles"]) == shown([
+        {"unitId": led, "unitPath": f"{names[top]}／{names[led]}", "role": "head", "start": None, "end": None},
+        {"unitId": other, "unitPath": f"{names[top]}／{names[other]}", "role": "acting", "start": None, "end": None},
+    ])
     assert record["unitPath"] == f"{names[top]}／{names[unit]}"
     assert record["punchAccounts"] == [
         {"device": "合成卡機甲", "deviceUserNo": account, "active": True},
@@ -341,8 +344,8 @@ def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
     assert (bare["education"], bare["licenses"], bare["managerRoles"], bare["punchAccounts"], bare["zkUserId"]) == (
         [], [], [], [], None)
     root = conn.execute("SELECT name FROM hr.department WHERE department_id = 1").fetchone()[0]
-    assert detail(conn, login, people["executive"])["employee"]["managerRoles"] == [
-        {"unitId": 1, "unitPath": root, "role": "deputy"}]
+    assert shown(detail(conn, login, people["executive"])["employee"]["managerRoles"]) == [
+        {"unitId": 1, "unitPath": root, "role": "deputy", "start": None, "end": None}]
 
 
 def test_read_functions_are_private(isolated_db):

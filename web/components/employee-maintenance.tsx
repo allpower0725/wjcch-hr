@@ -11,7 +11,7 @@ import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
 import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
-  licenseStatusLabels, managerRoleLabels, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
+  licenseStatusLabels, managerRoleLabels, managerTerm, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
   unitLabels, type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
   type EmployeeRecord, type EmployeeSaveError, type EmployeeSaveRequest, type EmployeeSaveResult, type EmployeeSummary,
   type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
@@ -368,7 +368,10 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
         <Section title="任職">
           <Fact label="單位">{record.unitPath ?? undefined}</Fact>
           {record.managerRoles.length > 0 && <Fact label="主管職">
-            <Lines items={record.managerRoles.map((role) => `${role.unitPath} ${managerRoleLabels[role.role]}`)} />
+            <Lines items={record.managerRoles.map((role) => {
+              const term = managerTerm(role)
+              return `${role.unitPath} ${managerRoleLabels[role.role]}${term && `（${term}）`}`
+            })} />
           </Fact>}
           <Fact label="職務">{record.jobDuty ?? undefined}</Fact>
           <Fact label="職稱">{record.jobTitle ?? undefined}</Fact>
@@ -382,6 +385,7 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
           <Fact label="打卡帳號" empty="未對照">
             {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
           </Fact>
+          {record.zkUserId !== null && <Fact label="舊打卡編號">{record.zkUserId}</Fact>}
         </Section>
       </div>
       <div className={styles.column}>

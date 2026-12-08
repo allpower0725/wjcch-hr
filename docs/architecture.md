@@ -42,7 +42,7 @@ production 與 test 共用同一份程式碼及 `.env` 範本，在 `collector/`
 
 原始打卡以卡機、使用者編號、時間去重。卡機狀態與名單只接受足夠新的觀測時間。使用者從卡機移除時，保留歷史名單，以同步時間判斷當前有效名單。
 
-人事編號與卡機帳號分開保存。`employee_device_mapping` 每台卡機的每個帳號只保留一筆對照。`v_punch_employee` 從 `confirmed_at` 起關聯正式員工，確認前的打卡保留目前候選與 `history_pending`。人事來源及日期規則見 [人事整合](../database/personnel/README.md)。
+人事編號與卡機帳號分開保存。`employee_device_mapping` 每台卡機的每個帳號只保留一筆對照。`v_punch_employee` 依卡機與帳號把該帳號的全部打卡關聯到目前對照的員工，沒有對照的標示 `unmatched`。人事來源及日期規則見 [人事整合](../database/personnel/README.md)。
 
 ## 時間與對帳
 

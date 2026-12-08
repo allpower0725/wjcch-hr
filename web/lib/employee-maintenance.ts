@@ -32,8 +32,23 @@ export type EmployeeSummary = {
 
 export type EmployeeOption = { id: number; name: string }
 /**
+ * What a system administrator's form checks manager assignments and punch accounts against: the active punch devices,
+ * every head and acting head assignment with its holder, the accounts already given to employees on the active devices,
+ * and each account the active devices know, from their user lists or their punches, with the names listed there and
+ * the date of its first punch at the hospital.
+ */
+export type EmployeeAdminOptions = {
+  devices: EmployeeOption[]
+  managers: {
+    id: number; unitId: number; role: "head" | "acting"; start: string | null; end: string | null
+    employeeId: number; employeeNo: string; name: string
+  }[]
+  accounts: { account: string; employeeId: number; employeeNo: string; name: string }[]
+  deviceUsers: { account: string; listed: boolean; names: string[]; firstPunch: string | null }[]
+}
+/**
  * What the form may choose: the active units within the viewer's scope in tree order, and the active job titles, duties,
- * employment types and license types.
+ * employment types and license types. A system administrator also gets what the manager and punch account checks need.
  */
 export type EmployeeOptions = {
   units: EmployeeUnit[]
@@ -41,6 +56,7 @@ export type EmployeeOptions = {
   jobDuties: EmployeeOption[]
   employmentTypes: EmployeeOption[]
   licenseTypes: EmployeeOption[]
+  admin?: EmployeeAdminOptions
 }
 
 export type EmployeeOverview = {
@@ -85,11 +101,13 @@ export type EmployeeRecord = {
   lineBoundAt: string | null
   createdAt: string
   updatedAt: string
-  /** Current manager assignments only. */
-  managerRoles: { unitId: number; unitPath: string; role: ManagerRole }[]
+  /** Manager assignments that are current or still to come, earliest first. */
+  managerRoles: ManagerTerm[]
   education: { id: number; school: string; major: string | null; highest: boolean }[]
   licenses: EmployeeLicense[]
   punchAccounts: PunchAccount[]
+  /** The account every active punch device has for the person; nothing when they have none or different ones. */
+  punchAccount: string | null
   /** The person's number in the old ZKTime punch software. */
   zkUserId: number | null
   /** The latest 50 changes, newest first, and how many there are in all. */
@@ -100,10 +118,10 @@ export type EmployeeRecord = {
 export type ChangeField = "employeeNo" | "name" | "gender" | "birthDate" | "nationalId" | "unit" | "jobDuty" | "jobTitle"
   | "employmentType" | "employment" | "hireDate" | "resignDate" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt"
   | "email" | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceRequired" | "attendanceExceptionReason"
-  | "zkUserId" | "note" | "education" | "licenses"
+  | "zkUserId" | "note" | "education" | "licenses" | "managerRoles" | "punchAccounts"
 /**
- * The ID number and birth date are recorded without their values. An education or license row is recorded as text, with
- * no before when it was added and no after when it was removed.
+ * The ID number and birth date are recorded without their values. An education, license or manager row and a punch
+ * account are recorded as text, with no before when it was added and no after when it was removed.
  */
 export type FieldChange = { field: ChangeField; before?: unknown; after?: unknown }
 export type EmployeeChange = {
@@ -116,6 +134,12 @@ export type EmployeeChange = {
 
 export type ManagerRole = "head" | "deputy" | "acting"
 export const managerRoleLabels: Record<ManagerRole, string> = { head: "主管", deputy: "副主管", acting: "代理主管" }
+/** The hospital has a head and deputies; every other unit a head and acting heads. */
+export const managerRolesFor = (unitId: number): ManagerRole[] => unitId === 1 ? ["head", "deputy"] : ["head", "acting"]
+/** A manager assignment and its term; whether the hospital approval settings name it, so it can be ended but not removed. */
+export type ManagerTerm = {
+  id: number; unitId: number; unitPath: string; role: ManagerRole; start: string | null; end: string | null; inPolicy: boolean
+}
 
 export type LicenseStatus = "valid" | "expired" | "not_yet_valid" | "validity_unknown"
 export const licenseStatusLabels: Record<LicenseStatus, string> = {
@@ -150,10 +174,14 @@ export type LicenseInput = {
   validTo: string | null
   noExpiry: boolean
 }
+/** A manager assignment; a new one has no id. A term without a start or an end is open on that side. */
+export type ManagerInput = { id: number | null; unitId: number | null; role: ManagerRole | null; start: string | null; end: string | null }
 export type EducationPart = "school" | "major" | "highest"
 export type LicensePart = "licenseTypeId" | "certificateNo" | "validFrom" | "validTo"
-/** Each list holds at most this many rows. */
+export type ManagerPart = "unitId" | "role" | "start" | "end"
+/** Each list holds at most this many rows, and a person at most this many manager assignments. */
 export const listLimit = 20
+export const managerLimit = 10
 
 /** The form's values, as sent to the database. Empty text is null once normalized. */
 export type EmployeeInput = {
@@ -183,25 +211,35 @@ export type EmployeeInput = {
   /** Saved as listed: rows left out are removed, rows with an id are updated and rows without one are added. */
   education: EducationInput[]
   licenses: LicenseInput[]
+  /**
+   * Only a system administrator's form sends these, always together: the manager assignments that are current or still
+   * to come, saved as listed; one punch account for every active device, removed there when empty; and the old ZKTime
+   * number.
+   */
+  managerRoles?: ManagerInput[]
+  punchAccount?: string | null
+  zkUserId?: string | null
 }
 export type EmployeeField = keyof EmployeeInput
-type ListField = "education" | "licenses"
+type ListField = "education" | "licenses" | "managerRoles"
 /** A field, or one part of a list row, such as `education.0.school`. */
 export type IssueKey = Exclude<EmployeeField, ListField> | `education.${number}.${EducationPart}`
-  | `licenses.${number}.${LicensePart}`
+  | `licenses.${number}.${LicensePart}` | `managerRoles.${number}.${ManagerPart}`
 export type EmployeeIssues = Partial<Record<IssueKey, string>>
 /** A list row's problem names the list, the row's position from 0 and the part at fault. */
 export type EmployeeSaveError = EmployeeError & { field?: EmployeeField; index?: number; part?: string }
 
 const educationParts: readonly string[] = ["school", "major", "highest"] satisfies EducationPart[]
 const licenseParts: readonly string[] = ["licenseTypeId", "certificateNo", "validFrom", "validTo"] satisfies LicensePart[]
+const managerParts: readonly string[] = ["unitId", "role", "start", "end"] satisfies ManagerPart[]
+const listParts: Record<ListField, readonly string[]> = { education: educationParts, licenses: licenseParts, managerRoles: managerParts }
 
 /** Where the form shows a problem from the database; nothing when it belongs to no single field or row. */
 export function issueKey(problem: Pick<EmployeeSaveError, "field" | "index" | "part">): IssueKey | undefined {
   const { field, index, part } = problem
-  if (field !== "education" && field !== "licenses") return field
+  if (field !== "education" && field !== "licenses" && field !== "managerRoles") return field
   if (typeof index !== "number" || typeof part !== "string") return
-  if (!(field === "education" ? educationParts : licenseParts).includes(part)) return
+  if (!listParts[field].includes(part)) return
   return `${field}.${index}.${part}` as IssueKey
 }
 /** A new employee has no id and no version; an existing one is saved against the version it was read at. */
@@ -238,13 +276,26 @@ function parseLicense(value: unknown): LicenseInput | undefined {
   return { id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry }
 }
 
-function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined) {
-  if (!Array.isArray(value) || value.length > listLimit) return
+function parseManager(value: unknown): ManagerInput | undefined {
+  if (!record(value)) return
+  const { id, unitId, role, start, end } = value
+  if (!optionalId(id) || !optionalId(unitId) || !text(start) || !text(end)) return
+  if (role !== null && !Object.hasOwn(managerRoleLabels, role as string)) return
+  return { id, unitId, role: role as ManagerRole | null, start, end }
+}
+
+function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined, limit = listLimit) {
+  if (!Array.isArray(value) || value.length > limit) return
   const items = value.map(parse)
   return items.every((item) => item !== undefined) ? items as T[] : undefined
 }
 
-/** Every field with its JSON type; the database checks the values. Text over 2,000 characters is never valid. */
+const adminFields = ["managerRoles", "punchAccount", "zkUserId"] as const satisfies readonly EmployeeField[]
+
+/**
+ * Every field with its JSON type; the database checks the values. Text over 2,000 characters is never valid. The
+ * administrator's fields come all together or not at all.
+ */
 function parseEmployeeInput(value: unknown): EmployeeInput | undefined {
   if (!record(value)) return
   for (const key of textFields) if (!text(value[key])) return
@@ -254,10 +305,16 @@ function parseEmployeeInput(value: unknown): EmployeeInput | undefined {
   const education = parseList(value.education, parseEducation)
   const licenses = parseList(value.licenses, parseLicense)
   if (!education || !licenses) return
-  return {
+  const sent = adminFields.filter((key) => Object.hasOwn(value, key))
+  if (sent.length !== 0 && sent.length !== adminFields.length) return
+  const fields = {
     ...Object.fromEntries([...textFields, ...idFields, "attendanceRequired"].map((key) => [key, value[key]])),
     education, licenses,
   } as EmployeeInput
+  if (!sent.length) return fields
+  const managerRoles = parseList(value.managerRoles, parseManager, managerLimit)
+  if (!managerRoles || !text(value.punchAccount) || !text(value.zkUserId)) return
+  return { ...fields, managerRoles, punchAccount: value.punchAccount, zkUserId: value.zkUserId }
 }
 
 export function parseEmployeeRequest(value: unknown): EmployeeRequest | undefined {
@@ -329,7 +386,52 @@ export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
       id: item.id, licenseTypeId: item.licenseTypeId, certificateNo: trimmed(item.certificateNo?.normalize("NFKC") ?? null),
       validFrom: item.validFrom || null, validTo: item.noExpiry ? null : item.validTo || null, noExpiry: item.noExpiry,
     })),
+    ...(input.managerRoles && {
+      managerRoles: input.managerRoles.map(({ id, unitId, role, start, end }) =>
+        ({ id, unitId, role, start: start || null, end: end || null })),
+      punchAccount: plain(input.punchAccount ?? null, /\s/g),
+      zkUserId: plain(input.zkUserId ?? null, /\s/g),
+    }),
   }
+}
+
+/** A term in the hospital's date style: 2026/01/01–2026/12/31, 2026/01/01 起, or nothing when it is open on both sides. */
+export function managerTerm(term: { start: string | null; end: string | null }) {
+  if (term.end) return `${employeeDate(term.start) ?? ""}–${employeeDate(term.end)}`
+  return term.start ? `${employeeDate(term.start)} 起` : ""
+}
+
+/** Whether two terms share a day; an open side reaches as far as needed. */
+const overlaps = (left: Pick<ManagerInput, "start" | "end">, right: Pick<ManagerInput, "start" | "end">) =>
+  (!left.start || !right.end || left.start <= right.end) && (!right.start || !left.end || right.start <= left.end)
+
+/** A unit's head and acting heads share one post; deputies only clash with each other. */
+const samePost = (left: ManagerRole, right: ManagerRole) => left === right || (left !== "deputy" && right !== "deputy")
+
+const plainName = (value: string) => value.normalize("NFKC").replace(/\s/g, "")
+
+export type PunchAccountNote = { tone: "info" | "warning"; text: string }
+
+/**
+ * What the active devices know about a valid punch account: the names on their user lists, or that none lists it, a
+ * listed name that is not the employee's, and punches from before the hire date, which may be someone else's.
+ */
+export function punchAccountNotes(account: string | null, person: { name: string | null; hireDate: string | null },
+  admin: EmployeeAdminOptions): PunchAccountNote[] {
+  if (!account || !/^[0-9]{1,24}$/.test(account)) return []
+  const user = admin.deviceUsers.find((item) => item.account === account)
+  const notes: PunchAccountNote[] = []
+  if (!user?.listed) notes.push({ tone: "warning", text: "卡機名單沒有這個帳號，請確認卡機上已建立。" })
+  else {
+    notes.push({ tone: "info", text: `卡機名單：${user.names.join("、") || "未登錄姓名"}` })
+    if (person.name && user.names.length && !user.names.some((name) => plainName(name) === plainName(person.name!))) {
+      notes.push({ tone: "warning", text: "卡機名單上的姓名與員工姓名不同，請確認是同一人。" })
+    }
+  }
+  if (user?.firstPunch && person.hireDate && user.firstPunch < person.hireDate) {
+    notes.push({ tone: "warning", text: `這個帳號在到職日前已有打卡（最早 ${employeeDate(user.firstPunch)}），請確認沒有其他人用過。` })
+  }
+  return notes
 }
 
 /** Characters as the database counts them, so a character outside the basic plane counts once. */
@@ -340,7 +442,14 @@ const length = (value: string) => [...value].length
  * with duplicates, options that are no longer in use and who may change what. An existing employee number or ID number
  * is checked only when it changes, so values that predate the rules can stay.
  */
-export function employeeIssues(input: EmployeeInput, context: { creating: boolean; today: string; original?: EmployeeInput }) {
+export function employeeIssues(input: EmployeeInput, context: {
+  creating: boolean
+  today: string
+  original?: EmployeeInput
+  /** The record being edited, so its own assignments that the form replaces do not count as someone else's. */
+  employeeId?: number
+  admin?: EmployeeAdminOptions
+}) {
   const issues: EmployeeIssues = {}
   const changed = (field: EmployeeField) => context.creating || !context.original || input[field] !== context.original[field]
   const { employeeNo, name, birthDate, nationalId, hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt,
@@ -403,21 +512,71 @@ export function employeeIssues(input: EmployeeInput, context: { creating: boolea
     if (item.validTo && item.validTo < "1900-01-01") issues[key("validTo")] = "請輸入 1900 年以後的日期。"
     else if (item.validTo && item.validFrom && item.validTo < item.validFrom) issues[key("validTo")] = "迄日不能早於起日。"
   })
+  if (input.managerRoles) managerIssues(input.managerRoles, issues, context)
+  if (input.punchAccount !== undefined) {
+    const account = input.punchAccount
+    const holder = account && context.admin?.accounts.find((item) =>
+      item.account === account && item.employeeId !== context.employeeId)
+    if (account && !/^[0-9]{1,24}$/.test(account)) issues.punchAccount = "打卡帳號須為 1–24 位數字。"
+    else if (account && context.admin && !context.admin.devices.length) {
+      issues.punchAccount = "目前沒有啟用中的卡機，無法設定打卡帳號。"
+    } else if (holder) issues.punchAccount = `打卡帳號 ${account} 已對應到 ${holder.employeeNo} ${holder.name}，請先在該員工的資料中移除。`
+  }
+  if (input.zkUserId && !/^[0-9]{1,9}$/.test(input.zkUserId)) issues.zkUserId = "舊打卡編號須為 1–9 位數字。"
   if (note && length(note) > 1000) issues.note = "備註最多 1000 字。"
   return issues
 }
 
-/** A new employee starts active and punching in, with everything else empty. */
-export function blankEmployee(): EmployeeInput {
+/**
+ * Manager rows as the database checks them: a unit and a role it offers, unless the row already had both; sound dates;
+ * no overlap with an earlier row for the same post; and none with someone else's term for a head or acting head. The
+ * person's own assignments that are current or still to come are replaced by the form, so they never clash.
+ */
+function managerIssues(rows: ManagerInput[], issues: EmployeeIssues, context: Parameters<typeof employeeIssues>[1]) {
+  const stored = new Map((context.original?.managerRoles ?? []).flatMap((row) => row.id === null ? [] : [[row.id, row] as const]))
+  const sent = new Set(rows.flatMap((row) => row.id === null ? [] : [row.id]))
+  rows.forEach((item, index) => {
+    const key = (part: ManagerPart) => `managerRoles.${index}.${part}` as const
+    const before = item.id === null ? undefined : stored.get(item.id)
+    if (item.unitId === null) issues[key("unitId")] = "請選擇單位。"
+    if (item.role === null) issues[key("role")] = "請選擇角色。"
+    else if (item.unitId !== null && !(before?.unitId === item.unitId && before.role === item.role)
+      && !managerRolesFor(item.unitId).includes(item.role)) issues[key("role")] = "這個單位不能指定這個角色。"
+    if (item.start && item.start < "1900-01-01") issues[key("start")] = "請輸入 1900 年以後的日期。"
+    if (item.end && item.end < "1900-01-01") issues[key("end")] = "請輸入 1900 年以後的日期。"
+    else if (item.end && item.start && item.end < item.start) issues[key("end")] = "迄日不能早於起日。"
+    if (item.unitId === null || item.role === null || issues[key("start")] || issues[key("end")]) return
+    const { unitId, role } = item
+    if (rows.slice(0, index).some((other) => other.unitId === unitId && other.role && samePost(other.role, role)
+      && overlaps(other, item))) {
+      issues[key("start")] = "這筆主管職和前面的期間重疊。"
+      return
+    }
+    if (role === "deputy") return
+    const clash = context.admin?.managers.find((other) => other.unitId === unitId && !sent.has(other.id)
+      && !(other.employeeId === context.employeeId && (!other.end || other.end >= context.today)) && overlaps(other, item))
+    if (clash) {
+      const term = managerTerm(clash)
+      issues[key("start")] = `這段期間已有${managerRoleLabels[clash.role]}：${clash.employeeNo} ${clash.name}${term && `（${term}）`}。請調整這筆的起迄日，或先填寫對方的迄日。`
+    }
+  })
+}
+
+/**
+ * A new employee starts active and punching in, with everything else empty. A system administrator's form also holds the
+ * manager assignments and punch accounts.
+ */
+export function blankEmployee(admin = false): EmployeeInput {
   return {
     employeeNo: null, name: null, gender: null, birthDate: null, nationalId: null, unitId: null, jobTitleId: null,
     jobDutyId: null, employmentTypeId: null, employment: "active", hireDate: null, resignDate: null, mobilePhone: null,
     phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null, addressDistrict: null,
     addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null, education: [], licenses: [],
+    ...(admin && { managerRoles: [], punchAccount: null, zkUserId: null }),
   }
 }
 
-export function employeeInput(record: EmployeeRecord): EmployeeInput {
+export function employeeInput(record: EmployeeRecord, admin = false): EmployeeInput {
   const { employeeNo, name, gender, birthDate, nationalId, unitId, jobTitleId, jobDutyId, employmentTypeId, employment,
     hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt, email, addressCity, addressDistrict, addressDetail,
     attendanceRequired, attendanceExceptionReason, note } = record
@@ -427,6 +586,11 @@ export function employeeInput(record: EmployeeRecord): EmployeeInput {
     education: record.education.map(({ id, school, major, highest }) => ({ id, school, major, highest })),
     licenses: record.licenses.map(({ id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry }) =>
       ({ id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry })),
+    ...(admin && {
+      managerRoles: record.managerRoles.map(({ id, unitId, role, start, end }) => ({ id, unitId, role, start, end })),
+      punchAccount: record.punchAccount,
+      zkUserId: record.zkUserId === null ? null : String(record.zkUserId),
+    }),
   }
 }
 
@@ -436,8 +600,9 @@ export const changeFieldLabels: Record<ChangeField, string> = {
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址",
   attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", zkUserId: "舊打卡編號", note: "備註",
-  education: "學歷", licenses: "證照",
+  education: "學歷", licenses: "證照", managerRoles: "主管職", punchAccounts: "打卡帳號",
 }
+const rowFields: readonly ChangeField[] = ["education", "licenses", "managerRoles", "punchAccounts"]
 
 function changeValue(field: ChangeField, value: unknown) {
   if (value === null || value === undefined || value === "") return "未填"
@@ -453,7 +618,7 @@ function changeValue(field: ChangeField, value: unknown) {
 function changeLine(item: FieldChange) {
   const label = changeFieldLabels[item.field] ?? item.field
   if (!("before" in item) && !("after" in item)) return `${label}：已變更`
-  if (item.field === "education" || item.field === "licenses") {
+  if (rowFields.includes(item.field)) {
     if (item.before == null) return `新增${label}：${String(item.after)}`
     if (item.after == null) return `刪除${label}：${String(item.before)}`
   }
@@ -462,7 +627,8 @@ function changeLine(item: FieldChange) {
 
 /**
  * One line per change, e.g. 單位：護理部 → 管理部 or 新增證照：護理師; fields kept without values read 已變更. A new
- * employee's entry starts with 新增員工 and lists the education and licenses it was created with.
+ * employee's entry starts with 新增員工 and lists the education, licenses, manager assignments and punch account it was
+ * created with.
  */
 export function changeLines(change: EmployeeChange) {
   const lines = change.changes.map(changeLine)

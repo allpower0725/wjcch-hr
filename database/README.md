@@ -213,3 +213,9 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `hr.employee_change_event` 新增 `transaction_id`（預設 `pg_current_xact_id()`），`hr.employee_change_add` 把同一交易、同一操作者對同一員工的變更併成一筆，一次儲存只記一筆。`hr.employee_education` 與 `hr.employee_license` 的觸發器把學歷與證照的新增、刪除與修改前後記入同一筆。功能說明改為「新增與編輯所屬單位員工的資料」。除此之外不新增、修改或刪除既有資料，權限不變。
 
 回復時先切回不含資料範圍與學歷、證照編輯的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-scope.sql`：刪除學歷與證照的異動觸發器、範圍函式與 `transaction_id`，把清單、明細、儲存與異動觸發器還原成 `20261208130000` 的版本，還原功能說明並刪除 journal 列。已儲存的學歷、證照與異動紀錄保留。須再往前回復時，接著依上一段的順序執行。
+
+`20261208150000_edit_employee_managers_and_punch_accounts` migration 讓系統管理者的儲存請求另帶 `managerRoles`（最多 10 筆，每筆 `id`、`unitId`、`role`、`start`、`end`）、`punchAccount` 與 `zkUserId`，三者須一起送出，其他人送出回傳 403。主管職依送出的內容新增、修改，未列出的現任與預定指派刪除；`approval_policy.hospital_manager_id` 使用中的指派不能刪除（409）。院級（`department_id = 1`）可指定 `head` 或 `deputy`，其他單位 `head` 或 `acting`，不符規則的既有角色在單位不變時可保留，停用的單位不能新選。檢查前鎖定 `hr.department_manager`，同單位的 `head` 與 `acting` 任期不得與表單內其他列或他人的指派重疊，與他人重疊時回傳 409 並列出對方與任期。打卡帳號轉半形並去空白，須為 1–24 位數字，寫入所有啟用中的卡機；已對應給其他員工時回傳 409。清空時刪除啟用卡機上的對照，停用卡機的對照保留，各卡機帳號不同而送出空值時維持現狀。`zkUserId` 以字串送出，須為 1–9 位數字，重複時回傳 409。主管職或卡機對照有異動時更新員工的 `updated_at`，讓過期的表單無法覆蓋。
+
+明細的 `managerRoles` 改為現任與預定的指派（`end_date` 為空或不早於台北今天），附編號、起迄日與 `inPolicy`，另回傳各啟用卡機共用的 `punchAccount`。系統管理者的清單選項另含 `admin`：啟用的卡機、全部 `head` 與 `acting` 指派、啟用卡機上已對應的帳號，以及卡機名單與打卡中出現的帳號（名單姓名、是否在名單、首次打卡日）。`hr.department_manager` 與 `hr.employee_device_mapping` 的新觸發器把主管職與打卡帳號的新增、刪除與修改記入同一筆異動，直接在資料庫修改也會記錄。`hr.v_punch_employee` 不再以 `confirmed_at` 區分，對照適用該帳號的全部打卡，狀態只有 `matched` 與 `unmatched`，`candidate_*` 與正式欄位相同。不新增或修改資料表、欄位、索引、限制條件與權限，也不新增、回填或刪除資料。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-managers.sql`：刪除兩個觸發器與其函式，把 `hr.v_punch_employee` 還原成以 `confirmed_at` 區分 `history_pending` 的版本，把清單、明細與儲存函式還原成 `20261208140000` 的版本並刪除 journal 列。已儲存的主管職、卡機對照與異動紀錄保留。

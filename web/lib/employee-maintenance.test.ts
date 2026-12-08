@@ -2,9 +2,10 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { avatarSource, blankEmployee, changeLines, employeeDate, employeeInput, employeeIssues, filterEmployees, issueKey,
-  licensePeriod, missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText, punchAccountLines,
-  statusCounts, taipeiToday, unitLabels, unitScope, type EducationInput, type EmployeeInput, type EmployeeRecord,
-  type EmployeeSummary, type EmployeeUnit, type IssueKey, type LicenseInput } from "./employee-maintenance"
+  licensePeriod, managerTerm, missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText,
+  punchAccountLines, punchAccountNotes, statusCounts, taipeiToday, unitLabels, unitScope, type EducationInput,
+  type EmployeeAdminOptions, type EmployeeInput, type EmployeeRecord, type EmployeeSummary, type EmployeeUnit,
+  type IssueKey, type LicenseInput, type ManagerInput } from "./employee-maintenance"
 
 const units: EmployeeUnit[] = [
   { id: 1, name: "烏日澄清醫院", parentId: null, depth: 0 },
@@ -311,4 +312,135 @@ test("history lines name each change in words", () => {
     "需打卡：是 → 否",
     "舊打卡編號：12 → 13",
   ])
+})
+
+const term = (changes: Partial<ManagerInput> = {}): ManagerInput =>
+  ({ id: null, unitId: 31, role: "head", start: "2026-12-01", end: null, ...changes })
+const managed = (changes: Partial<EmployeeInput> = {}) =>
+  input({ managerRoles: [], punchAccount: null, zkUserId: null, ...changes })
+const adminOptions: EmployeeAdminOptions = {
+  devices: [{ id: 1, name: "合成卡機甲" }, { id: 2, name: "合成卡機乙" }],
+  managers: [
+    { id: 50, unitId: 30, role: "head", start: "2020-01-01", end: "2026-11-30", employeeId: 8, employeeNo: "T9008", name: "前任主管" },
+    { id: 51, unitId: 2, role: "acting", start: null, end: null, employeeId: 9, employeeNo: "T9009", name: "代理人員" },
+    { id: 52, unitId: 3, role: "head", start: "2024-01-01", end: null, employeeId: 7, employeeNo: "T9001", name: "合成員工" },
+  ],
+  accounts: [{ account: "9239", employeeId: 9, employeeNo: "T9009", name: "代理人員" },
+    { account: "9100", employeeId: 7, employeeNo: "T9001", name: "合成員工" }],
+  deviceUsers: [
+    { account: "9262", listed: true, names: ["合成 員工"], firstPunch: "2026-12-01" },
+    { account: "9263", listed: true, names: ["別人"], firstPunch: "2019-03-04" },
+    { account: "9264", listed: false, names: [], firstPunch: "2026-12-05" },
+  ],
+}
+
+test("an administrator's save carries manager rows, the punch account and the old number together", () => {
+  const save = { action: "save", employeeId: null, updatedAt: null,
+    employee: managed({ managerRoles: [term(), term({ id: 4, unitId: 1, role: "deputy", start: null })], punchAccount: "9262",
+      zkUserId: "208" }) }
+  assert.deepEqual(parseEmployeeRequest(save), save)
+  const { zkUserId: _, ...partial } = managed()
+  for (const employee of [
+    partial, managed({ managerRoles: undefined }), managed({ punchAccount: 9262 as unknown as string }),
+    managed({ zkUserId: 208 as unknown as string }), managed({ managerRoles: Array.from({ length: 11 }, () => term()) }),
+    managed({ managerRoles: [{ ...term(), role: "chief" as ManagerInput["role"] }] }),
+    managed({ managerRoles: [{ ...term(), unitId: "31" as unknown as number }] }),
+  ]) assert.equal(parseEmployeeRequest({ ...save, employee }), undefined, JSON.stringify(employee).slice(0, 160))
+})
+
+test("manager terms, punch accounts and old numbers are read plainly", () => {
+  const values = normalizeEmployee(managed({ managerRoles: [term({ start: "", end: "" })], punchAccount: " ９２６２ ",
+    zkUserId: " ２０８" }))
+  assert.deepEqual([values.managerRoles, values.punchAccount, values.zkUserId], [[term({ start: null })], "9262", "208"])
+  assert.equal("managerRoles" in normalizeEmployee(input()), false)
+  assert.equal(managerTerm({ start: "2026-01-01", end: "2026-12-31" }), "2026/01/01–2026/12/31")
+  assert.equal(managerTerm({ start: "2026-01-01", end: null }), "2026/01/01 起")
+  assert.equal(managerTerm({ start: null, end: "2026-12-31" }), "–2026/12/31")
+  assert.equal(managerTerm({ start: null, end: null }), "")
+})
+
+test("manager rows, punch accounts and old numbers follow the database's rules", () => {
+  const context = { creating: false, today: "2026-12-08", employeeId: 7, admin: adminOptions }
+  const issue = (changes: Partial<EmployeeInput>, extra: Partial<Parameters<typeof employeeIssues>[1]> = {}) =>
+    employeeIssues(normalizeEmployee(managed(changes)), { ...context, ...extra })
+  assert.deepEqual(issue({ managerRoles: [term(), term({ unitId: 1, role: "deputy" }), term({ unitId: 1, role: "head" })],
+    punchAccount: "9262", zkUserId: "208" }), {})
+  const cases: [Partial<EmployeeInput>, IssueKey, string][] = [
+    [{ managerRoles: [term({ unitId: null })] }, "managerRoles.0.unitId", "請選擇單位。"],
+    [{ managerRoles: [term({ role: null })] }, "managerRoles.0.role", "請選擇角色。"],
+    [{ managerRoles: [term({ role: "deputy" })] }, "managerRoles.0.role", "這個單位不能指定這個角色。"],
+    [{ managerRoles: [term({ unitId: 1, role: "acting" })] }, "managerRoles.0.role", "這個單位不能指定這個角色。"],
+    [{ managerRoles: [term({ start: "1899-12-31" })] }, "managerRoles.0.start", "請輸入 1900 年以後的日期。"],
+    [{ managerRoles: [term({ end: "1899-12-31", start: null })] }, "managerRoles.0.end", "請輸入 1900 年以後的日期。"],
+    [{ managerRoles: [term({ end: "2026-11-30" })] }, "managerRoles.0.end", "迄日不能早於起日。"],
+    [{ managerRoles: [term(), term({ role: "acting", start: "2027-01-01" })] }, "managerRoles.1.start", "這筆主管職和前面的期間重疊。"],
+    [{ managerRoles: [term({ unitId: 30, start: null })] }, "managerRoles.0.start",
+      "這段期間已有主管：T9008 前任主管（2020/01/01–2026/11/30）。請調整這筆的起迄日，或先填寫對方的迄日。"],
+    [{ managerRoles: [term({ unitId: 2, role: "head", start: "2030-01-01" })] }, "managerRoles.0.start",
+      "這段期間已有代理主管：T9009 代理人員。請調整這筆的起迄日，或先填寫對方的迄日。"],
+    [{ punchAccount: "92a5" }, "punchAccount", "打卡帳號須為 1–24 位數字。"],
+    [{ punchAccount: "9".repeat(25) }, "punchAccount", "打卡帳號須為 1–24 位數字。"],
+    [{ punchAccount: "9239" }, "punchAccount", "打卡帳號 9239 已對應到 T9009 代理人員，請先在該員工的資料中移除。"],
+    [{ zkUserId: "-1" }, "zkUserId", "舊打卡編號須為 1–9 位數字。"],
+    [{ zkUserId: "1234567890" }, "zkUserId", "舊打卡編號須為 1–9 位數字。"],
+  ]
+  for (const [changes, field, message] of cases) assert.deepEqual(issue(changes), { [field]: message }, JSON.stringify(changes))
+  // A term may start right after the last one ended; deputies of the hospital never clash with its head.
+  assert.deepEqual(issue({ managerRoles: [term({ unitId: 30, start: "2026-12-01" })] }), {})
+  assert.deepEqual(issue({ managerRoles: [term({ unitId: 1, role: "deputy" }), term({ unitId: 1, role: "deputy", start: "2027-01-01" })] }),
+    { "managerRoles.1.start": "這筆主管職和前面的期間重疊。" })
+  // The person's own current assignment is replaced by the form; the account they hold is theirs to keep.
+  assert.deepEqual(issue({ managerRoles: [term({ unitId: 3, start: "2026-12-08" })], punchAccount: "9100" }), {})
+  // Someone else's assignment that the form names by id is this person's, so it does not count.
+  assert.deepEqual(issue({ managerRoles: [term({ id: 51, unitId: 2, role: "acting", start: null })] }), {})
+  // A role set before the current rules stays while its unit stays.
+  const original = managed({ managerRoles: [term({ id: 4, role: "deputy" })] })
+  assert.deepEqual(issue({ managerRoles: [term({ id: 4, role: "deputy" })] }, { original }), {})
+  assert.deepEqual(issue({ managerRoles: [term({ id: 4, role: "deputy", unitId: 30, start: "2026-12-01" })] }, { original }),
+    { "managerRoles.0.role": "這個單位不能指定這個角色。" })
+  // Without active devices no account can be given.
+  assert.deepEqual(issue({ punchAccount: "9262" }, { admin: { ...adminOptions, devices: [] } }),
+    { punchAccount: "目前沒有啟用中的卡機，無法設定打卡帳號。" })
+})
+
+test("the devices' lists and punches are checked against the person", () => {
+  const person = { name: "合成員工", hireDate: "2026-12-01" }
+  assert.deepEqual(punchAccountNotes("9262", person, adminOptions), [{ tone: "info", text: "卡機名單：合成 員工" }])
+  assert.deepEqual(punchAccountNotes("9263", person, adminOptions), [
+    { tone: "info", text: "卡機名單：別人" },
+    { tone: "warning", text: "卡機名單上的姓名與員工姓名不同，請確認是同一人。" },
+    { tone: "warning", text: "這個帳號在到職日前已有打卡（最早 2019/03/04），請確認沒有其他人用過。" },
+  ])
+  assert.deepEqual(punchAccountNotes("9264", person, adminOptions),
+    [{ tone: "warning", text: "卡機名單沒有這個帳號，請確認卡機上已建立。" }])
+  assert.deepEqual(punchAccountNotes("9265", { name: null, hireDate: null }, adminOptions),
+    [{ tone: "warning", text: "卡機名單沒有這個帳號，請確認卡機上已建立。" }])
+  for (const account of [null, "", "92a"]) assert.deepEqual(punchAccountNotes(account, person, adminOptions), [])
+})
+
+test("an administrator's form starts from the record's assignments and accounts", () => {
+  assert.deepEqual(blankEmployee(true), { ...blankEmployee(), managerRoles: [], punchAccount: null, zkUserId: null })
+  const stored = {
+    ...input(), employeeId: 7, unitPath: "護理部", jobTitle: null, jobDuty: null, employmentType: null, avatarUrl: null,
+    lineBoundAt: null, createdAt: "2026-12-08T10:00:00+08:00", updatedAt: "2026-12-08T10:00:00+08:00",
+    managerRoles: [{ id: 4, unitId: 3, unitPath: "護理部", role: "head", start: null, end: "2027-01-31", inPolicy: true }],
+    licenses: [], punchAccounts: [], punchAccount: "9262", zkUserId: 208, history: [], historyTotal: 0,
+  } as EmployeeRecord
+  assert.deepEqual(employeeInput(stored, true), managed({
+    managerRoles: [{ id: 4, unitId: 3, role: "head", start: null, end: "2027-01-31" }], punchAccount: "9262", zkUserId: "208",
+  }))
+  assert.equal("managerRoles" in employeeInput(stored), false)
+})
+
+test("manager and punch account changes read like rows", () => {
+  const actor = { employeeId: 1, employeeNo: "P001", name: "院長" }
+  assert.deepEqual(changeLines({ at: "2026-12-08T10:00:00+08:00", action: "updated", actor, changes: [
+    { field: "managerRoles", before: null, after: "護理部 主管（2026/12/01 起）" },
+    { field: "managerRoles", before: "管理部 代理主管", after: "管理部 代理主管（–2026/12/31）" },
+    { field: "punchAccounts", before: "9239", after: null },
+    { field: "punchAccounts", before: null, after: "9264" },
+  ] }), ["新增主管職：護理部 主管（2026/12/01 起）", "主管職：管理部 代理主管 → 管理部 代理主管（–2026/12/31）",
+    "刪除打卡帳號：9239", "新增打卡帳號：9264"])
+  assert.equal(issueKey({ field: "managerRoles", index: 1, part: "start" }), "managerRoles.1.start")
+  assert.equal(issueKey({ field: "managerRoles" }), undefined)
 })

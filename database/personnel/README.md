@@ -23,7 +23,7 @@ P/H 人事編號存於 `employee_no`，卡機帳號另存於 `employee_device_ma
 - 證照 `valid_from`、`valid_to` 均為日期，包含起迄當日。`valid_to >= valid_from`。
 - 空白效期不是永久有效；只有確認無期限時才設定 `has_no_expiry=true`，且迄日須為空。
 - `v_employee_license.validity_status` 為 `valid`、`expired`、`not_yet_valid` 或 `validity_unknown`，依台北日期計算。
-- `confirmed_at` 記錄目前帳號歸屬的確認時間。`v_punch_employee` 對確認前的打卡顯示 `history_pending`，正式 `employee_id` 留空，`candidate_*` 顯示目前候選。帳號日後轉給別人時，更新員工與確認時間，對照表只保存目前歸屬。
+- `confirmed_at` 只記錄對照的確認時間，不限制打卡歸屬。`v_punch_employee` 把帳號的全部打卡歸給目前對照的員工，`candidate_*` 與正式欄位相同，沒有對照時為 `unmatched`。帳號日後轉給別人時，由系統管理者在「員工資料維護」先從原員工移除，再指定給新員工；對照表只保存目前歸屬。
 - 特例使用 `employee.attendance_required=false` 並記錄原因；沒有打卡不等於離職。
 
 ## 查詢與核對

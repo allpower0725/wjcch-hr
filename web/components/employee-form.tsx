@@ -5,16 +5,17 @@ import { Button } from "@ui-sdk/react/button"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { DateInput } from "@ui-sdk/react/date-input"
 import { DialogClose, DialogTitle } from "@ui-sdk/react/dialog"
-import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field"
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { Check, ChevronDown, CircleAlert, Info, Lock, Plus, Save, Trash2, X } from "lucide-react"
-import { blankEmployee, employeeInput, employeeIssues, employmentLabels, issueKey, listLimit, normalizeEmployee, taipeiToday,
-  unitLabels, type EducationInput, type EducationPart, type EmployeeField, type EmployeeInput, type EmployeeIssues,
-  type EmployeeOption, type EmployeeOptions, type EmployeeRecord, type EmployeeSaveError, type Employment, type IssueKey,
-  type LicenseInput, type LicensePart } from "../lib/employee-maintenance"
+import { Check, ChevronDown, CircleAlert, Info, Lock, Plus, Save, Trash2, TriangleAlert, X } from "lucide-react"
+import { blankEmployee, employeeInput, employeeIssues, employmentLabels, issueKey, listLimit, managerLimit, managerRoleLabels,
+  managerRolesFor, normalizeEmployee, punchAccountNotes, taipeiToday, unitLabels, type EducationInput, type EducationPart,
+  type EmployeeField, type EmployeeInput, type EmployeeIssues, type EmployeeOption, type EmployeeOptions,
+  type EmployeeRecord, type EmployeeSaveError, type Employment, type IssueKey, type LicenseInput, type LicensePart,
+  type ManagerInput, type ManagerPart, type ManagerRole } from "../lib/employee-maintenance"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -22,30 +23,33 @@ import panel from "./roster-workspace.module.css"
 import styles from "./employee-maintenance.module.css"
 
 type Scalar = Exclude<EmployeeField, ListName>
-type ListName = "education" | "licenses"
+type ListName = "education" | "licenses" | "managerRoles"
 type TextField = "employeeNo" | "name" | "nationalId" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt" | "email"
-  | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceExceptionReason"
+  | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceExceptionReason" | "punchAccount" | "zkUserId"
 type DateField = "birthDate" | "hireDate" | "resignDate"
-type DateKey = DateField | `licenses.${number}.${"validFrom" | "validTo"}`
+type DateKey = DateField | `licenses.${number}.${"validFrom" | "validTo"}` | `managerRoles.${number}.${"start" | "end"}`
 type OptionField = "unitId" | "jobDutyId" | "jobTitleId" | "employmentTypeId"
 type Choice = { value: string; label: string; text?: string; depth?: number }
 type InputSettings = Partial<Pick<ComponentProps<typeof Input>, "type" | "inputMode" | "autoCapitalize" | "enterKeyHint">>
 // Rows carry a key of their own, so a row keeps its fields while the ones above it are removed.
 type EducationRow = EducationInput & { key: number }
 type LicenseRow = LicenseInput & { key: number }
-type FormValues = Omit<EmployeeInput, ListName> & { education: EducationRow[]; licenses: LicenseRow[] }
+type ManagerRow = ManagerInput & { key: number }
+// Only a system administrator's form holds manager rows.
+type FormValues = Omit<EmployeeInput, ListName> & { education: EducationRow[]; licenses: LicenseRow[]; managerRoles?: ManagerRow[] }
 
 const fieldLabels: Record<Scalar, string> = {
   employeeNo: "員工編號", name: "姓名", gender: "性別", birthDate: "出生日期", nationalId: "身分證號", unitId: "單位",
   jobDutyId: "職務", jobTitleId: "職稱", employmentTypeId: "聘用類別", employment: "人事狀態", hireDate: "到職日",
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話號碼", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址", attendanceRequired: "需打卡",
-  attendanceExceptionReason: "免打卡原因", note: "備註",
+  attendanceExceptionReason: "免打卡原因", punchAccount: "打卡帳號", zkUserId: "舊打卡編號", note: "備註",
 }
-const listLabels: Record<ListName, string> = { education: "學歷", licenses: "證照" }
-const partLabels: Record<EducationPart | LicensePart, string> = {
+const listLabels: Record<ListName, string> = { education: "學歷", licenses: "證照", managerRoles: "主管職" }
+const listLimits: Record<ListName, number> = { education: listLimit, licenses: listLimit, managerRoles: managerLimit }
+const partLabels: Record<EducationPart | LicensePart | ManagerPart, string> = {
   school: "學校", major: "科系", highest: "最高學歷", licenseTypeId: "證照種類", certificateNo: "證號", validFrom: "起日",
-  validTo: "迄日",
+  validTo: "迄日", unitId: "單位", role: "角色", start: "起日", end: "迄日",
 }
 
 // A change to one of these can settle or raise the error shown on the fields listed with it.
@@ -55,6 +59,7 @@ const dependents: Partial<Record<Scalar, Scalar[]>> = {
 const partialDate = "日期未填完整，請補齊或清空。"
 const birthReminder = "出生日期用於 LINE 綁定時核對身分，請確認與證件相符。"
 const statusReminder = "人事狀態會影響登入、排班名單與功能使用權。"
+const managerReminder = "主管職儲存後，新送出的簽核、班表權限、功能使用權與可查看的資料範圍立即依新設定；已指派的簽核關卡不變。"
 
 const genders: Choice[] = [{ value: "M", label: "男" }, { value: "F", label: "女" }]
 const statuses = (Object.keys(employmentLabels) as Employment[]).map((value) => ({ value, label: employmentLabels[value] }))
@@ -65,14 +70,14 @@ const sameInput = (left: EmployeeInput, right: EmployeeInput) =>
 
 /** The list a row's key belongs to, and the row's position in it. */
 function rowOf(key: string): { list: ListName; index: number; part: string } | undefined {
-  const match = /^(education|licenses)\.(\d+)\.(\w+)$/.exec(key)
+  const match = /^(education|licenses|managerRoles)\.(\d+)\.(\w+)$/.exec(key)
   return match ? { list: match[1] as ListName, index: Number(match[2]), part: match[3] } : undefined
 }
 
 function issueLabel(key: IssueKey) {
   const row = rowOf(key)
   if (!row) return fieldLabels[key as Scalar]
-  return `第 ${row.index + 1} 筆${listLabels[row.list]}的${partLabels[row.part as EducationPart | LicensePart]}`
+  return `第 ${row.index + 1} 筆${listLabels[row.list]}的${partLabels[row.part as EducationPart | LicensePart | ManagerPart]}`
 }
 
 /** The current choice stays listed even after it was retired, so saving other fields keeps it. */
@@ -93,6 +98,29 @@ function unitChoices(options: EmployeeOptions, record?: EmployeeRecord): Choice[
     items.unshift({ value: String(record.unitId), label: `${record.unitPath ?? "未知"}（已停用）`, depth: 0 })
   }
   return items
+}
+
+/**
+ * The active units with their paths; a unit an assignment kept after it was retired stays listed as the database named
+ * it.
+ */
+function managerUnitChoices(options: EmployeeOptions, record?: EmployeeRecord): Choice[] {
+  const labels = unitLabels(options.units)
+  const items: Choice[] = options.units.map((unit) => ({
+    value: String(unit.id), label: labels.get(unit.id) ?? unit.name, text: unit.name, depth: unit.depth,
+  }))
+  for (const term of record?.managerRoles ?? []) {
+    if (items.some((item) => item.value === String(term.unitId))) continue
+    items.unshift({ value: String(term.unitId), label: `${term.unitPath}（已停用）`, depth: 0 })
+  }
+  return items
+}
+
+/** The roles the unit offers, and the row's own role in that unit when it was set before the current rules. */
+function roleChoices(unitId: number | null, kept?: { unitId: number; role: ManagerRole }): Choice[] {
+  const roles = managerRolesFor(unitId ?? 0)
+  if (kept && kept.unitId === unitId && !roles.includes(kept.role)) roles.push(kept.role)
+  return roles.map((role) => ({ value: role, label: managerRoleLabels[role] }))
 }
 
 /**
@@ -121,10 +149,12 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   cancel(): void
   save(employee: EmployeeInput): Promise<EmployeeSaveError | undefined>
 }) {
+  const admin = options.admin
   const [original] = useState<FormValues>(() => {
-    const start = record ? employeeInput(record) : blankEmployee()
+    const start = record ? employeeInput(record, Boolean(admin)) : blankEmployee(Boolean(admin))
     return { ...start, education: start.education.map((row, key) => ({ ...row, key })),
-      licenses: start.licenses.map((row, key) => ({ ...row, key })) }
+      licenses: start.licenses.map((row, key) => ({ ...row, key })),
+      managerRoles: start.managerRoles?.map((row, key) => ({ ...row, key })) }
   })
   const [values, setValues] = useState(original)
   // Changes can arrive faster than renders, as when two radios are picked in one go, so each builds on the latest.
@@ -175,6 +205,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   function dateValue(next: FormValues, key: DateKey) {
     const row = rowOf(key)
     if (!row) return next[key as DateField]
+    if (row.list === "managerRoles") return next.managerRoles?.[row.index]?.[row.part as "start" | "end"]
     const license = next.licenses[row.index]
     return !license || (row.part === "validTo" && license.noExpiry) ? undefined : license[row.part as "validFrom" | "validTo"]
   }
@@ -188,11 +219,15 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
 
   function dateKeys(next: FormValues): DateKey[] {
     return ["birthDate", "hireDate", "resignDate",
-      ...next.licenses.flatMap((_, index) => [`licenses.${index}.validFrom`, `licenses.${index}.validTo`] as const)]
+      ...next.licenses.flatMap((_, index) => [`licenses.${index}.validFrom`, `licenses.${index}.validTo`] as const),
+      ...(next.managerRoles ?? []).flatMap((_, index) => [`managerRoles.${index}.start`, `managerRoles.${index}.end`] as const)]
   }
 
+  const check = (next: FormValues) => employeeIssues(normalizeEmployee(next),
+    { creating, today: taipeiToday(), original, employeeId: record?.employeeId, admin })
+
   function issuesFor(next: FormValues) {
-    const found = employeeIssues(normalizeEmployee(next), { creating, today: taipeiToday(), original })
+    const found = check(next)
     for (const key of dateKeys(next)) if (partial(key, next)) found[key] = partialDate
     return found
   }
@@ -201,7 +236,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     const row = rowOf(key)
     if (row) {
       const license = row.list === "licenses" ? values.licenses[row.index] : undefined
-      return row.index < values[row.list].length && !(row.part === "validTo" && license?.noExpiry)
+      return row.index < (values[row.list]?.length ?? 0) && !(row.part === "validTo" && license?.noExpiry)
     }
     if (identityLocked && (key === "employeeNo" || key === "nationalId")) return false
     if (statusLocked && key === "employment") return false
@@ -267,24 +302,39 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
       `licenses.${index}.${part}`)
   }
 
+  /** A unit that does not offer the row's role clears it, so the role is chosen again. */
+  function changeManager(index: number, part: ManagerPart, value: Partial<ManagerInput>) {
+    const current = latest.current
+    const managerRoles = (current.managerRoles ?? []).map((row, at) => {
+      if (at !== index) return row
+      const next = { ...row, ...value }
+      const kept = original.managerRoles?.find((item) => item.id !== null && item.id === row.id)
+      const offered = next.unitId === null || next.role === null
+        || roleChoices(next.unitId, kept as { unitId: number; role: ManagerRole } | undefined)
+          .some((choice) => choice.value === next.role)
+      return offered ? next : { ...next, role: null }
+    })
+    update({ ...current, managerRoles }, `managerRoles.${index}.${part}`)
+  }
+
+  const blankRows = {
+    education: () => ({ id: null, school: null, major: null, highest: false }),
+    licenses: () => ({ id: null, licenseTypeId: null, certificateNo: null, validFrom: null, validTo: null, noExpiry: false }),
+    managerRoles: () => ({ id: null, unitId: null, role: null, start: null, end: null }),
+  }
+  const firstParts: Record<ListName, string> = { education: "school", licenses: "licenseTypeId", managerRoles: "unitId" }
+
   function addRow(list: ListName) {
     const current = latest.current
-    const key = nextKey.current++
-    const next = list === "education"
-      ? { ...current, education: [...current.education, { key, id: null, school: null, major: null, highest: false }] }
-      : { ...current, licenses: [...current.licenses, { key, id: null, licenseTypeId: null, certificateNo: null,
-        validFrom: null, validTo: null, noExpiry: false }] }
-    commit(next)
-    const index = next[list].length - 1
-    setFocusField({ key: list === "education" ? `education.${index}.school` : `licenses.${index}.licenseTypeId` })
+    const rows = [...(current[list] ?? []), { key: nextKey.current++, ...blankRows[list]() }]
+    commit({ ...current, [list]: rows })
+    setFocusField({ key: `${list}.${rows.length - 1}.${firstParts[list]}` })
   }
 
   /** Rows below the removed one move up, and so do their errors. */
   function removeRow(list: ListName, index: number) {
     const current = latest.current
-    const next = list === "education"
-      ? { ...current, education: current.education.filter((_, at) => at !== index) }
-      : { ...current, licenses: current.licenses.filter((_, at) => at !== index) }
+    const next: FormValues = { ...current, [list]: (current[list] ?? []).filter((_, at) => at !== index) }
     commit(next)
     const moved = (key: string) => {
       const row = rowOf(key)
@@ -302,7 +352,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     }))
     setServerErrors(shift)
     // The page still shows the old rows, so a date typed in part keeps its error until it is touched again.
-    const found = employeeIssues(normalizeEmployee(next), { creating, today: taipeiToday(), original })
+    const found = check(next)
     setErrors((issues) => {
       const result = shift(issues)
       for (const key of Object.keys(result) as IssueKey[]) {
@@ -316,16 +366,30 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
 
   /** Announces the field's problem once someone has changed it and moves on. */
   function blur(key: IssueKey) {
-    const date = key === "birthDate" || key === "hireDate" || key === "resignDate" || /\.valid(From|To)$/.test(key)
+    const date = key === "birthDate" || key === "hireDate" || key === "resignDate" || /\.(validFrom|validTo|start|end)$/.test(key)
     if (!touched.current.has(key) && !(date && partial(key as DateKey, latest.current))) return
     const message = issuesFor(latest.current)[key]
     if (message !== errors[key]) setErrors((current) => ({ ...current, [key]: message }))
     if (!message) {
       announced.current.delete(key)
+      // What the devices know about a new account is read out once the account is typed in.
+      const notes = key === "punchAccount" ? accountNotes().filter((note) => note.tone === "warning") : []
+      const text = notes.map((note) => note.text).join("")
+      if (text && announced.current.get("punchAccount.notes") !== text) {
+        announced.current.set("punchAccount.notes", text)
+        announce(`${fieldLabels.punchAccount}：${text}`)
+      }
     } else if (announced.current.get(key) !== message) {
       announced.current.set(key, message)
       announce(`${issueLabel(key)}：${message}`)
     }
+  }
+
+  /** Notes on the account in the form, once it is a valid one; nothing for the account the record already has. */
+  function accountNotes() {
+    const current = normalizeEmployee(latest.current)
+    if (!admin || current.punchAccount === normalizeEmployee(original).punchAccount) return []
+    return punchAccountNotes(current.punchAccount ?? null, current, admin)
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -375,6 +439,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     input?: InputSettings
     identifier?: boolean
     area?: string
+    after?: ReactNode
   } = {}) {
     return (
       <Field name={key} invalid={invalid(key)} data-field={key} style={settings.area ? { gridArea: settings.area } : undefined}
@@ -384,13 +449,14 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
           placeholder={settings.placeholder} autoComplete="off"
           {...(settings.identifier ? { autoCorrect: "off", autoCapitalize: "characters", spellCheck: false } : {})}
           {...settings.input} onValueChange={onChange} onBlur={() => blur(key)} />
+        {settings.after}
         {message(key)}
       </Field>
     )
   }
 
   const textField = (field: TextField, settings: Parameters<typeof textInput>[4] = {}) =>
-    textInput(field, fieldLabels[field], values[field], (value) => change(field, value), settings)
+    textInput(field, fieldLabels[field], values[field] ?? null, (value) => change(field, value), settings)
 
   function dateInput(key: DateKey, text: string, value: string | null, onChange: (value: string | null) => void,
     settings: { required?: boolean; disabled?: boolean; after?: ReactNode; area?: string } = {}) {
@@ -442,12 +508,12 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
   const selectField = (field: OptionField, items: Choice[], wide = false) =>
     selectInput(field, fieldLabels[field], items, values[field], (value) => change(field, value), { wide })
 
-  function radioField(field: "gender" | "employment" | "attendanceRequired", items: Choice[], value: string | null,
-    pick: (value: string) => void, settings: { wide?: boolean; after?: ReactNode } = {}) {
+  function radioInput(key: IssueKey, text: string, items: Choice[], value: string | null, pick: (value: string) => void,
+    settings: { wide?: boolean; after?: ReactNode; area?: string } = {}) {
     return (
-      <Field name={field} invalid={invalid(field)} data-field={field}
+      <Field name={key} invalid={invalid(key)} data-field={key} style={settings.area ? { gridArea: settings.area } : undefined}
         className={`${styles.formField} ${settings.wide ? styles.wide : ""}`}>
-        {label(fieldLabels[field], true)}
+        {label(text, true)}
         <RadioGroup className={shared.radioGroup} value={value} required onValueChange={(next) => {
           const item = items.find((option) => option.value === next)
           if (item) pick(item.value)
@@ -460,10 +526,14 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
           ))}
         </RadioGroup>
         {settings.after}
-        {message(field)}
+        {message(key)}
       </Field>
     )
   }
+
+  const radioField = (field: "gender" | "employment" | "attendanceRequired", items: Choice[], value: string | null,
+    pick: (value: string) => void, settings: { wide?: boolean; after?: ReactNode } = {}) =>
+    radioInput(field, fieldLabels[field], items, value, pick, settings)
 
   // Values the viewer may not change read as text in a box the size of a field, with the reason for screen readers.
   const fixed = (field: Scalar, value: ReactNode, reason: string, wide = false) => (
@@ -483,12 +553,36 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
     </Button>
   )
 
-  const addButton = (list: ListName) => values[list].length < listLimit && (
+  const addButton = (list: ListName) => (values[list]?.length ?? 0) < listLimits[list] && (
     <Button type="button" className={`${buttons.basic} ${styles.add}`} data-tone="neutral" data-field={`${list}.add`}
       onClick={() => addRow(list)}>
       <Plus size={18} aria-hidden="true" /><span>新增{listLabels[list]}</span>
     </Button>
   )
+
+  /**
+   * Under the punch account: what the devices list for a new valid account, or, while it is left empty, that the active
+   * devices hold different accounts that stay until one is typed in.
+   */
+  function accountDescription() {
+    if (error("punchAccount")) return
+    const different = [...new Set((record?.punchAccounts ?? []).filter((item) => item.active).map((item) => item.deviceUserNo))]
+    const notes = accountNotes()
+    if (!notes.length && !values.punchAccount?.trim() && different.length > 1) {
+      notes.push({ tone: "info", text: `各卡機的帳號不同（${different.join("、")}），留空維持現狀，填入後統一為同一個帳號。` })
+    }
+    if (!notes.length) return
+    return (
+      <FieldDescription render={<div />} className={styles.accountNotes}>
+        {notes.map((note) => (
+          <p key={note.text} className={note.tone === "warning" ? styles.reminder : styles.accountInfo}>
+            {note.tone === "warning" ? <TriangleAlert size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
+            {note.text}
+          </p>
+        ))}
+      </FieldDescription>
+    )
+  }
 
   return (
     <form ref={formRef} className={`${styles.detail} ${styles.form}`} onSubmit={submit} noValidate aria-busy={saving}>
@@ -524,6 +618,31 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
           {values.employment === "resigned" && dateField("resignDate", { required: true })}
         </FormSection>
 
+        {values.managerRoles && <FormSection title="主管職" list>
+          {values.managerRoles.map((row, index) => {
+            const stored = record?.managerRoles.find((item) => item.id === row.id)
+            return (
+              <FieldSet key={row.key} className={styles.entry} data-kind="manager">
+                <FieldLegend className="sr-only">第 {index + 1} 筆主管職</FieldLegend>
+                {selectInput(`managerRoles.${index}.unitId`, "單位", managerUnitChoices(options, record), row.unitId,
+                  (value) => changeManager(index, "unitId", { unitId: value }), { area: "unit" })}
+                {radioInput(`managerRoles.${index}.role`, "角色", roleChoices(row.unitId, stored), row.role,
+                  (value) => changeManager(index, "role", { role: value as ManagerRole }), { area: "role" })}
+                {dateInput(`managerRoles.${index}.start`, "起日", row.start,
+                  (value) => changeManager(index, "start", { start: value }), { area: "from" })}
+                {dateInput(`managerRoles.${index}.end`, "迄日", row.end,
+                  (value) => changeManager(index, "end", { end: value }), { area: "to" })}
+                {stored?.inPolicy ? <p className={styles.entryNote} style={{ gridArea: "note" }}>
+                  <Lock size={16} aria-hidden="true" />院級簽核設定使用這筆主管職，要結束時請填迄日。
+                </p> : removeButton("managerRoles", index)}
+              </FieldSet>
+            )
+          })}
+          {addButton("managerRoles")}
+          {reminder(managerReminder, JSON.stringify(normalizeEmployee(values).managerRoles)
+            !== JSON.stringify(normalizeEmployee(original).managerRoles))}
+        </FormSection>}
+
         <FormSection title="聯絡">
           {textField("mobilePhone", { placeholder: "0912345678", input: { type: "tel", inputMode: "tel" } })}
           {textField("phoneExt", { placeholder: "例如 123", input: { inputMode: "numeric" } })}
@@ -540,6 +659,10 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
           {radioField("attendanceRequired", attendance, values.attendanceRequired ? "yes" : "no",
             (next) => change("attendanceRequired", next === "yes"))}
           {!values.attendanceRequired && textField("attendanceExceptionReason", { required: true, placeholder: "最多 100 字" })}
+          {admin && textField("punchAccount", { placeholder: "1–24 位數字", identifier: true,
+            input: { inputMode: "numeric", autoCapitalize: "none" }, after: accountDescription() })}
+          {admin && textField("zkUserId", { placeholder: "1–9 位數字", identifier: true,
+            input: { inputMode: "numeric", autoCapitalize: "none" } })}
         </FormSection>
 
         <FormSection title="學歷" list>

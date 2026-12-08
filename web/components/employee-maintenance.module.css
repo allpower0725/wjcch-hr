@@ -772,6 +772,29 @@
   grid-template-areas: "type type" "number number" "from from" "to to" "toggle remove";
 }
 
+.entry[data-kind="manager"] {
+  grid-template-areas: "unit unit" "role role" "from from" "to to" "note remove";
+}
+
+/* The two roles sit side by side while their names fit, and stack once the text is large. */
+.entry[data-kind="manager"] [data-slot="radio-group"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+
+.entryNote {
+  display: flex;
+  align-items: start;
+  gap: 0.375rem;
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.entryNote > svg {
+  flex: none;
+  margin-block-start: 0.25rem;
+}
+
 .toggle {
   justify-self: start;
   white-space: nowrap;
@@ -799,6 +822,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas: "type number" "from to" "toggle remove";
   }
+
+  .entry[data-kind="manager"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "unit role" "from to" "note remove";
+  }
 }
 
 @container entries (inline-size >= 38rem) {
@@ -810,6 +838,37 @@
   .entry[data-kind="license"] > :is(.toggle, .remove) {
     margin-block-start: var(--label-space);
   }
+
+  /* The last track keeps the button's width in a row without one, so the fields of every row line up. */
+  .entry[data-kind="manager"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(48px, auto);
+    grid-template-areas: "unit role remove" "from to ." "note note note";
+  }
+
+  .entry[data-kind="manager"] > .remove {
+    margin-block-start: var(--label-space);
+  }
+}
+
+/* What the punch devices know about the account typed in: plain facts, and warnings in the reminder's colors. */
+.accountNotes {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.accountInfo {
+  display: flex;
+  align-items: start;
+  gap: 0.375rem;
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.accountInfo > svg,
+.accountNotes .reminder > svg {
+  flex: none;
+  margin-block-start: 0.1875rem;
 }
 
 .choice {

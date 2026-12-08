@@ -45,7 +45,7 @@ def test_licenses_have_unknown_expired_future_and_inclusive_validity(db):
                 conn.execute("INSERT INTO hr.employee_license(employee_id,license_type_id,valid_from,valid_to,has_no_expiry) VALUES (%s,%s,%s,%s,%s)", (employee, kind, *values))
 
 
-def test_mapping_is_unique_per_machine_and_uses_confirmation_time(db):
+def test_mapping_is_unique_per_machine_and_covers_every_punch(db):
     conn, employee = db
     device = conn.execute("INSERT INTO hr.punch_device(serial_no,name) VALUES ('SYNTHETIC-MAP','Synthetic') RETURNING punch_device_id").fetchone()[0]
     confirmed = datetime(2026, 11, 17, 12, tzinfo=ZoneInfo("Asia/Taipei"))
@@ -55,8 +55,11 @@ def test_mapping_is_unique_per_machine_and_uses_confirmation_time(db):
             conn.execute("INSERT INTO hr.employee_device_mapping(employee_id,punch_device_id,device_user_no) VALUES (%s,%s,'0007')", (employee, device))
     for stamp in (confirmed-timedelta(days=1), confirmed, confirmed+timedelta(days=1)):
         conn.execute("INSERT INTO hr.raw_punch(punch_device_id,device_user_no,punched_at,verify_type,punch_state) VALUES (%s,'0007',%s,1,0)", (device, stamp))
-    actual = conn.execute("SELECT employee_id,candidate_employee_no,association_status FROM hr.v_punch_employee WHERE punch_device_id=%s ORDER BY punched_at", (device,)).fetchall()
-    assert actual == [(None,'T-SYNTH','history_pending'), (employee,'T-SYNTH','matched'), (employee,'T-SYNTH','matched')]
+    conn.execute("INSERT INTO hr.raw_punch(punch_device_id,device_user_no,punched_at,verify_type,punch_state) VALUES (%s,'0008',%s,1,0)", (device, confirmed))
+    actual = conn.execute("SELECT employee_id,employee_no,candidate_employee_no,association_status FROM hr.v_punch_employee WHERE punch_device_id=%s ORDER BY punched_at, device_user_no", (device,)).fetchall()
+    # The confirmation time only records when the mapping was confirmed; punches before it belong to the employee too.
+    assert actual == [(employee,'T-SYNTH','T-SYNTH','matched'), (employee,'T-SYNTH','T-SYNTH','matched'),
+                      (None,None,None,'unmatched'), (employee,'T-SYNTH','T-SYNTH','matched')]
 
 
 def test_same_account_number_on_different_machines_resolves_by_machine(db):
