@@ -413,6 +413,8 @@ p { text-wrap: pretty; }
 }
 .account-popover[data-presentation="sheet"] {
   inline-size: 100%;
+  /* The UI SDK theme caps popover content at 20rem; a sheet spans the whole screen. */
+  max-inline-size: none;
   max-block-size: calc(var(--visual-viewport-height, 100vh) * 0.82);
   padding-block-end: max(1rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem));
   padding-inline-start: max(1rem, env(safe-area-inset-left, 0px));
