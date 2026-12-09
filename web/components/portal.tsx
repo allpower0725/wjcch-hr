@@ -3,7 +3,7 @@ import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
+import { attendanceFeature, canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
   punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { liffEntryPath } from "../lib/liff-entry"
@@ -98,7 +98,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
+      prefetch={feature === attendanceFeature || feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
         feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
         feature === featureAccessFeature || feature === employeeMaintenanceFeature || feature === punchRosterFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
@@ -131,6 +131,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
           <section className="features" aria-labelledby="personal-title">
             <h2 id="personal-title">個人服務</h2>
             <div className="feature-grid">
+              <FeatureCard feature={attendanceFeature} />
               <FeatureCard feature={rosterFeature} />
             </div>
           </section>

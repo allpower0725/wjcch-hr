@@ -1,0 +1,317 @@
+"""Exercise the read-only attendance functions with synthetic rosters, devices and punches in wjcch_db_test."""
+
+from datetime import date, datetime, timedelta
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from test_employee_maintenance import WEB_ROLES, department, employee, isolated_db, sign_in, token_hash
+from test_punch_roster_check import check
+
+TAIPEI = ZoneInfo("Asia/Taipei")
+PAST = date(2026, 10, 5)
+
+
+def at(day, hour, minute=0, second=0):
+    return datetime(day.year, day.month, day.day, tzinfo=TAIPEI) + timedelta(hours=hour, minutes=minute, seconds=second)
+
+
+def minute_now():
+    return datetime.now(TAIPEI).replace(second=0, microsecond=0)
+
+
+def when(value):
+    return datetime.fromisoformat(value) if value else None
+
+
+class Ward:
+    """A unit with its own effective rosters, two fresh synthetic devices and every other device out of use."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.tag = uuid4().hex[:6]
+        self.unit = department(conn, None, "attendance")
+        self.author = employee(conn, self.unit)
+        self.versions = {}
+        conn.execute("UPDATE hr.punch_device SET is_active = false")
+        self.a, self.b = (self.device(label, datetime.now(TAIPEI)) for label in "AB")
+
+    def device(self, label, seen):
+        return self.conn.execute("""
+            INSERT INTO hr.punch_device(serial_no, name, last_seen_at) VALUES (%s, %s, %s) RETURNING punch_device_id
+        """, (f"ATT-{uuid4().hex[:10]}", f"出勤卡機{label} {self.tag}", seen)).fetchone()[0]
+
+    def person(self, account=True, devices=None, **fields):
+        person = employee(self.conn, self.unit, **fields)
+        if account:
+            number = f"8{uuid4().int % 10**9:09d}"
+            for device in devices or (self.a, self.b):
+                self.conn.execute("""
+                    INSERT INTO hr.employee_device_mapping(employee_id, punch_device_id, device_user_no)
+                    VALUES (%s, %s, %s)
+                """, (person, device, number))
+        return person
+
+    def version(self, day):
+        month = day.replace(day=1)
+        if month not in self.versions:
+            self.versions[month] = self.conn.execute("""
+                INSERT INTO hr.roster_version(department_id, month_start, status, updated_by_employee_id, effective_at)
+                VALUES (%s, %s, 'effective', %s, now()) RETURNING version_id
+            """, (self.unit, month, self.author)).fetchone()[0]
+        return self.versions[month]
+
+    def shift(self, person, day, *segments):
+        """An effective work day with explicit segments, each a (start, end) pair of datetimes."""
+        roster_day = self.conn.execute("""
+            INSERT INTO hr.roster_day(version_id, employee_id, work_date, day_kind) VALUES (%s, %s, %s, 'work')
+            RETURNING roster_day_id
+        """, (self.version(day), person, day)).fetchone()[0]
+        for number, (start, end) in enumerate(segments, 1):
+            self.conn.execute("""
+                INSERT INTO hr.roster_shift_segment(roster_day_id, segment_no, starts_at, ends_at) VALUES (%s, %s, %s, %s)
+            """, (roster_day, number, start, end))
+
+    def day_shift(self, person, day):
+        self.shift(person, day, (at(day, 8), at(day, 12)), (at(day, 13), at(day, 17)))
+
+    def preset(self, person, day, code):
+        """An effective day with one of the hospital-wide shift types, as the roster editor saves it."""
+        kind, type_id, version_id = self.conn.execute("""
+            SELECT kind, shift_type_id, active_version_id FROM hr.roster_shift_type
+            WHERE department_id IS NULL AND code = %s
+        """, (code,)).fetchone()
+        self.conn.execute("""
+            INSERT INTO hr.roster_day(version_id, employee_id, work_date, day_kind, shift_code, shift_type_id,
+              shift_type_version_id) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (self.version(day), person, day, kind, code, type_id, version_id))
+
+    def punch(self, person, moment, device=None):
+        self.conn.execute("""
+            INSERT INTO hr.raw_punch(punch_device_id, device_user_no, punched_at, verify_type, punch_state)
+            SELECT m.punch_device_id, m.device_user_no, %s, 1, 0 FROM hr.employee_device_mapping AS m
+            WHERE m.employee_id = %s AND m.punch_device_id = %s
+        """, (moment, person, device or self.a))
+
+
+def attendance(conn, person, first, last):
+    return check(conn, "hr.attendance_shifts(%s, %s, %s)", person, first, last)
+
+
+def by_date(result):
+    return {date.fromisoformat(day["date"]): day for day in result["days"]}
+
+
+def ends(day):
+    shift = day["shift"]
+    return tuple((point["state"], when(point.get("at")), point.get("minutes")) for point in (shift["in"], shift["out"]))
+
+
+def roles(day):
+    return [(punch["role"], when(punch["at"])) for punch in day["punches"]]
+
+
+def test_pairs_punches_with_the_shift(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    days = [PAST + timedelta(days=offset) for offset in range(12)]
+    for day in days[:10]:
+        ward.day_shift(person, day)
+    plan = {
+        0: [(7, 50), (17, 5)],
+        1: [(8, 0, 59), (16, 59, 30)],
+        2: [(8, 12), (16, 30)],
+        3: [(7, 55)],
+        4: [(17, 20)],
+        5: [(12, 30)],
+        7: [(7, 40), (7, 41, 0, "b"), (17, 1)],
+        8: [(7, 50), (7, 51)],
+        9: [(5, 30), (8, 1), (17, 0)],
+        10: [(9, 0)],
+        11: [(9, 0)],
+    }
+    for index, times in plan.items():
+        for time in times:
+            hour, minute, *rest = time
+            second = rest[0] if rest else 0
+            device = ward.b if rest[1:] == ["b"] else ward.a
+            ward.punch(person, at(days[index], hour, minute, second), device)
+    ward.preset(person, days[10], "R")
+
+    result = attendance(conn, person, days[0], days[-1])
+    assert set(result) == {"hasAccount", "exempt", "syncedAt", "days"}
+    assert result["hasAccount"] is True and result["exempt"] is False
+    found = by_date(result)
+    assert list(found) == days
+    d = days
+    assert ends(found[d[0]]) == (("ok", at(d[0], 7, 50), None), ("ok", at(d[0], 17, 5), None))
+    # Seconds are dropped: 08:00:59 is on time, 16:59:30 is a minute early.
+    assert ends(found[d[1]]) == (("ok", at(d[1], 8, 0, 59), None), ("early", at(d[1], 16, 59, 30), 1))
+    assert ends(found[d[2]]) == (("late", at(d[2], 8, 12), 12), ("early", at(d[2], 16, 30), 30))
+    assert ends(found[d[3]]) == (("ok", at(d[3], 7, 55), None), ("missing", None, None))
+    assert ends(found[d[4]]) == (("missing", None, None), ("ok", at(d[4], 17, 20), None))
+    assert ends(found[d[5]]) == (("review", None, None), ("review", None, None))
+    assert roles(found[d[5]]) == [("review", at(d[5], 12, 30))]
+    assert ends(found[d[6]]) == (("missing", None, None), ("missing", None, None))
+    assert found[d[6]]["punches"] == []
+    # Both devices count alike; a repeated punch is listed but used only once.
+    assert roles(found[d[7]]) == [("in", at(d[7], 7, 40)), ("extra", at(d[7], 7, 41)), ("out", at(d[7], 17, 1))]
+    assert ends(found[d[8]]) == (("ok", at(d[8], 7, 50), None), ("missing", None, None))
+    assert roles(found[d[8]]) == [("in", at(d[8], 7, 50)), ("extra", at(d[8], 7, 51))]
+    # 05:30 is before the shift's window opens at 06:00.
+    assert ends(found[d[9]]) == (("late", at(d[9], 8, 1), 1), ("ok", at(d[9], 17), None))
+    assert roles(found[d[9]]) == [("extra", at(d[9], 5, 30)), ("in", at(d[9], 8, 1)), ("out", at(d[9], 17))]
+
+    shift = found[d[0]]["shift"]
+    assert shift["kind"] == "work" and shift["phase"] == "closed" and "code" not in shift
+    assert [(when(s["start"]), when(s["end"])) for s in shift["segments"]] == [
+        (at(d[0], 8), at(d[0], 12)), (at(d[0], 13), at(d[0], 17))]
+    assert (when(shift["start"]), when(shift["end"])) == (at(d[0], 8), at(d[0], 17))
+    rest_day = found[d[10]]
+    assert rest_day["shift"] == {"kind": "off", "code": "R", "name": "例假"}
+    assert roles(rest_day) == [("extra", at(d[10], 9))]
+    assert "shift" not in found[d[11]] and roles(found[d[11]]) == [("extra", at(d[11], 9))]
+
+
+def test_preset_and_overnight_shifts_keep_their_own_punches(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    night, morning, preset = PAST, PAST + timedelta(days=1), PAST + timedelta(days=3)
+    ward.shift(person, night, (at(night, 23), at(morning, 7)))
+    ward.shift(person, morning, (at(morning, 9), at(morning, 17)))
+    # Only two hours apart, so 08:00 divides the punches between the night and the morning shift.
+    for moment in (at(night, 22, 55), at(morning, 7, 30), at(morning, 8, 20), at(morning, 17)):
+        ward.punch(person, moment)
+    ward.preset(person, preset, "A")
+    ward.punch(person, at(preset, 7, 58))
+    ward.punch(person, at(preset, 12, 1))
+    ward.punch(person, at(preset, 17, 3))
+
+    found = by_date(attendance(conn, person, night, preset))
+    assert list(found) == [night, morning, preset]
+    assert ends(found[night]) == (("ok", at(night, 22, 55), None), ("ok", at(morning, 7, 30), None))
+    assert ends(found[morning]) == (("ok", at(morning, 8, 20), None), ("ok", at(morning, 17), None))
+    shift = found[preset]["shift"]
+    assert (shift["code"], shift["name"]) == ("A", "A 班")
+    assert len(shift["segments"]) == 2 and when(shift["end"]) == at(preset, 17)
+    # The break needs no punches; a punch at noon is only an extra one.
+    assert roles(found[preset]) == [("in", at(preset, 7, 58)), ("extra", at(preset, 12, 1)), ("out", at(preset, 17, 3))]
+
+    # A neighbouring shift outside the range still keeps its punches.
+    found = by_date(attendance(conn, person, morning, morning))
+    assert list(found) == [morning]
+    assert roles(found[morning]) == [("in", at(morning, 8, 20)), ("out", at(morning, 17))]
+
+
+def test_open_shifts_and_pending_syncs(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    now = minute_now()
+    stale = ward.device("C", now - timedelta(hours=4))
+    first, last = (now - timedelta(days=2)).date(), (now + timedelta(days=1)).date()
+
+    working = ward.person()
+    start = now - timedelta(hours=1)
+    ward.shift(working, start.date(), (start, now + timedelta(hours=3)))
+    ward.punch(working, start + timedelta(minutes=10))
+    ward.punch(working, start + timedelta(minutes=40))
+    day = by_date(attendance(conn, working, first, last))[start.date()]
+    # A late clock-in shows at once; a punch before the end is not taken as the clock-out while the shift is open.
+    assert day["shift"]["phase"] == "open"
+    assert ends(day) == (("late", start + timedelta(minutes=10), 10), ("pending", None, None))
+    assert [role for role, _ in roles(day)] == ["in", "extra"]
+
+    coming = ward.person()
+    start = now + timedelta(hours=5)
+    ward.shift(coming, start.date(), (start, start + timedelta(hours=8)))
+    day = by_date(attendance(conn, coming, first, last))[start.date()]
+    assert day["shift"]["phase"] == "upcoming" and ends(day) == (("pending", None, None), ("pending", None, None))
+
+    # The window closed three hours ago, but device C last reported four hours ago.
+    waiting = ward.person(devices=(ward.a, stale))
+    start = now - timedelta(hours=12)
+    ward.shift(waiting, start.date(), (start, now - timedelta(hours=5)))
+    ward.punch(waiting, start - timedelta(minutes=5))
+    result = attendance(conn, waiting, first, last)
+    day = by_date(result)[start.date()]
+    assert when(result["syncedAt"]) == now - timedelta(hours=4)
+    assert day["shift"]["phase"] == "syncing"
+    assert ends(day) == (("ok", start - timedelta(minutes=5), None), ("syncing", None, None))
+
+    settled = ward.person(devices=(ward.a,))
+    ward.shift(settled, start.date(), (start, now - timedelta(hours=5)))
+    day = by_date(attendance(conn, settled, first, last))[start.date()]
+    assert day["shift"]["phase"] == "closed" and ends(day) == (("missing", None, None), ("missing", None, None))
+
+    unlinked = ward.person(account=False)
+    ward.shift(unlinked, start.date(), (start, now - timedelta(hours=5)))
+    result = attendance(conn, unlinked, first, last)
+    assert result["hasAccount"] is False and result["syncedAt"] is None
+    assert ends(by_date(result)[start.date()]) == (("no_account", None, None), ("no_account", None, None))
+
+
+def test_exempt_staff_and_employment_dates(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    exempt = ward.person(attendance_required=False, attendance_exception_reason="合成免打卡")
+    ward.day_shift(exempt, PAST)
+    ward.punch(exempt, at(PAST, 8, 30))
+    result = attendance(conn, exempt, PAST, PAST)
+    assert result["exempt"] is True
+    day = by_date(result)[PAST]
+    assert set(day["shift"]) == {"kind", "segments", "start", "end"}
+    assert roles(day) == [("extra", at(PAST, 8, 30))]
+
+    hired, resigned = PAST + timedelta(days=1), PAST + timedelta(days=2)
+    person = ward.person(hire_date=hired, resign_date=resigned, employment_status="resigned")
+    for offset in range(4):
+        day = PAST + timedelta(days=offset)
+        ward.day_shift(person, day)
+        ward.punch(person, at(day, 7, 50))
+    found = by_date(attendance(conn, person, PAST, PAST + timedelta(days=3)))
+    assert list(found) == [hired, resigned]
+
+
+def test_my_attendance_follows_the_sign_in(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    today = datetime.now(TAIPEI).date()
+    month = today.replace(day=1)
+    person = ward.person(hire_date=date(2026, 9, 15))
+    other = ward.person()
+    ward.punch(person, at(date(2026, 8, 20), 8))
+    ward.punch(person, at(today, 0, 1))
+    ward.punch(other, at(today, 0, 2))
+    login = sign_in(conn, person)
+
+    def mine(token, month_start):
+        return check(conn, "hr.my_attendance(%s, %s)", token, month_start)
+
+    assert mine(token_hash(), month) == {"status": 401, "error": "請重新登入。"}
+    invalid = {"status": 400, "error": "查詢的月份有誤。"}
+    assert mine(login, month + timedelta(days=1)) == invalid
+    assert mine(login, (month + timedelta(days=32)).replace(day=1)) == invalid
+    result = mine(login, month)
+    assert set(result) == {"month", "today", "firstMonth", "hasAccount", "exempt", "syncedAt", "days"}
+    assert (result["month"], result["today"]) == (month.strftime("%Y-%m"), today.isoformat())
+    # The punch before the hire date does not open an earlier month.
+    assert result["firstMonth"] == "2026-09"
+    assert [roles(day) for day in result["days"]] == [[("extra", at(today, 0, 1))]]
+    september = mine(login, date(2026, 9, 1))
+    assert september["days"] == []
+
+    functions = conn.execute("""
+        SELECT p.proname, p.provolatile, p.prosecdef, pg_get_userbyid(p.proowner),
+          coalesce(array_agg(r.rolname::text ORDER BY r.rolname)
+            FILTER (WHERE has_function_privilege(r.rolname, p.oid, 'EXECUTE')), '{}'::text[])
+        FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+        CROSS JOIN pg_roles AS r
+        WHERE n.nspname = 'hr' AND r.rolname = ANY(%s) AND p.proname IN ('attendance_shifts', 'my_attendance')
+        GROUP BY p.proname, p.provolatile, p.prosecdef, p.proowner ORDER BY p.proname
+    """, (list(WEB_ROLES),)).fetchall()
+    pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
+    assert functions == [
+        ("attendance_shifts", "s", False, "hr", []),
+        ("my_attendance", "s", True, "hr", ["hr_web_pilot"] if pilot else []),
+    ]
