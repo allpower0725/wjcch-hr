@@ -45,4 +45,4 @@ LEFT JOIN hr.raw_punch p USING (punch_device_id)
 GROUP BY d.punch_device_id ORDER BY d.serial_no;
 ```
 
-連線預設時區為 `Asia/Taipei`，時間顯示 `+08`。ZKTime 清除卡機舊紀錄後，保存筆數大於卡機筆數屬正常。時鐘誤差只記錄，校時仍由 ZKTime 負責。
+連線預設時區為 `Asia/Taipei`，時間顯示 `+08`。ZKTime 清除卡機舊紀錄後，保存筆數大於卡機筆數屬正常。收集程式只記錄時鐘誤差，不替卡機校時；誤差達 60 秒時「卡機名單查核」會列出，請在卡機選單手動校正。

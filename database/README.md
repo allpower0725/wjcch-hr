@@ -223,3 +223,33 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `20261209110000_remove_zk_number_from_employee_maintenance` migration 讓員工資料維護不再處理舊打卡編號。明細不回傳 `zkUserId`；系統管理者的儲存請求只需一起送出 `managerRoles` 與 `punchAccount`，較早的頁面仍送出 `zkUserId` 時不讀取，新增時不寫入、修改時保留原值。`trg_employee_record_change` 的欄位清單移除舊打卡編號，直接在資料庫修改也不記入異動紀錄。`hr.employee.zk_user_id` 欄位、唯一限制與既有值都保留，不新增、修改或刪除資料，權限不變。
 
 回復時先切回顯示舊打卡編號的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-zk-number.sql`：把明細與儲存函式還原成 `20261208150000`、異動觸發器函式還原成 `20261208140000` 的版本，並刪除 journal 列。須再往前回復時，先執行這個腳本，再依上一段執行。
+
+## 卡機名單查核
+
+`20261209200000_add_punch_roster_check` migration 新增三個唯讀函式，供系統管理者從「卡機名單查核」重複檢查卡機名單與打卡帳號，依結果到員工資料維護或卡機上處理。函式都是 `STABLE` 或 `IMMUTABLE`，PostgreSQL 不允許其中寫入；不新增或修改資料表、欄位、索引、限制條件與觸發器，也不新增、回填、修正或刪除資料。
+
+- `hr.punch_name_key(text)`：把姓名做 NFKC 正規化並移除空白，用來比對卡機與員工姓名。卡機無法顯示的字（`?` 或 U+FFFD）比對任意字，整個姓名都無法顯示時不比對。
+- `hr.punch_roster_findings()`：只看啟用中的卡機。目前名單為 `punch_device_user.last_synced_at` 不早於該卡機 `users_synced_at` 的使用者；新增或刪除使用者約 5 分鐘內反映，只改姓名在每日 03:30 對帳後反映。回傳檢查時間、各卡機狀態、下一個可用的 `9` 開頭四位帳號（名單、對照與打卡用過的最大值加一，尚未使用時為 `9001`，`9999` 已用時為空值），以及依下列順序排列的待處理項目。項目在問題處理後的下一次檢查即不再列出，無法處理的情況以時間範圍自然消失。
+
+  | 檢查 | 條件 |
+  |---|---|
+  | `device_offline` | 超過 30 分鐘沒有回報 |
+  | `roster_stale` | 超過 26 小時沒有完整同步名單 |
+  | `clock_drift` | 時鐘誤差達 60 秒 |
+  | `records_pending` | 卡機筆數多於已保存筆數（提醒） |
+  | `unmapped` | 名單上的帳號在該卡機沒有對照，分為其他卡機已對照、同名員工、近 60 天有打卡、閒置 |
+  | `unattributed` | 近 60 天的打卡來自不在名單也沒有對照的帳號（提醒） |
+  | `no_account` | 在職、需打卡的員工在啟用中的卡機都沒有對照 |
+  | `missing_on_device` | 未離職員工的對照帳號不在已同步卡機的名單上 |
+  | `split_accounts` | 未離職員工各卡機的帳號不同，或只在部分卡機有對照 |
+  | `names_differ` | 同一帳號在各卡機的姓名不同 |
+  | `name_mismatch` | 卡機姓名與對照員工不同；未填或無法顯示時為提醒 |
+  | `before_hire` | 到職 90 天內的員工在到職日（台北日期）前已有打卡；到職後沒有打卡時須處理，否則為提醒 |
+  | `resigned_listed` | 離職員工的對照帳號仍在名單上 |
+  | `after_resign` | 近 60 天有離職日之後的打卡 |
+
+- `hr.admin_punch_roster_check(bytea)`：`SECURITY DEFINER`，依實際登入判斷，未登入回傳 401，不是系統管理者回傳 403，其餘回傳上一個函式的結果。只授權 `hr_web_pilot` 執行，另兩個函式不開放給網頁角色。
+
+現有的 `uq_raw_punch`、`ix_raw_punch_user_time`、`uq_punch_device_user` 與 `uq_employee_device_mapping_account` 索引已足夠，不另建索引。
+
+回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-punch-roster-check.sql`：刪除三個函式並刪除 journal 列。沒有資料需要還原。

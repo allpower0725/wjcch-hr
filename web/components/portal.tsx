@@ -1,10 +1,10 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ShieldCheck, UserRound, Users } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
-  rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
+  punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { liffEntryPath } from "../lib/liff-entry"
 
@@ -13,6 +13,7 @@ type PortalIdentity = { employee: PortalEmployee }
 const featureIcons = {
   clock: Clock3, calendar: CalendarDays, clipboard: ClipboardList, user: UserRound,
   chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
+  scan: ScanSearch,
 }
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
@@ -99,7 +100,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
     <PortalLink className="feature-card" href={`/${feature.slug}`}
       prefetch={feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
         feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
-        feature === featureAccessFeature || feature === employeeMaintenanceFeature ? false : undefined} data-reveal>
+        feature === featureAccessFeature || feature === employeeMaintenanceFeature || feature === punchRosterFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
       <div>
         <h3>{feature.title}</h3>
@@ -146,6 +147,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
               {showAdminTools && <FeatureCard feature={shiftTypeSettingsFeature} />}
               {showAdminTools && <FeatureCard feature={lineBindingFeature} />}
               {showAdminTools && <FeatureCard feature={featureAccessFeature} />}
+              {showAdminTools && <FeatureCard feature={punchRosterFeature} />}
             </div>
           </section>
         )}

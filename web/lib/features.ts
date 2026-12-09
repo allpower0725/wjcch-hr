@@ -36,6 +36,10 @@ export const featureAccessFeature = {
   slug: "admin/feature-access", title: "功能使用授權", description: "設定各功能的使用人員", icon: "shield", group: "admin",
 } as const
 
+export const punchRosterFeature = {
+  slug: "admin/punch-roster", title: "卡機名單查核", description: "比對卡機名單與打卡帳號，列出待處理的異常", icon: "scan", group: "admin",
+} as const
+
 export const employeeMaintenanceFeature = {
   slug: "employees", title: "員工資料維護", description: "新增與編輯所屬單位員工的資料", icon: "card", group: "management",
 } as const
@@ -51,6 +55,7 @@ export const features = [
 
 export type Feature = (typeof features)[number] | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
   | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature | typeof employeeMaintenanceFeature
+  | typeof punchRosterFeature
 
 export function featureForPath(path: string) {
   if (path === "/roster/approvals") return rosterApprovalFeature
@@ -60,6 +65,7 @@ export function featureForPath(path: string) {
   if (path === "/admin/shift-types") return shiftTypeSettingsFeature
   if (path === "/admin/line-bindings") return lineBindingFeature
   if (path === "/admin/feature-access") return featureAccessFeature
+  if (path === "/admin/punch-roster") return punchRosterFeature
   return features.find((feature) => path === `/${feature.slug}`)
 }
 

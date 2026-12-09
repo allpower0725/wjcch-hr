@@ -57,12 +57,16 @@ const readDetail = (employeeId: number) =>
   post<{ employee: EmployeeRecord }>({ action: "detail", employeeId }, unavailable) as Promise<EmployeeDetailResult>
 const sendSave = (request: EmployeeSaveRequest) => post<{ employee: EmployeeRecord }>(request, unsaved) as Promise<EmployeeSaveResult>
 
-export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) {
+/** Where a link opens the list: an employee's record, or a search across every status. */
+type Start = { employeeId?: number; query?: string }
+
+export function EmployeeMaintenance({ initial, start = {} }: { initial: EmployeeOverview; start?: Start }) {
   const { employees, units, options, canEditIdentity, viewerId } = initial
   const router = useRouter()
-  const [query, setQuery] = useState("")
+  const linked = start.employeeId === undefined ? undefined : employees.find((person) => person.employeeId === start.employeeId)
+  const [query, setQuery] = useState(linked?.employeeNo ?? start.query ?? "")
   const [unitId, setUnitId] = useState<number | null>(null)
-  const [status, setStatus] = useState<StatusFilter>("active")
+  const [status, setStatus] = useState<StatusFilter>(linked || start.query ? "all" : "active")
   const [pending, setPending] = useState<string>()
   const [open, setOpen] = useState(false)
   // Keeps the dialog's content while it animates closed.
@@ -73,6 +77,7 @@ export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) 
   const addButton = useRef<HTMLButtonElement>(null)
   const request = useRef(0)
   const formKey = useRef(0)
+  const started = useRef(false)
   const busy = pending !== undefined
   const editing = view?.kind === "form"
 
@@ -85,8 +90,10 @@ export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) 
     invoker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   }
 
-  async function show(person: EmployeeSummary) {
-    remember()
+  async function show(person: EmployeeSummary, fromLink = false) {
+    // A record opened from a link has no button to return to, so focus falls back to the add button.
+    if (fromLink) invoker.current = null
+    else remember()
     const current = ++request.current
     setPending("正在讀取員工資料…")
     const result = await readDetail(person.employeeId)
@@ -95,6 +102,16 @@ export function EmployeeMaintenance({ initial }: { initial: EmployeeOverview }) 
     setView({ kind: "detail", person, result })
     setOpen(true)
   }
+
+  // Opens the linked record once, then drops it from the address so reloading or saving does not open it again.
+  useEffect(() => {
+    if (started.current || start.employeeId === undefined) return
+    started.current = true
+    const url = new URL(window.location.href)
+    url.searchParams.delete("employee")
+    window.history.replaceState(null, "", url)
+    if (linked) void show(linked, true)
+  })
 
   function openForm(record?: EmployeeRecord) {
     if (!record) remember()

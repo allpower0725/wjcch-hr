@@ -1,4 +1,5 @@
-button.basic[data-tone] {
+/* Buttons, and links that look like them, share these styles. */
+:is(a, button).basic[data-tone] {
   --action-color: #41576d;
   --action-border: #718296;
   --action-hover: #edf3fa;
@@ -22,44 +23,45 @@ button.basic[data-tone] {
   line-height: 1.25;
   text-align: center;
   white-space: normal;
+  text-decoration: none;
 }
 
-button.basic[data-tone="primary"] {
+:is(a, button).basic[data-tone="primary"] {
   --action-color: var(--blue-hover);
   --action-border: var(--blue);
   --action-hover: var(--blue-pale);
   --action-active: #dceafa;
 }
 
-button.basic[data-tone="danger"] {
+:is(a, button).basic[data-tone="danger"] {
   --action-color: #882d32;
   --action-border: #a64b55;
   --action-hover: #fbeef0;
   --action-active: #f6dfe3;
 }
 
-button.basic[data-tone] > svg { flex: none; }
-button.basic[data-tone] > span { min-inline-size: 0; }
+:is(a, button).basic[data-tone] > svg { flex: none; }
+:is(a, button).basic[data-tone] > span { min-inline-size: 0; }
 
-button.basic[data-tone]:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+:is(a, button).basic[data-tone]:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
   background: var(--action-hover);
   border-color: var(--action-color);
 }
 
-button.basic[data-tone]:active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+:is(a, button).basic[data-tone]:active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
   background: var(--action-active);
 }
 
-button.basic[data-tone]:focus-visible {
+:is(a, button).basic[data-tone]:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
-button.basic[data-tone]:is(:disabled, [aria-disabled="true"], [data-disabled]) {
+:is(a, button).basic[data-tone]:is(:disabled, [aria-disabled="true"], [data-disabled]) {
   opacity: 0.6;
   cursor: default;
 }
 
 @media (forced-colors: active) {
-  button.basic[data-tone]:focus-visible { outline-color: Highlight; }
+  :is(a, button).basic[data-tone]:focus-visible { outline-color: Highlight; }
 }
