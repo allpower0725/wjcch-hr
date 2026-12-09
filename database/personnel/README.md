@@ -13,7 +13,7 @@
 | employee_device_mapping | 以卡機與帳號連到目前對應的員工；同機同號只保留一筆 |
 | raw_punch | 原始打卡只增不改；無對照時仍可正常收集 |
 
-P/H 人事編號存於 `employee_no`，卡機帳號另存於 `employee_device_mapping`。`zk_user_id` 保留舊軟體 USERID。市話、手機與卡機帳號均以字串保留前導零。
+P/H 人事編號存於 `employee_no`，卡機帳號另存於 `employee_device_mapping`。`zk_user_id` 保留舊軟體 USERID，員工資料維護不顯示也不修改。市話、手機與卡機帳號均以字串保留前導零。
 
 院內通訊錄的個人分機存於 `employee.phone_ext`，單位分機存於 `department.phone_ext`。個人分機可留空，也可多人共用。
 

@@ -385,7 +385,6 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
           <Fact label="打卡帳號" empty="未對照">
             {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
           </Fact>
-          {record.zkUserId !== null && <Fact label="舊打卡編號">{record.zkUserId}</Fact>}
         </Section>
       </div>
       <div className={styles.column}>

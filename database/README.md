@@ -219,3 +219,7 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 明細的 `managerRoles` 改為現任與預定的指派（`end_date` 為空或不早於台北今天），附編號、起迄日與 `inPolicy`，另回傳各啟用卡機共用的 `punchAccount`。系統管理者的清單選項另含 `admin`：啟用的卡機、全部 `head` 與 `acting` 指派、啟用卡機上已對應的帳號，以及卡機名單與打卡中出現的帳號（名單姓名、是否在名單、首次打卡日）。`hr.department_manager` 與 `hr.employee_device_mapping` 的新觸發器把主管職與打卡帳號的新增、刪除與修改記入同一筆異動，直接在資料庫修改也會記錄。`hr.v_punch_employee` 不再以 `confirmed_at` 區分，對照適用該帳號的全部打卡，狀態只有 `matched` 與 `unmatched`，`candidate_*` 與正式欄位相同。不新增或修改資料表、欄位、索引、限制條件與權限，也不新增、回填或刪除資料。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-managers.sql`：刪除兩個觸發器與其函式，把 `hr.v_punch_employee` 還原成以 `confirmed_at` 區分 `history_pending` 的版本，把清單、明細與儲存函式還原成 `20261208140000` 的版本並刪除 journal 列。已儲存的主管職、卡機對照與異動紀錄保留。
+
+`20261209110000_remove_zk_number_from_employee_maintenance` migration 讓員工資料維護不再處理舊打卡編號。明細不回傳 `zkUserId`；系統管理者的儲存請求只需一起送出 `managerRoles` 與 `punchAccount`，較早的頁面仍送出 `zkUserId` 時不讀取，新增時不寫入、修改時保留原值。`trg_employee_record_change` 的欄位清單移除舊打卡編號，直接在資料庫修改也不記入異動紀錄。`hr.employee.zk_user_id` 欄位、唯一限制與既有值都保留，不新增、修改或刪除資料，權限不變。
+
+回復時先切回顯示舊打卡編號的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-employee-maintenance-zk-number.sql`：把明細與儲存函式還原成 `20261208150000`、異動觸發器函式還原成 `20261208140000` 的版本，並刪除 journal 列。須再往前回復時，先執行這個腳本，再依上一段執行。

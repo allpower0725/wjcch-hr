@@ -307,6 +307,8 @@ def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
                      (person, device, account))
 
     record = detail(conn, login, person)["employee"]
+    # The old ZKTime number stays in hr.employee but is not part of the detail.
+    assert "zkUserId" not in record
     schools = dict(conn.execute("SELECT school_name, employee_education_id FROM hr.employee_education WHERE employee_id = %s",
                                 (person,)).fetchall())
     assert record["education"] == [
@@ -337,12 +339,10 @@ def test_detail_lists_education_licenses_roles_and_punch_accounts(isolated_db):
         {"device": "合成卡機甲", "deviceUserNo": account, "active": True},
         {"device": "合成卡機乙", "deviceUserNo": account, "active": False},
     ]
-    assert record["zkUserId"] == zk
 
     # Someone with none of these gets empty lists, and the hospital deputy keeps the hospital as the path.
     bare = detail(conn, login, people["employee"])["employee"]
-    assert (bare["education"], bare["licenses"], bare["managerRoles"], bare["punchAccounts"], bare["zkUserId"]) == (
-        [], [], [], [], None)
+    assert (bare["education"], bare["licenses"], bare["managerRoles"], bare["punchAccounts"]) == ([], [], [], [])
     root = conn.execute("SELECT name FROM hr.department WHERE department_id = 1").fetchone()[0]
     assert shown(detail(conn, login, people["executive"])["employee"]["managerRoles"]) == [
         {"unitId": 1, "unitPath": root, "role": "deputy", "start": None, "end": None}]

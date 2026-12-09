@@ -277,7 +277,7 @@ test("a record turns into the form's values", () => {
     education: [{ id: 3, school: "甲", major: null, highest: true }],
     licenses: [{ id: 9, licenseTypeId: 5, name: "護理師", certificateNo: "A-1", validFrom: "2020-01-01", validTo: null,
       noExpiry: true, status: "valid" }],
-    punchAccounts: [], zkUserId: null, history: [], historyTotal: 0,
+    punchAccounts: [], history: [], historyTotal: 0,
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored), values)
 })
@@ -301,7 +301,6 @@ test("history lines name each change in words", () => {
     { field: "resignDate", before: null, after: "2026-12-31" },
     { field: "gender", before: "M", after: null },
     { field: "attendanceRequired", before: true, after: false },
-    { field: "zkUserId", before: 12, after: 13 },
   ] }), [
     "單位：護理部／病房組 → 管理部",
     "身分證號：已變更",
@@ -310,14 +309,13 @@ test("history lines name each change in words", () => {
     "離職日：未填 → 2026/12/31",
     "性別：男 → 未填",
     "需打卡：是 → 否",
-    "舊打卡編號：12 → 13",
   ])
 })
 
 const term = (changes: Partial<ManagerInput> = {}): ManagerInput =>
   ({ id: null, unitId: 31, role: "head", start: "2026-12-01", end: null, ...changes })
 const managed = (changes: Partial<EmployeeInput> = {}) =>
-  input({ managerRoles: [], punchAccount: null, zkUserId: null, ...changes })
+  input({ managerRoles: [], punchAccount: null, ...changes })
 const adminOptions: EmployeeAdminOptions = {
   devices: [{ id: 1, name: "合成卡機甲" }, { id: 2, name: "合成卡機乙" }],
   managers: [
@@ -334,24 +332,24 @@ const adminOptions: EmployeeAdminOptions = {
   ],
 }
 
-test("an administrator's save carries manager rows, the punch account and the old number together", () => {
+test("an administrator's save carries manager rows and the punch account together", () => {
   const save = { action: "save", employeeId: null, updatedAt: null,
-    employee: managed({ managerRoles: [term(), term({ id: 4, unitId: 1, role: "deputy", start: null })], punchAccount: "9262",
-      zkUserId: "208" }) }
+    employee: managed({ managerRoles: [term(), term({ id: 4, unitId: 1, role: "deputy", start: null })], punchAccount: "9262" }) }
   assert.deepEqual(parseEmployeeRequest(save), save)
-  const { zkUserId: _, ...partial } = managed()
+  // An old ZKTime number that an earlier page still sends is left out.
+  assert.deepEqual(parseEmployeeRequest({ ...save, employee: { ...save.employee, zkUserId: "208" } }), save)
+  const { punchAccount: _, ...partial } = managed()
   for (const employee of [
     partial, managed({ managerRoles: undefined }), managed({ punchAccount: 9262 as unknown as string }),
-    managed({ zkUserId: 208 as unknown as string }), managed({ managerRoles: Array.from({ length: 11 }, () => term()) }),
+    managed({ managerRoles: Array.from({ length: 11 }, () => term()) }),
     managed({ managerRoles: [{ ...term(), role: "chief" as ManagerInput["role"] }] }),
     managed({ managerRoles: [{ ...term(), unitId: "31" as unknown as number }] }),
   ]) assert.equal(parseEmployeeRequest({ ...save, employee }), undefined, JSON.stringify(employee).slice(0, 160))
 })
 
-test("manager terms, punch accounts and old numbers are read plainly", () => {
-  const values = normalizeEmployee(managed({ managerRoles: [term({ start: "", end: "" })], punchAccount: " ９２６２ ",
-    zkUserId: " ２０８" }))
-  assert.deepEqual([values.managerRoles, values.punchAccount, values.zkUserId], [[term({ start: null })], "9262", "208"])
+test("manager terms and punch accounts are read plainly", () => {
+  const values = normalizeEmployee(managed({ managerRoles: [term({ start: "", end: "" })], punchAccount: " ９２６２ " }))
+  assert.deepEqual([values.managerRoles, values.punchAccount], [[term({ start: null })], "9262"])
   assert.equal("managerRoles" in normalizeEmployee(input()), false)
   assert.equal(managerTerm({ start: "2026-01-01", end: "2026-12-31" }), "2026/01/01–2026/12/31")
   assert.equal(managerTerm({ start: "2026-01-01", end: null }), "2026/01/01 起")
@@ -359,12 +357,12 @@ test("manager terms, punch accounts and old numbers are read plainly", () => {
   assert.equal(managerTerm({ start: null, end: null }), "")
 })
 
-test("manager rows, punch accounts and old numbers follow the database's rules", () => {
+test("manager rows and punch accounts follow the database's rules", () => {
   const context = { creating: false, today: "2026-12-08", employeeId: 7, admin: adminOptions }
   const issue = (changes: Partial<EmployeeInput>, extra: Partial<Parameters<typeof employeeIssues>[1]> = {}) =>
     employeeIssues(normalizeEmployee(managed(changes)), { ...context, ...extra })
   assert.deepEqual(issue({ managerRoles: [term(), term({ unitId: 1, role: "deputy" }), term({ unitId: 1, role: "head" })],
-    punchAccount: "9262", zkUserId: "208" }), {})
+    punchAccount: "9262" }), {})
   const cases: [Partial<EmployeeInput>, IssueKey, string][] = [
     [{ managerRoles: [term({ unitId: null })] }, "managerRoles.0.unitId", "請選擇單位。"],
     [{ managerRoles: [term({ role: null })] }, "managerRoles.0.role", "請選擇角色。"],
@@ -381,8 +379,6 @@ test("manager rows, punch accounts and old numbers follow the database's rules",
     [{ punchAccount: "92a5" }, "punchAccount", "打卡帳號須為 1–24 位數字。"],
     [{ punchAccount: "9".repeat(25) }, "punchAccount", "打卡帳號須為 1–24 位數字。"],
     [{ punchAccount: "9239" }, "punchAccount", "打卡帳號 9239 已對應到 T9009 代理人員，請先在該員工的資料中移除。"],
-    [{ zkUserId: "-1" }, "zkUserId", "舊打卡編號須為 1–9 位數字。"],
-    [{ zkUserId: "1234567890" }, "zkUserId", "舊打卡編號須為 1–9 位數字。"],
   ]
   for (const [changes, field, message] of cases) assert.deepEqual(issue(changes), { [field]: message }, JSON.stringify(changes))
   // A term may start right after the last one ended; deputies of the hospital never clash with its head.
@@ -419,15 +415,15 @@ test("the devices' lists and punches are checked against the person", () => {
 })
 
 test("an administrator's form starts from the record's assignments and accounts", () => {
-  assert.deepEqual(blankEmployee(true), { ...blankEmployee(), managerRoles: [], punchAccount: null, zkUserId: null })
+  assert.deepEqual(blankEmployee(true), { ...blankEmployee(), managerRoles: [], punchAccount: null })
   const stored = {
     ...input(), employeeId: 7, unitPath: "護理部", jobTitle: null, jobDuty: null, employmentType: null, avatarUrl: null,
     lineBoundAt: null, createdAt: "2026-12-08T10:00:00+08:00", updatedAt: "2026-12-08T10:00:00+08:00",
     managerRoles: [{ id: 4, unitId: 3, unitPath: "護理部", role: "head", start: null, end: "2027-01-31", inPolicy: true }],
-    licenses: [], punchAccounts: [], punchAccount: "9262", zkUserId: 208, history: [], historyTotal: 0,
+    licenses: [], punchAccounts: [], punchAccount: "9262", history: [], historyTotal: 0,
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored, true), managed({
-    managerRoles: [{ id: 4, unitId: 3, role: "head", start: null, end: "2027-01-31" }], punchAccount: "9262", zkUserId: "208",
+    managerRoles: [{ id: 4, unitId: 3, role: "head", start: null, end: "2027-01-31" }], punchAccount: "9262",
   }))
   assert.equal("managerRoles" in employeeInput(stored), false)
 })

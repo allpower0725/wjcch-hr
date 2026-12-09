@@ -25,7 +25,7 @@ import styles from "./employee-maintenance.module.css"
 type Scalar = Exclude<EmployeeField, ListName>
 type ListName = "education" | "licenses" | "managerRoles"
 type TextField = "employeeNo" | "name" | "nationalId" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt" | "email"
-  | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceExceptionReason" | "punchAccount" | "zkUserId"
+  | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceExceptionReason" | "punchAccount"
 type DateField = "birthDate" | "hireDate" | "resignDate"
 type DateKey = DateField | `licenses.${number}.${"validFrom" | "validTo"}` | `managerRoles.${number}.${"start" | "end"}`
 type OptionField = "unitId" | "jobDutyId" | "jobTitleId" | "employmentTypeId"
@@ -43,7 +43,7 @@ const fieldLabels: Record<Scalar, string> = {
   jobDutyId: "職務", jobTitleId: "職稱", employmentTypeId: "聘用類別", employment: "人事狀態", hireDate: "到職日",
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話號碼", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址", attendanceRequired: "需打卡",
-  attendanceExceptionReason: "免打卡原因", punchAccount: "打卡帳號", zkUserId: "舊打卡編號", note: "備註",
+  attendanceExceptionReason: "免打卡原因", punchAccount: "打卡帳號", note: "備註",
 }
 const listLabels: Record<ListName, string> = { education: "學歷", licenses: "證照", managerRoles: "主管職" }
 const listLimits: Record<ListName, number> = { education: listLimit, licenses: listLimit, managerRoles: managerLimit }
@@ -661,8 +661,6 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
           {!values.attendanceRequired && textField("attendanceExceptionReason", { required: true, placeholder: "最多 100 字" })}
           {admin && textField("punchAccount", { placeholder: "1–24 位數字", identifier: true,
             input: { inputMode: "numeric", autoCapitalize: "none" }, after: accountDescription() })}
-          {admin && textField("zkUserId", { placeholder: "1–9 位數字", identifier: true,
-            input: { inputMode: "numeric", autoCapitalize: "none" } })}
         </FormSection>
 
         <FormSection title="學歷" list>

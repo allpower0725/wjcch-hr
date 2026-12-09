@@ -1,5 +1,5 @@
-"""Exercise manager assignments, punch accounts and the old ZKTime number in employee maintenance with synthetic staff in
-wjcch_db_test."""
+"""Exercise manager assignments and punch accounts in employee maintenance with synthetic staff in wjcch_db_test, and
+check that the old ZKTime number stays out of it."""
 
 from datetime import date, datetime, timedelta
 from uuid import uuid4
@@ -33,7 +33,6 @@ def sections(current):
         "managerRoles": [{key: item[key] for key in ("id", "unitId", "role", "start", "end")}
                          for item in current["managerRoles"]],
         "punchAccount": current["punchAccount"],
-        "zkUserId": None if current["zkUserId"] is None else str(current["zkUserId"]),
     }
 
 
@@ -229,14 +228,15 @@ def test_only_admins_send_these_sections(isolated_db):
     person = placed(conn, unit, options)
     request = manage(conn, person)
     assert save(conn, login, request) == ADMIN_ONLY
-    assert save(conn, login, create({**new_person(unit, options), "managerRoles": [], "punchAccount": None,
-                                     "zkUserId": None})) == ADMIN_ONLY
+    assert save(conn, login, create({**new_person(unit, options), "managerRoles": [],
+                                     "punchAccount": None})) == ADMIN_ONLY
 
     admin = admin_login(conn)
-    partial = {key: value for key, value in request["employee"].items() if key != "zkUserId"}
-    assert save(conn, admin, {**request, "employee": partial}) == SHAPE
+    for missing in ("managerRoles", "punchAccount"):
+        partial = {key: value for key, value in request["employee"].items() if key != missing}
+        assert save(conn, admin, {**request, "employee": partial}) == SHAPE, missing
     for changes in ({"managerRoles": [term(unit, "head")] * 11}, {"managerRoles": [term(unit, "chief")]},
-                    {"zkUserId": 12}, {"zkUserId": "1" * 2001}, {"punchAccount": 12},
+                    {"punchAccount": 12}, {"punchAccount": "1" * 2001},
                     {"managerRoles": [{**term(unit, "head"), "start": "2026-13-01"}]}):
         assert save(conn, admin, {**request, "employee": {**request["employee"], **changes}}) == SHAPE, changes
     # Rows named by id belong to this employee.
@@ -306,28 +306,31 @@ def test_different_accounts_stay_until_one_replaces_them(isolated_db):
     assert accounts(conn, person) == [(first, "0002"), (second, "0002")]
 
 
-def test_old_zktime_number(isolated_db):
+def zktime_number(conn, person):
+    return conn.execute("SELECT zk_user_id FROM hr.employee WHERE employee_id = %s", (person,)).fetchone()[0]
+
+
+def test_old_zktime_number_stays_out(isolated_db):
     conn = isolated_db
     _, _, unit = staff(conn)
     options = lookups(conn)
     login = admin_login(conn)
     person = placed(conn, unit, options, zk_user_id=208)
-    other = placed(conn, unit, options, zk_user_id=209)
-    assert save(conn, login, manage(conn, person, zkUserId="２０９")) == {
-        "status": 409, "error": "這個舊打卡編號已有其他員工使用。", "field": "zkUserId"}
-    for typed in ("-1", "20a", "1234567890"):
-        assert save(conn, login, manage(conn, person, zkUserId=typed)) == {
-            "status": 400, "error": "舊打卡編號須為 1–9 位數字。", "field": "zkUserId"}, typed
+    placed(conn, unit, options, zk_user_id=209)
+    assert "zkUserId" not in record(conn, person)
+
+    # A number an earlier page still sends is not read, whether another employee holds it or it is not a number.
+    for sent in ("209", "20a"):
+        settle(conn)
+        saved = save(conn, login, manage(conn, person, zkUserId=sent, note=f"網頁 {sent}"))["employee"]
+        assert "zkUserId" not in saved and zktime_number(conn, person) == 208
+        assert [item["field"] for item in saved["history"][0]["changes"]] == ["note"]
+
+    # A change made in the database directly stays out of the history.
     settle(conn)
-    saved = save(conn, login, manage(conn, person, zkUserId=" 0210 "))["employee"]
-    assert saved["zkUserId"] == 210
-    assert saved["history"][0]["changes"] == [{"field": "zkUserId", "before": 208, "after": 210}]
-    settle(conn)
-    saved = save(conn, login, manage(conn, person, zkUserId=None))["employee"]
-    assert saved["zkUserId"] is None
-    assert saved["history"][0]["changes"] == [{"field": "zkUserId", "before": 210, "after": None}]
-    # Without the administrator's sections the number stays.
-    assert save(conn, login, edit(conn, other, note="網頁"))["employee"]["zkUserId"] == 209
+    total = record(conn, person)["historyTotal"]
+    conn.execute("UPDATE hr.employee SET zk_user_id = 210 WHERE employee_id = %s", (person,))
+    assert record(conn, person)["historyTotal"] == total
 
 
 def test_create_with_assignments_and_account(isolated_db):
@@ -337,10 +340,11 @@ def test_create_with_assignments_and_account(isolated_db):
     login = admin_login(conn)
     devices(conn, True)
     unit = department(conn, top, "new")
+    # An old ZKTime number an earlier page sends is not saved.
     saved = save(conn, login, create({**new_person(top, options), "managerRoles": [term(unit, "head", day(0))],
                                       "punchAccount": "9300", "zkUserId": "777"}))["employee"]
     assert [(item["unitId"], item["role"]) for item in saved["managerRoles"]] == [(unit, "head")]
-    assert (saved["punchAccount"], saved["zkUserId"]) == ("9300", 777)
+    assert saved["punchAccount"] == "9300" and zktime_number(conn, saved["employeeId"]) is None
     assert saved["historyTotal"] == 1
     created = saved["history"][0]
     assert created["action"] == "created"

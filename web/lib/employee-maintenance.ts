@@ -108,8 +108,6 @@ export type EmployeeRecord = {
   punchAccounts: PunchAccount[]
   /** The account every active punch device has for the person; nothing when they have none or different ones. */
   punchAccount: string | null
-  /** The person's number in the old ZKTime punch software. */
-  zkUserId: number | null
   /** The latest 50 changes, newest first, and how many there are in all. */
   history: EmployeeChange[]
   historyTotal: number
@@ -118,7 +116,7 @@ export type EmployeeRecord = {
 export type ChangeField = "employeeNo" | "name" | "gender" | "birthDate" | "nationalId" | "unit" | "jobDuty" | "jobTitle"
   | "employmentType" | "employment" | "hireDate" | "resignDate" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt"
   | "email" | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceRequired" | "attendanceExceptionReason"
-  | "zkUserId" | "note" | "education" | "licenses" | "managerRoles" | "punchAccounts"
+  | "note" | "education" | "licenses" | "managerRoles" | "punchAccounts"
 /**
  * The ID number and birth date are recorded without their values. An education, license or manager row and a punch
  * account are recorded as text, with no before when it was added and no after when it was removed.
@@ -213,12 +211,10 @@ export type EmployeeInput = {
   licenses: LicenseInput[]
   /**
    * Only a system administrator's form sends these, always together: the manager assignments that are current or still
-   * to come, saved as listed; one punch account for every active device, removed there when empty; and the old ZKTime
-   * number.
+   * to come, saved as listed; and one punch account for every active device, removed there when empty.
    */
   managerRoles?: ManagerInput[]
   punchAccount?: string | null
-  zkUserId?: string | null
 }
 export type EmployeeField = keyof EmployeeInput
 type ListField = "education" | "licenses" | "managerRoles"
@@ -290,7 +286,7 @@ function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined, l
   return items.every((item) => item !== undefined) ? items as T[] : undefined
 }
 
-const adminFields = ["managerRoles", "punchAccount", "zkUserId"] as const satisfies readonly EmployeeField[]
+const adminFields = ["managerRoles", "punchAccount"] as const satisfies readonly EmployeeField[]
 
 /**
  * Every field with its JSON type; the database checks the values. Text over 2,000 characters is never valid. The
@@ -313,8 +309,8 @@ function parseEmployeeInput(value: unknown): EmployeeInput | undefined {
   } as EmployeeInput
   if (!sent.length) return fields
   const managerRoles = parseList(value.managerRoles, parseManager, managerLimit)
-  if (!managerRoles || !text(value.punchAccount) || !text(value.zkUserId)) return
-  return { ...fields, managerRoles, punchAccount: value.punchAccount, zkUserId: value.zkUserId }
+  if (!managerRoles || !text(value.punchAccount)) return
+  return { ...fields, managerRoles, punchAccount: value.punchAccount }
 }
 
 export function parseEmployeeRequest(value: unknown): EmployeeRequest | undefined {
@@ -390,7 +386,6 @@ export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
       managerRoles: input.managerRoles.map(({ id, unitId, role, start, end }) =>
         ({ id, unitId, role, start: start || null, end: end || null })),
       punchAccount: plain(input.punchAccount ?? null, /\s/g),
-      zkUserId: plain(input.zkUserId ?? null, /\s/g),
     }),
   }
 }
@@ -522,7 +517,6 @@ export function employeeIssues(input: EmployeeInput, context: {
       issues.punchAccount = "目前沒有啟用中的卡機，無法設定打卡帳號。"
     } else if (holder) issues.punchAccount = `打卡帳號 ${account} 已對應到 ${holder.employeeNo} ${holder.name}，請先在該員工的資料中移除。`
   }
-  if (input.zkUserId && !/^[0-9]{1,9}$/.test(input.zkUserId)) issues.zkUserId = "舊打卡編號須為 1–9 位數字。"
   if (note && length(note) > 1000) issues.note = "備註最多 1000 字。"
   return issues
 }
@@ -572,7 +566,7 @@ export function blankEmployee(admin = false): EmployeeInput {
     jobDutyId: null, employmentTypeId: null, employment: "active", hireDate: null, resignDate: null, mobilePhone: null,
     phoneArea: null, phoneNumber: null, phoneExt: null, email: null, addressCity: null, addressDistrict: null,
     addressDetail: null, attendanceRequired: true, attendanceExceptionReason: null, note: null, education: [], licenses: [],
-    ...(admin && { managerRoles: [], punchAccount: null, zkUserId: null }),
+    ...(admin && { managerRoles: [], punchAccount: null }),
   }
 }
 
@@ -589,7 +583,6 @@ export function employeeInput(record: EmployeeRecord, admin = false): EmployeeIn
     ...(admin && {
       managerRoles: record.managerRoles.map(({ id, unitId, role, start, end }) => ({ id, unitId, role, start, end })),
       punchAccount: record.punchAccount,
-      zkUserId: record.zkUserId === null ? null : String(record.zkUserId),
     }),
   }
 }
@@ -599,7 +592,7 @@ export const changeFieldLabels: Record<ChangeField, string> = {
   jobDuty: "職務", jobTitle: "職稱", employmentType: "聘用類別", employment: "人事狀態", hireDate: "到職日",
   resignDate: "離職日", mobilePhone: "手機", phoneArea: "電話區碼", phoneNumber: "電話", phoneExt: "院內分機",
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址",
-  attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", zkUserId: "舊打卡編號", note: "備註",
+  attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", note: "備註",
   education: "學歷", licenses: "證照", managerRoles: "主管職", punchAccounts: "打卡帳號",
 }
 const rowFields: readonly ChangeField[] = ["education", "licenses", "managerRoles", "punchAccounts"]
