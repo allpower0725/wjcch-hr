@@ -5,6 +5,8 @@ const config: NextConfig = {
   distDir: process.env.VERCEL !== "1" && process.env.HR_LINE_TUNNEL_ORIGIN?.trim()
     ? process.env.HR_LINE_PILOT === "1" ? ".next-pilot" : ".next-tunnel"
     : ".next",
+  // 「班表簽核」became 「主管簽核」 at /approvals; old bookmarks and links keep working, query string included.
+  redirects: async () => [{ source: "/roster/approvals", destination: "/approvals", permanent: true }],
 }
 
 export default config

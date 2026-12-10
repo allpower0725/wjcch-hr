@@ -1,0 +1,11 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { featureForPath, identitySwitchFeature, rosterApprovalFeature } from "./features"
+
+test("the approvals feature answers its new and old paths", () => {
+  assert.equal(featureForPath("/approvals"), rosterApprovalFeature)
+  assert.equal(featureForPath("/roster/approvals"), rosterApprovalFeature)
+  assert.deepEqual([rosterApprovalFeature.slug, rosterApprovalFeature.title, rosterApprovalFeature.description],
+    ["approvals", "主管簽核", "簽核班表、查看知會"])
+  assert.equal(identitySwitchFeature.description, "以員工或主管身分驗收班表與主管簽核")
+})

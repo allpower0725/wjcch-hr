@@ -17,11 +17,11 @@ export const rosterFeature = {
 } as const
 
 export const rosterApprovalFeature = {
-  slug: "roster/approvals", title: "班表簽核", description: "查看單位月班表、簽核與知會", icon: "clipboard", group: "management",
+  slug: "approvals", title: "主管簽核", description: "簽核班表、查看知會", icon: "clipboard", group: "management",
 } as const
 
 export const identitySwitchFeature = {
-  slug: "admin/identity", title: "身分切換", description: "以員工或主管身分驗收班表與簽核", icon: "users", group: "admin",
+  slug: "admin/identity", title: "身分切換", description: "以員工或主管身分驗收班表與主管簽核", icon: "users", group: "admin",
 } as const
 
 export const dataInitializationFeature = {
@@ -62,7 +62,7 @@ export type Feature = (typeof features)[number] | typeof rosterApprovalFeature |
   | typeof punchRosterFeature
 
 export function featureForPath(path: string) {
-  if (path === "/roster/approvals") return rosterApprovalFeature
+  if (path === "/approvals" || path === "/roster/approvals") return rosterApprovalFeature
   if (path === "/employees") return employeeMaintenanceFeature
   if (path === "/admin/identity") return identitySwitchFeature
   if (path === "/admin/data-initialization") return dataInitializationFeature

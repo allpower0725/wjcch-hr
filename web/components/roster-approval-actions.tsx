@@ -266,14 +266,14 @@ export function ApprovalMonthNavigation({ month, unitId }: { month: string; unit
     if (validRosterMonth(target) && target !== month && !pending) {
       const search = new URLSearchParams({ month: target })
       if (unitId !== undefined) search.set("unit", String(unitId))
-      startNavigation(() => router.push(`/roster/approvals?${search}`))
+      startNavigation(() => router.push(`/approvals?${search}`))
     }
   }
 
   return (
     <div className={styles.monthToolbar} aria-busy={pending}>
       <LoadingFeedback message={pending ? "正在讀取單位簽核進度…" : undefined} />
-      <form action="/roster/approvals" method="get" aria-label="選擇班表月份" onSubmit={(event) => {
+      <form action="/approvals" method="get" aria-label="選擇班表月份" onSubmit={(event) => {
         event.preventDefault()
         if (validRosterMonth(value)) navigate(value)
         else setInvalid(true)

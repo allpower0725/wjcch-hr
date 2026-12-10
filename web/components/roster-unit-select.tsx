@@ -65,7 +65,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
         if (monthExplicit) search.set("month", month)
         if (view) search.set("view", view)
         if (caseId) search.set("case", caseId)
-        startTransition(() => router.replace(`${review ? "/roster/approvals" : "/roster"}?${search}`, { scroll: false }))
+        startTransition(() => router.replace(`${review ? "/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>
         <SelectLabel className={styles.label}>{review ? "簽核單位" : "排班單位"}</SelectLabel>
         <SelectTrigger className={styles.trigger} title={selected?.label}>

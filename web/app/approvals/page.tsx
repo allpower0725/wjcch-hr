@@ -3,23 +3,23 @@ import { headers } from "next/headers"
 import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
-import { AnimatedMain } from "../../../components/animated-main"
-import { PortalLink } from "../../../components/loading-state"
-import { PortalEntry } from "../../../components/portal"
-import { ApprovalAction, ApprovalMonthNavigation, ApprovalSteps } from "../../../components/roster-approval-actions"
-import { RosterReviewOverview } from "../../../components/roster-review-overview"
-import { RosterUnitSelect } from "../../../components/roster-unit-select"
-import { AppShell } from "../../../components/shell"
-import { rosterApprovalFeature } from "../../../lib/features"
-import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
+import { AnimatedMain } from "../../components/animated-main"
+import { PortalLink } from "../../components/loading-state"
+import { PortalEntry } from "../../components/portal"
+import { ApprovalAction, ApprovalMonthNavigation, ApprovalSteps } from "../../components/roster-approval-actions"
+import { RosterReviewOverview } from "../../components/roster-review-overview"
+import { RosterUnitSelect } from "../../components/roster-unit-select"
+import { AppShell } from "../../components/shell"
+import { rosterApprovalFeature } from "../../lib/features"
+import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
-  type ApprovalEvent, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../../lib/roster-approval"
-import { rosterApproval } from "../../../lib/roster-approval-db"
-import { offsetMonth } from "../../../lib/roster-calendar"
-import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../../lib/roster-db"
-import { taipeiDate, validRosterDate, validRosterMonth } from "../../../lib/roster-draft"
-import panel from "../../../components/roster-workspace.module.css"
-import styles from "../../../components/roster-approval.module.css"
+  type ApprovalEvent, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../lib/roster-approval"
+import { rosterApproval } from "../../lib/roster-approval-db"
+import { offsetMonth } from "../../lib/roster-calendar"
+import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
+import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
+import panel from "../../components/roster-workspace.module.css"
+import styles from "../../components/roster-approval.module.css"
 
 const timestamp = new Intl.DateTimeFormat("zh-TW", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei",
@@ -28,12 +28,12 @@ const unavailable = { status: 503, error: "暫時無法讀取班表簽核。" }
 const noticeLabel = "院級知會"
 const inboxTitle = "班表簽核與知會"
 
-export async function generateMetadata({ searchParams }: PageProps<"/roster/approvals">): Promise<Metadata> {
+export async function generateMetadata({ searchParams }: PageProps<"/approvals">): Promise<Metadata> {
   const { case: caseId, from } = await searchParams
   return { title: approvalCaseId(caseId) && from === "inbox" ? inboxTitle : rosterApprovalFeature.title }
 }
 
-export default async function RosterApprovalsPage({ searchParams }: PageProps<"/roster/approvals">) {
+export default async function ApprovalsPage({ searchParams }: PageProps<"/approvals">) {
   const mode = lineTestMode(await headers())
   if (!isRosterMode(mode)) notFound()
   const hosted = mode !== "local"
@@ -90,7 +90,7 @@ export default async function RosterApprovalsPage({ searchParams }: PageProps<"/
     : null
   const shownCase = detail ?? (assigned && !("error" in assigned) ? assigned : null)
   const error = [details, list, overview, assigned].find((result) => result && "error" in result)
-  const back = caseId ? `/roster/approvals?month=${month}` : "/"
+  const back = caseId ? `/approvals?month=${month}` : "/"
 
   return (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
@@ -131,13 +131,13 @@ function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex;
       </div>
       {count === 0 ? <p>這個月份沒有可送出、待簽核或知會的班表。</p> : <ul className={styles.items}>
         {readyUnits.map((unit) => <li key={`unit-${unit.id}`} className={styles.item}>
-          <PortalLink href={`/roster/approvals?month=${month}&unit=${unit.id}#review-stage-title`}>
+          <PortalLink href={`/approvals?month=${month}&unit=${unit.id}#review-stage-title`}>
             {unit.name}
           </PortalLink>
           <p>可送出{Boolean(unit.batchSize) && ` · 本批 ${unit.batchSize} 人`}</p>
         </li>)}
         {cards.map((card) => <li key={card.caseId} className={styles.item}>
-          <PortalLink href={`/roster/approvals?month=${month}&case=${card.caseId}&from=inbox`}>
+          <PortalLink href={`/approvals?month=${month}&case=${card.caseId}&from=inbox`}>
             {card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit}
           </PortalLink>
           <p>第 {card.version} 版{card.notice ? ` · ${noticeLabel}` : card.status === "submitted"

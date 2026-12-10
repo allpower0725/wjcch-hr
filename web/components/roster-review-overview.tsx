@@ -84,7 +84,7 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
             needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
             subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} outlined />}
           {stage.caseId && <Button className={styles.action}
-            render={<PortalLink href={`/roster/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
+            render={<PortalLink href={`/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
         </div>}
       </section>}
     </>
