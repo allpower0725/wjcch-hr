@@ -25,6 +25,8 @@ export type MyAttendance = {
   month: string
   today: string
   firstMonth: string
+  /** The last month that can be opened: this month, or a later one the effective roster already reaches. */
+  lastMonth: string
   hasAccount: boolean
   exempt: boolean
   syncedAt: string | null
@@ -141,7 +143,79 @@ export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   }
 }
 
-/** The month's counts: scheduled work shifts so far and each kind of problem. */
+/** How the calendar marks one end of a shift; an end without a mark shows nothing. */
+export type CalendarMark = "ok" | "late" | "early" | "missing" | "review" | "pending" | "syncing"
+export type DayMarks = { kind: "none" } | { kind: "off" } | { kind: "code"; code: string }
+  | { kind: "shift"; in?: CalendarMark; out?: CalendarMark }
+
+const markOf: Partial<Record<EndpointState, CalendarMark>> = {
+  ok: "ok", late: "late", early: "early", missing: "missing", review: "review", pending: "pending", syncing: "syncing",
+}
+
+/**
+ * What a calendar day shows: a mark for each end of a shift once it has started, otherwise its code (before it starts,
+ * for staff who need not punch, or when it cannot be judged), 休 on a day off, and nothing without a roster.
+ */
+export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMarks {
+  const shift = day?.shift
+  if (!shift) return { kind: "none" }
+  if (shift.kind === "off") return { kind: "off" }
+  const code = { kind: "code", code: shift.code ?? "班" } as const
+  if (exempt || shift.phase === "upcoming" || !shift.in || !shift.out) return code
+  const marks = { in: markOf[shift.in.state], out: markOf[shift.out.state] }
+  return marks.in || marks.out ? { kind: "shift", ...marks } : code
+}
+
+/** A day in words, for its calendar cell: A 班，上班準時，下班早退 30 分鐘. */
+export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
+  const shift = day?.shift
+  const punches = day?.punches.length ?? 0
+  if (!shift) return punches ? `尚未排班，打卡 ${punches} 筆` : "尚未排班"
+  const name = shiftName(shift)
+  if (shift.kind === "off") return name === "休假" ? name : `${name}，休假`
+  if (exempt) return `${name}，免打卡`
+  if (!shift.in || !shift.out) return `${name}，未設定時段`
+  if (shift.phase === "upcoming") return `${name}，尚未開始`
+  if (shift.in.state === "review") return `${name}，待查`
+  return `${name}，上班${endpointLabel(shift.in)}，下班${endpointLabel(shift.out)}`
+}
+
+export type AttendanceAction = "correction" | "change" | "leave"
+
+/**
+ * Why each request cannot be made for a day, or null when it can: a punch correction once a shift with a problem has
+ * closed and synced, a shift change from tomorrow on, and leave on any work day, past ones included.
+ */
+export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean):
+  Record<AttendanceAction, string | null> {
+  const shift = day.shift
+  const correction = (() => {
+    if (!shift || shift.kind === "off") return "這天沒有上班班次，不需補打卡。"
+    if (exempt) return "您不需打卡，不需補打卡。"
+    if (!shift.in || !shift.out) return "班次沒有時段，無法比對打卡。"
+    if (!hasAccount || shift.in.state === "no_account") return "尚未設定打卡帳號，請洽系統管理者。"
+    if (shift.phase === "upcoming" || shift.phase === "open") return "班次結束 2 小時後才能申請。"
+    if (shift.phase === "syncing") return "打卡資料同步中，同步完成後才能申請。"
+    return dayIssues(day).length ? null : "上下班打卡都正常，不需補打卡。"
+  })()
+  const change = day.date <= today ? "只能調整明天以後的班次。" : shift ? null : "這天沒有已生效的班表。"
+  const leave = !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。" : null
+  return { correction, change, leave }
+}
+
+/** The last day of a month: 2026-02 → 2026-02-28. */
+export function monthEnd(month: string) {
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+  return `${month}-${String(last).padStart(2, "0")}`
+}
+
+/** The day picked when a month opens: today in this month, the last day of a past month, else the first day. */
+export function initialAttendanceDate(month: string, today: string) {
+  if (today.startsWith(month)) return today
+  return month > today.slice(0, 7) ? `${month}-01` : monthEnd(month)
+}
+
+/** The month's counts: scheduled work shifts and each kind of problem. */
 export function summarize(days: AttendanceDay[]) {
   const counts = { shifts: 0, late: 0, early: 0, missing: 0, review: 0 }
   for (const day of days) {

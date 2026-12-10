@@ -49,7 +49,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           </header>
           {"error" in attendance
             ? <p className="notice error">{attendance.error}</p>
-            : <AttendanceView attendance={attendance} switched={Boolean(identitySwitch && !("error" in identitySwitch))} />}
+            : <AttendanceView key={attendance.month} attendance={attendance} switched={Boolean(identitySwitch && !("error" in identitySwitch))} />}
         </div>
       </AnimatedMain>
     </AppShell>

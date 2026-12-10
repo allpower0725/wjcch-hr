@@ -290,16 +290,31 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
 
     assert mine(token_hash(), month) == {"status": 401, "error": "請重新登入。"}
     invalid = {"status": 400, "error": "查詢的月份有誤。"}
+    next_month = (month + timedelta(days=32)).replace(day=1)
     assert mine(login, month + timedelta(days=1)) == invalid
-    assert mine(login, (month + timedelta(days=32)).replace(day=1)) == invalid
+    # Without an effective roster beyond this month, the next month cannot be opened.
+    assert mine(login, next_month) == invalid
     result = mine(login, month)
-    assert set(result) == {"month", "today", "firstMonth", "hasAccount", "exempt", "syncedAt", "days"}
+    assert set(result) == {"month", "today", "firstMonth", "lastMonth", "hasAccount", "exempt", "syncedAt", "days"}
     assert (result["month"], result["today"]) == (month.strftime("%Y-%m"), today.isoformat())
+    assert result["lastMonth"] == month.strftime("%Y-%m")
     # The punch before the hire date does not open an earlier month.
     assert result["firstMonth"] == "2026-09"
     assert [roles(day) for day in result["days"]] == [[("extra", at(today, 0, 1))]]
     september = mine(login, date(2026, 9, 1))
     assert september["days"] == []
+
+    # An effective roster next month opens it, with its shifts listed ahead of time and nothing judged.
+    ahead = next_month + timedelta(days=9)
+    ward.day_shift(person, ahead)
+    upcoming = mine(login, next_month)
+    assert (upcoming["month"], upcoming["lastMonth"]) == (next_month.strftime("%Y-%m"),) * 2
+    assert [day["date"] for day in upcoming["days"]] == [ahead.isoformat()]
+    shift = upcoming["days"][0]["shift"]
+    assert (shift["phase"], shift["in"], shift["out"]) == ("upcoming", {"state": "pending"}, {"state": "pending"})
+    assert upcoming["days"][0]["punches"] == []
+    assert mine(login, month)["lastMonth"] == next_month.strftime("%Y-%m")
+    assert mine(login, (next_month + timedelta(days=32)).replace(day=1)) == invalid
 
     functions = conn.execute("""
         SELECT p.proname, p.provolatile, p.prosecdef, pg_get_userbyid(p.proowner),

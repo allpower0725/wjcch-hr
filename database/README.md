@@ -270,3 +270,5 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 現有的 `uq_raw_punch` 與 `ix_roster_day_employee_date` 索引已足夠，不另建索引。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance.sql`：刪除兩個函式並刪除 journal 列。沒有資料需要還原。
+
+`20261210100000_show_future_roster_in_my_attendance` 改寫 `hr.my_attendance`，供出勤月曆使用：回傳整個月，今天以後的日子只列已生效班表（`attendance_shifts` 判為尚未開始，不列打卡也不判定），可查的月份延伸到本人已生效班表的最後一個月（至少到本月），並回傳 `lastMonth`。參數、擁有者與權限不變，`attendance_shifts` 不變，不寫入資料。回復時先切回不含月曆的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance-future-roster.sql`：換回原本的函式內容並刪除 journal 列。

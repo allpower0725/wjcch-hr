@@ -1,32 +1,72 @@
 "use client"
 
-import { Fragment, useState } from "react"
+import { Fragment, useId, useRef, useState, type ComponentType, type Ref } from "react"
 import { Button } from "@ui-sdk/react/button"
+import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { ChevronLeft, ChevronRight, CircleCheck } from "lucide-react"
-import { clock, dayBadges, dayLabel, endpointLabel, endpointTone, hasIssue, monthLabel, shiftName,
-  shiftTimes, summarize, type AttendanceDay, type AttendanceEndpoint, type MyAttendance } from "../lib/attendance"
+import { ArrowLeftRight, CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, CircleHelp, ClockAlert, Fingerprint,
+  RefreshCw, X, type LucideProps } from "lucide-react"
+import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, type AttendanceAction, type AttendanceDay,
+  type AttendanceEndpoint, type CalendarMark, type MyAttendance } from "../lib/attendance"
 import { rosterTime } from "../lib/punch-roster"
-import { offsetMonth } from "../lib/roster-calendar"
+import { dateWeekday, offsetMonth } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
+import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import maintenance from "./employee-maintenance.module.css"
 import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./attendance-view.module.css"
 
-type Filter = "all" | "issues"
+type Icon = ComponentType<LucideProps>
 
-/** One month of the signed-in employee's attendance: the month's counts, then every day, newest first. */
+const marks: Record<CalendarMark, { icon: Icon; label: string }> = {
+  ok: { icon: Check, label: "正常" },
+  late: { icon: ClockAlert, label: "遲到" },
+  early: { icon: ClockAlert, label: "早退" },
+  missing: { icon: X, label: "缺卡" },
+  review: { icon: CircleHelp, label: "待查" },
+  pending: { icon: Circle, label: "尚未打卡" },
+  syncing: { icon: RefreshCw, label: "同步中" },
+}
+
+// Late and early share one sign, so the legend lists six.
+const legend: { mark: CalendarMark; label: string }[] = [
+  { mark: "ok", label: "正常" }, { mark: "late", label: "遲到／早退" }, { mark: "missing", label: "缺卡" },
+  { mark: "review", label: "待查" }, { mark: "pending", label: "尚未打卡" }, { mark: "syncing", label: "同步中" },
+]
+
+const actions: { action: AttendanceAction; label: string; icon: Icon }[] = [
+  { action: "correction", label: "補打卡", icon: Fingerprint },
+  { action: "change", label: "調班", icon: ArrowLeftRight },
+  { action: "leave", label: "請假", icon: CalendarMinus },
+]
+
+/**
+ * One month of the signed-in employee's attendance: the month's counts, a calendar marking how each shift was punched,
+ * and the picked day's punches with the requests that can be made for it.
+ */
 export function AttendanceView({ attendance, switched }: { attendance: MyAttendance; switched: boolean }) {
-  const [filter, setFilter] = useState<Filter>("all")
-  const { month, today, firstMonth, hasAccount, exempt, syncedAt, days } = attendance
+  const { month, today, firstMonth, lastMonth, hasAccount, exempt, syncedAt, days } = attendance
+  const [selected, setSelected] = useState(() => initialAttendanceDate(month, today))
+  const byDate = new Map(days.map((day) => [day.date, day]))
   const counts = summarize(days)
-  const newest = [...days].reverse()
-  const shown = filter === "issues" ? newest.filter(hasIssue) : newest
   const previous = offsetMonth(month, -1)
   const next = offsetMonth(month, 1)
+  const details = useRef<HTMLElement>(null)
+  const pointer = useRef(false)
+
+  function pick(date: string) {
+    setSelected(date)
+    // A tap on a stacked calendar brings the day into view; keyboard focus stays in the grid, so nothing moves then.
+    if (!pointer.current) return
+    pointer.current = false
+    requestAnimationFrame(() => {
+      const box = details.current?.getBoundingClientRect()
+      if (box && box.top > window.innerHeight - 96) details.current?.scrollIntoView({ block: "nearest" })
+    })
+  }
 
   return (
     <div className={shared.layout}>
@@ -35,7 +75,7 @@ export function AttendanceView({ attendance, switched }: { attendance: MyAttenda
         <div className={styles.monthNav}>
           <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
           <h2 id="attendance-month" className={styles.month}>{monthLabel(month)}</h2>
-          <MonthLink month={next} enabled={next <= today.slice(0, 7)} label="下個月" />
+          <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
         </div>
         {exempt ? (
           <p className={styles.note}>您不需打卡，這裡只列出班表與打卡時間，不判定遲到、早退或缺卡。</p>
@@ -68,28 +108,64 @@ export function AttendanceView({ attendance, switched }: { attendance: MyAttenda
         </Collapsible>
       </section>
 
-      <section className={styles.section} aria-labelledby="attendance-days">
-        <div className={styles.daysHead}>
-          <h2 id="attendance-days" className={styles.sectionTitle}>每日出勤</h2>
+      <div className={styles.board}>
+        <section className={`${panel.panel} ${styles.calendarPanel}`} aria-label="出勤月曆">
+          {/* Keys stay inside the month; the month buttons above turn it. */}
+          <Calendar mode="single" month={month} today={today} value={selected} min={`${month}-01`} max={monthEnd(month)}
+            locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false}
+            onValueChange={(value) => { if (typeof value === "string" && value.startsWith(`${month}-`)) pick(value) }}>
+            <CalendarGrid className={draft.calendar} aria-label={`${monthLabel(month)}出勤`}
+              onPointerDown={() => { pointer.current = true }}>
+              <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
+              <CalendarWeeks>{(cell) => {
+                const day = byDate.get(cell.date)
+                return (
+                  <CalendarDay value={cell.date} className={draft.day}
+                    data-weekend={dateWeekday(cell.date) % 6 === 0}
+                    aria-label={`${dayLabel(cell.date)}，${daySummary(day, exempt)}`}>
+                    <span className={`${draft.dayContent} ${styles.dayContent}`}>
+                      <span className={draft.dateNumber}>{Number(cell.date.slice(8))}</span>
+                      <DayMarks day={day} exempt={exempt} />
+                    </span>
+                  </CalendarDay>
+                )
+              }}</CalendarWeeks>
+            </CalendarGrid>
+          </Calendar>
           {!exempt && (
-            <SegmentedControl aria-label="每日出勤顯示範圍" className={`${draft.switch} ${styles.filter}`}
-              value={filter} onValueChange={(value) => setFilter(value as Filter)}>
-              <SegmentedControlItem value="all">全部</SegmentedControlItem>
-              <SegmentedControlItem value="issues">只看異常</SegmentedControlItem>
-            </SegmentedControl>
+            <div className={styles.legend}>
+              <p>每天的圖示依序為上班、下班</p>
+              <ul>
+                {legend.map(({ mark, label }) => {
+                  const Sign = marks[mark].icon
+                  return <li key={mark}><Sign className={styles.mark} data-mark={mark} aria-hidden="true" />{label}</li>
+                })}
+                <li><span className={styles.code} aria-hidden="true">A</span>尚未開始的班別</li>
+                <li><span className={styles.off} aria-hidden="true">休</span>休假</li>
+              </ul>
+            </div>
           )}
-        </div>
-        {shown.length ? (
-          <ol className={shared.cards}>
-            {shown.map((day) => <li key={day.date}><DayCard day={day} exempt={exempt} /></li>)}
-          </ol>
-        ) : filter === "issues" ? (
-          <p className={styles.allClear}><CircleCheck size={20} aria-hidden="true" />{monthLabel(month)}沒有異常。</p>
-        ) : (
-          <p className={shared.empty}>{monthLabel(month)}沒有已生效的班表，也沒有打卡紀錄。</p>
-        )}
-      </section>
+        </section>
+        <DayDetails key={selected} ref={details} day={byDate.get(selected) ?? { date: selected, punches: [] }}
+          today={today} exempt={exempt} hasAccount={hasAccount} />
+      </div>
     </div>
+  )
+}
+
+function DayMarks({ day, exempt }: { day?: AttendanceDay; exempt: boolean }) {
+  const shown = dayMarks(day, exempt)
+  if (shown.kind === "none") return null
+  if (shown.kind === "off") return <span className={styles.off} aria-hidden="true">休</span>
+  if (shown.kind === "code") return <span className={styles.code} aria-hidden="true">{shown.code}</span>
+  return (
+    <span className={styles.marks} aria-hidden="true">
+      {[shown.in, shown.out].map((mark, index) => {
+        if (!mark) return <span key={index} className={styles.mark} />
+        const Sign = marks[mark].icon
+        return <Sign key={index} className={styles.mark} data-mark={mark} />
+      })}
+    </span>
   )
 }
 
@@ -105,19 +181,30 @@ function Count({ label, value }: { label: string; value: number }) {
   return <div data-tone={value ? "issue" : undefined}><dt>{label}</dt><dd>{value} 次</dd></div>
 }
 
-function DayCard({ day, exempt }: { day: AttendanceDay; exempt: boolean }) {
+/** The picked day: its shift and punches, then the requests, each available or with the reason it is not. */
+function DayDetails({ ref, day, today, exempt, hasAccount }: {
+  ref: Ref<HTMLElement>
+  day: AttendanceDay
+  today: string
+  exempt: boolean
+  hasAccount: boolean
+}) {
+  const [notice, setNotice] = useState("")
+  const id = useId()
   const { shift, punches, date } = day
   const badges = dayBadges(day, exempt)
   const judged = Boolean(shift?.in && shift.out)
   const review = shift?.in?.state === "review"
   const times = shift ? shiftTimes(shift, date) : []
+  const blocked = dayActions(day, today, exempt, hasAccount)
   // Punches already shown as the clock-in or clock-out are not repeated.
   const listed = judged ? punches.filter((punch) => punch.role === "extra") : punches
 
   return (
-    <article className={`${shared.card} ${styles.day}`} data-tone={badges.some((badge) => badge.tone === "issue") ? "issue" : undefined}>
-      <header>
-        <h3>{dayLabel(date)}</h3>
+    <section ref={ref} className={`${panel.panel} ${styles.details}`} aria-labelledby={`${id}-title`}
+      data-tone={badges.some((badge) => badge.tone === "issue") ? "issue" : undefined}>
+      <header className={styles.detailsHead}>
+        <h2 id={`${id}-title`} className={styles.sectionTitle}>{dayLabel(date)}</h2>
         <span className={styles.badges}>
           {badges.map((badge) => <span key={badge.label} className={styles.badge} data-tone={badge.tone}>{badge.label}</span>)}
         </span>
@@ -138,14 +225,32 @@ function DayCard({ day, exempt }: { day: AttendanceDay; exempt: boolean }) {
               ，只有一筆打卡，無法判定是上班或下班</dd>
           </div>
         )}
-        {listed.length > 0 && (
+        {(listed.length > 0 || !judged) && (
           <div>
             <dt>{judged ? "其他打卡" : "打卡"}</dt>
-            <dd>{listed.map((punch) => clock(punch.at, date)).join("、")}</dd>
+            <dd>{listed.length ? listed.map((punch) => clock(punch.at, date)).join("、") : "沒有打卡"}</dd>
           </div>
         )}
       </dl>
-    </article>
+      <div className={styles.requests}>
+        <ul className={styles.actions} aria-label="申請">
+          {actions.map(({ action, label, icon: Sign }) => {
+            const reason = blocked[action]
+            return (
+              <li key={action}>
+                <Button className={buttons.basic} data-tone="primary" disabled={Boolean(reason)} focusableWhenDisabled
+                  aria-describedby={reason ? `${id}-${action}` : undefined}
+                  onClick={() => setNotice(`${label}功能開發中，完成後即可從這裡申請。`)}>
+                  <Sign size={18} aria-hidden="true" /><span>{label}</span>
+                </Button>
+                {reason && <p id={`${id}-${action}`} className={styles.reason}>{reason}</p>}
+              </li>
+            )
+          })}
+        </ul>
+        <p role="status" className={notice ? `notice info ${styles.status}` : styles.status}>{notice}</p>
+      </div>
+    </section>
   )
 }
 
@@ -157,4 +262,3 @@ function Endpoint({ point, date }: { point: AttendanceEndpoint; date: string }) 
     </span>
   )
 }
-

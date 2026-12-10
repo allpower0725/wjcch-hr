@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { clock, dayBadges, dayIssues, dayLabel, endpointLabel, endpointTone, hasIssue, monthLabel, shiftName, shiftTimes,
-  summarize, validAttendanceMonth, type AttendanceDay, type AttendanceShift } from "./attendance"
+import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, validAttendanceMonth, type AttendanceDay,
+  type AttendanceShift } from "./attendance"
 
 const work = (changes: Partial<AttendanceShift> = {}): AttendanceShift => ({
   kind: "work", code: "A", name: "A 班",
@@ -86,4 +87,60 @@ test("only real months from 2000 on are accepted", () => {
   for (const value of ["2026-13", "2026-1", "1999-12", "26-12", undefined, ["2026-12"]]) {
     assert.equal(validAttendanceMonth(value), false)
   }
+})
+
+test("calendar days mark each end of a judged shift", () => {
+  assert.deepEqual(dayMarks(undefined, false), { kind: "none" })
+  assert.deepEqual(dayMarks(day({ kind: "off", code: "R" }), false), { kind: "off" })
+  assert.deepEqual(dayMarks(day(work()), false), { kind: "shift", in: "ok", out: "ok" })
+  assert.deepEqual(dayMarks(day(work()), true), { kind: "code", code: "A" })
+  const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }))
+  assert.deepEqual(dayMarks(ahead, false), { kind: "code", code: "A" })
+  assert.equal(daySummary(ahead, false), "A 班，尚未開始")
+  const late = day(work({ in: { state: "late", at: "x", minutes: 3 }, out: { state: "missing" } }))
+  assert.deepEqual(dayMarks(late, false), { kind: "shift", in: "late", out: "missing" })
+  const open = day(work({ phase: "open", out: { state: "pending" } }))
+  assert.deepEqual(dayMarks(open, false), { kind: "shift", in: "ok", out: "pending" })
+  const unmapped = day(work({ in: { state: "no_account" }, out: { state: "no_account" } }))
+  assert.deepEqual(dayMarks(unmapped, false), { kind: "code", code: "A" })
+  assert.deepEqual(dayMarks(day({ kind: "work" }), false), { kind: "code", code: "班" })
+})
+
+test("calendar days read as one sentence", () => {
+  assert.equal(daySummary(undefined, false), "尚未排班")
+  assert.equal(daySummary({ date: "2026-12-09", punches: [{ at: "x", role: "extra" }] }, false), "尚未排班，打卡 1 筆")
+  assert.equal(daySummary(day({ kind: "off" }), false), "休假")
+  assert.equal(daySummary(day({ kind: "off", name: "例假" }), false), "例假，休假")
+  assert.equal(daySummary(day(work()), true), "A 班，免打卡")
+  assert.equal(daySummary(day(work({ out: { state: "early", at: "y", minutes: 30 } })), false),
+    "A 班，上班準時，下班早退 30 分鐘")
+  assert.equal(daySummary(day(work({ in: { state: "review" }, out: { state: "review" } })), false), "A 班，待查")
+})
+
+test("requests open only where they make sense", () => {
+  const today = "2026-12-10"
+  const blocked = (target: AttendanceDay, exempt = false, account = true) => dayActions(target, today, exempt, account)
+  const missing = day(work({ out: { state: "missing" } }))
+  assert.deepEqual(blocked(missing), { correction: null, change: "只能調整明天以後的班次。", leave: null })
+  assert.equal(blocked(day(work())).correction, "上下班打卡都正常，不需補打卡。")
+  assert.equal(blocked(day(work({ in: { state: "late", at: "x", minutes: 5 } }))).correction, null)
+  assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction, "班次結束 2 小時後才能申請。")
+  assert.equal(blocked(day(work({ phase: "syncing", out: { state: "syncing" } }))).correction,
+    "打卡資料同步中，同步完成後才能申請。")
+  assert.equal(blocked(missing, true).correction, "您不需打卡，不需補打卡。")
+  assert.equal(blocked(missing, false, false).correction, "尚未設定打卡帳號，請洽系統管理者。")
+  const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }), "2026-12-11")
+  assert.deepEqual(blocked(ahead), { correction: "班次結束 2 小時後才能申請。", change: null, leave: null })
+  assert.deepEqual(blocked(day({ kind: "off" }, "2026-12-12")),
+    { correction: "這天沒有上班班次，不需補打卡。", change: null, leave: "這天是休假，不需請假。" })
+  assert.deepEqual(blocked({ date: "2026-12-12", punches: [] }),
+    { correction: "這天沒有上班班次，不需補打卡。", change: "這天沒有已生效的班表。", leave: "這天沒有已生效的班表。" })
+})
+
+test("a month opens on today, its last day when past, or its first day when ahead", () => {
+  assert.equal(monthEnd("2026-02"), "2026-02-28")
+  assert.equal(monthEnd("2028-02"), "2028-02-29")
+  assert.equal(initialAttendanceDate("2026-12", "2026-12-10"), "2026-12-10")
+  assert.equal(initialAttendanceDate("2026-11", "2026-12-10"), "2026-11-30")
+  assert.equal(initialAttendanceDate("2027-01", "2026-12-10"), "2027-01-01")
 })
