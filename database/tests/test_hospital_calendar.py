@@ -1,7 +1,7 @@
 """Exercise the hospital calendar's reading, holiday editing and history with synthetic staff in wjcch_db_test."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from threading import Barrier
 from zoneinfo import ZoneInfo
 
@@ -135,7 +135,7 @@ def test_feature_is_registered(calendar_db):
     ({"entry": {"id": None, "revision": None, "kind": "holiday", "title": "節日", "startDate": "2051-01-01"}},
      {"status": 422, "field": "startDate", "error": "日期須在 2020 至 2050 年之間。"}),
     ({"entry": {"id": None, "revision": None, "kind": "event", "title": "活動", "startDate": "2027-02-04"}},
-     {"status": 422, "error": "目前只能編輯節日。"}),
+     {"status": 422, "field": "endDate", "error": "請選擇結束日期。"}),
     ({"entry": {"id": None, "revision": None, "kind": "other", "title": "節日", "startDate": "2027-02-04"}}, GENERIC),
     ({"entry": {"id": 1, "revision": None, "kind": "holiday", "title": "節日", "startDate": "2027-02-04"}}, GENERIC),
     ({"entry": {"id": "1", "revision": 1, "kind": "holiday", "title": "節日", "startDate": "2027-02-04"}}, GENERIC),
@@ -377,6 +377,7 @@ def test_calendar_objects_are_private(calendar_db):
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
     granted = ["hr_web_pilot"] if pilot else []
     assert functions == [
+        ("calendar_announcements", True, "hr", granted),
         ("calendar_change", True, "hr", granted),
         ("calendar_entry_record_change", False, "hr", []),
         ("calendar_entry_stamp", False, "hr", []),
@@ -385,3 +386,198 @@ def test_calendar_objects_are_private(calendar_db):
         ("calendar_month", False, "hr", []),
         ("calendar_overview", True, "hr", granted),
     ]
+
+
+RANGE = "日期須在 2020 至 2050 年之間。"
+
+
+def field(name, error):
+    return {"status": 422, "field": name, "error": error}
+
+
+def event(**fields):
+    return {"kind": "event", "title": "消防演練", "startDate": "2027-02-04", "endDate": "2027-02-04", "startTime": None,
+            "endTime": None, "location": None, "content": None, **fields}
+
+
+def announcement(**fields):
+    return {"kind": "announcement", "title": "院慶公告", "startDate": "2027-02-01", "endDate": "2027-02-10",
+            "content": "院慶活動請踴躍參加。", **fields}
+
+
+def save_entry(conn, login, entry_id=None, revision=None, month="2027-02", **fields):
+    return change(conn, login, action="save", month=month, entry={"id": entry_id, "revision": revision, **fields})
+
+
+def entry_of(result, entry_id):
+    return next((item for item in result["entries"] if item["id"] == entry_id), None)
+
+
+def history(conn, entry_id):
+    return [(action, actor, [item["field"] for item in changes]) for action, actor, changes in conn.execute("""
+        SELECT action, actor_employee_id, changes FROM hr.calendar_entry_change WHERE entry_id = %s ORDER BY change_id
+    """, (entry_id,)).fetchall()]
+
+
+def test_event_lifecycle(calendar_db):
+    conn = calendar_db
+    admin, login = admin_login(conn)
+    created = save_entry(conn, login, **event(title="　消防演練 ", location=" ", content=""))["entries"][0]
+    assert {key: created[key] for key in ("kind", "title", "startDate", "endDate", "startTime", "endTime", "location",
+                                          "content", "revision", "updatedBy")} == {
+        "kind": "event", "title": "消防演練", "startDate": "2027-02-04", "endDate": "2027-02-04", "startTime": None,
+        "endTime": None, "location": None, "content": None, "revision": 1, "updatedBy": name_of(conn, admin)}
+
+    timed = event(startTime="14:00", endTime="16:00", location="大禮堂", content="請各單位派員參加。\n記得帶識別證。")
+    updated = entry_of(save_entry(conn, login, created["id"], 1, **timed), created["id"])
+    assert (updated["startTime"], updated["endTime"], updated["location"], updated["content"], updated["revision"]) == (
+        "14:00", "16:00", "大禮堂", "請各單位派員參加。\n記得帶識別證。", 2)
+    assert entry_of(save_entry(conn, login, created["id"], 2, **timed), created["id"])["revision"] == 2
+
+    overnight = event(startDate="2027-01-30", endDate="2027-02-02", startTime="22:00", endTime="06:00")
+    moved = entry_of(save_entry(conn, login, created["id"], 2, **overnight), created["id"])
+    assert (moved["startDate"], moved["endDate"], moved["location"], moved["revision"]) == ("2027-01-30", "2027-02-02", None, 3)
+    assert [item["id"] for item in overview(conn, login, "2027-01")["entries"]] == [created["id"]]
+
+    assert change(conn, login, action="delete", id=created["id"], revision=3)["entries"] == []
+    assert history(conn, created["id"]) == [
+        ("created", admin, ["title", "startDate", "endDate"]),
+        ("updated", admin, ["startTime", "endTime", "location", "content"]),
+        ("updated", admin, ["startDate", "endDate", "startTime", "endTime", "location", "content"]),
+        ("deleted", admin, []),
+    ]
+
+
+def test_longest_period_is_366_days(calendar_db):
+    conn = calendar_db
+    _, login = admin_login(conn)
+    result = save_entry(conn, login, month="2027-01", **event(startDate="2027-01-01", endDate="2028-01-01"))
+    assert [(item["startDate"], item["endDate"]) for item in result["entries"]] == [("2027-01-01", "2028-01-01")]
+    assert save_entry(conn, login, **announcement(startDate="2027-01-01", endDate="2028-01-02")) == field(
+        "endDate", "期間最長 366 天。")
+
+
+def test_announcement_lifecycle(calendar_db):
+    conn = calendar_db
+    admin, login = admin_login(conn)
+    created = save_entry(conn, login, **announcement(title="院慶公告 "))["entries"][0]
+    assert {key: created[key] for key in ("kind", "title", "startDate", "endDate", "startTime", "endTime", "location",
+                                          "content", "revision")} == {
+        "kind": "announcement", "title": "院慶公告", "startDate": "2027-02-01", "endDate": "2027-02-10", "startTime": None,
+        "endTime": None, "location": None, "content": "院慶活動請踴躍參加。", "revision": 1}
+    updated = entry_of(save_entry(conn, login, created["id"], 1, **announcement(content="改為三月舉行。", endDate="2027-03-05")),
+                       created["id"])
+    assert (updated["content"], updated["endDate"], updated["revision"]) == ("改為三月舉行。", "2027-03-05", 2)
+    assert [item["id"] for item in overview(conn, login, "2027-03")["entries"]] == [created["id"]]
+    assert change(conn, login, action="delete", id=created["id"], revision=2)["entries"] == []
+    assert history(conn, created["id"]) == [
+        ("created", admin, ["title", "startDate", "endDate", "content"]),
+        ("updated", admin, ["endDate", "content"]),
+        ("deleted", admin, []),
+    ]
+
+
+@pytest.mark.parametrize("fields, expected", [
+    (event(title=""), field("title", "請填寫活動名稱，最多 40 字。")),
+    (event(title="　"), field("title", "請填寫活動名稱，最多 40 字。")),
+    (event(title="活" * 41), field("title", "請填寫活動名稱，最多 40 字。")),
+    (announcement(title="公" * 41), field("title", "請填寫公告標題，最多 40 字。")),
+    (event(startDate=""), field("startDate", "請選擇開始日期。")),
+    (event(startDate="2027-02-30"), field("startDate", "請選擇開始日期。")),
+    (event(endDate=None), field("endDate", "請選擇結束日期。")),
+    (event(startDate="2019-12-31"), field("startDate", RANGE)),
+    (event(endDate="2051-01-01"), field("endDate", RANGE)),
+    (event(startDate="2027-02-05", endDate="2027-02-04"), field("endDate", "結束日期不能早於開始日期。")),
+    (event(startDate="2027-01-01", endDate="2028-01-02"), field("endDate", "期間最長 366 天。")),
+    (event(startTime="08:05", endTime="09:00"), field("startTime", "請選擇開始時間。")),
+    (event(startTime="24:00", endTime="09:00"), field("startTime", "請選擇開始時間。")),
+    (event(startTime=8, endTime="09:00"), field("startTime", "請選擇開始時間。")),
+    (event(startTime=None, endTime="09:00"), field("startTime", "請選擇開始時間。")),
+    (event(startTime="08:00", endTime=None), field("endTime", "請選擇結束時間。")),
+    (event(startTime="08:00", endTime="9:00"), field("endTime", "請選擇結束時間。")),
+    (event(startTime="10:00", endTime="09:00"), field("endTime", "結束時間須晚於開始時間。")),
+    (event(startTime="10:00", endTime="10:00"), field("endTime", "結束時間須晚於開始時間。")),
+    (event(location="地" * 41), field("location", "地點最多 40 字。")),
+    (event(content="說" * 1001), field("content", "說明最多 1000 字。")),
+    (announcement(content=None), field("content", "請填寫公告內容，最多 1000 字。")),
+    (announcement(content="　\n"), field("content", "請填寫公告內容，最多 1000 字。")),
+    (announcement(content="公" * 1001), field("content", "請填寫公告內容，最多 1000 字。")),
+    (announcement(location="大禮堂"), GENERIC),
+    (announcement(startTime="08:00", endTime="09:00"), GENERIC),
+    (event(location=5), GENERIC),
+    (event(content=["說明"]), GENERIC),
+])
+def test_event_and_announcement_rules(calendar_db, fields, expected):
+    conn = calendar_db
+    _, login = admin_login(conn)
+    assert save_entry(conn, login, **fields) == expected
+    assert conn.execute("SELECT count(*) FROM hr.calendar_entry").fetchone()[0] == 0
+
+
+def test_entry_kind_is_kept(calendar_db):
+    conn = calendar_db
+    _, login = admin_login(conn)
+    day = holiday(save_holiday(conn, login, "小年夜", "2027-02-04"), "2027-02-04")
+    assert save_entry(conn, login, day["id"], 1, **event()) == GONE
+    drill = save_entry(conn, login, **event())["entries"][0]
+    assert save_entry(conn, login, drill["id"], 1, **announcement()) == GONE
+    assert save_holiday(conn, login, "改成節日", "2027-02-05", drill["id"], 1) == GONE
+    assert conn.execute("SELECT array_agg(kind ORDER BY entry_id) FROM hr.calendar_entry").fetchone()[0] == ["holiday", "event"]
+
+
+def test_event_permissions_and_revision(calendar_db):
+    conn = calendar_db
+    _, login = admin_login(conn)
+    plain_login = sign_in(conn, employee(conn, department(conn, None)))
+    assert save_entry(conn, plain_login, **event()) == FORBIDDEN
+    assert save_entry(conn, plain_login, **announcement()) == FORBIDDEN
+    drill = save_entry(conn, login, **event())["entries"][0]
+    save_entry(conn, login, drill["id"], 1, **event(title="改名"))
+    assert save_entry(conn, login, drill["id"], 1, **event(title="舊版")) == STALE
+    assert change(conn, login, action="delete", id=drill["id"], revision=1) == STALE
+    assert overview(conn, plain_login)["entries"][0]["title"] == "改名"
+
+
+def announcements(conn, login):
+    return conn.execute("SELECT hr.calendar_announcements(%s)", (login,)).fetchone()[0]
+
+
+def test_announcements_for_today(calendar_db):
+    conn = calendar_db
+    _, login = admin_login(conn)
+    today = datetime.now(TAIPEI).date()
+    month = today.strftime("%Y-%m")
+
+    def day(offset):
+        return (today + timedelta(days=offset)).isoformat()
+
+    def add(title, start, end, kind="announcement"):
+        fields = (announcement if kind == "announcement" else event)(title=title, startDate=start, endDate=end)
+        assert "status" not in save_entry(conn, login, month=month, **fields)
+        return conn.execute("SELECT entry_id FROM hr.calendar_entry WHERE title = %s", (title,)).fetchone()[0]
+
+    starts = add("今天開始", day(0), day(3))
+    add("今天結束", day(-5), day(0))
+    add("跨今天", day(-2), day(2))
+    add("昨天結束", day(-3), day(-1))
+    add("明天開始", day(1), day(4))
+    add("今天的活動", day(0), day(0), "event")
+    removed = add("已刪除", day(0), day(1))
+    change(conn, login, month=month, action="delete", id=removed, revision=1)
+
+    result = announcements(conn, login)
+    assert result["today"] == today.isoformat()
+    assert [item["title"] for item in result["announcements"]] == ["今天開始", "跨今天", "今天結束"]
+    assert result["announcements"][0] == {"id": starts, "title": "今天開始", "startDate": day(0), "endDate": day(3),
+                                          "content": "院慶活動請踴躍參加。"}
+
+    plain = employee(conn, department(conn, None))
+    plain_login = sign_in(conn, plain)
+    assert announcements(conn, plain_login) == result
+    conn.execute("UPDATE hr.employee SET employment_status = 'on_leave' WHERE employee_id = %s", (plain,))
+    assert announcements(conn, plain_login) == result
+    conn.execute("""
+        UPDATE hr.employee SET employment_status = 'resigned', resign_date = CURRENT_DATE WHERE employee_id = %s
+    """, (plain,))
+    assert announcements(conn, plain_login) == {"status": 401, "error": "請重新登入。"}
+    assert announcements(conn, token_hash()) == {"status": 401, "error": "請重新登入。"}
