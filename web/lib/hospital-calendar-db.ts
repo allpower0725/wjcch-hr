@@ -2,7 +2,7 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
-import type { CalendarRequest, CalendarResult } from "./hospital-calendar"
+import type { CalendarRequest, CalendarResult, HomeAnnouncements } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
 
 type Row = { body: CalendarResult }
@@ -53,5 +53,23 @@ export async function changeCalendar(mode: RosterMode, request: Exclude<Calendar
     }
   } catch {
     return unavailableChange
+  }
+}
+
+/**
+ * The announcements that run today, for the home page. A sign-in that ended, or a database that cannot be reached,
+ * leaves the home page without them rather than failing it.
+ */
+export async function readAnnouncements(mode: RosterMode): Promise<HomeAnnouncements | undefined> {
+  try {
+    const hash = await rosterSessionHash(mode)
+    if (!hash) return
+    const sql = "SELECT hr.calendar_announcements($1) AS body"
+    type Answer = { body: HomeAnnouncements | { status: number } }
+    const body = mode === "cloud-pilot" ? (await queryCloudPilot<Answer>(sql, [hash]))?.body
+      : (await rosterPool(mode).query<Answer>(sql, [hash])).rows[0].body
+    return body && "announcements" in body ? body : undefined
+  } catch {
+    return
   }
 }

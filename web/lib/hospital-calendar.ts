@@ -6,6 +6,13 @@ export const calendarLastMonth = lunarRange.last.slice(0, 7)
 export const calendarFirstYear = Number(calendarFirstMonth.slice(0, 4))
 export const calendarLastYear = Number(calendarLastMonth.slice(0, 4))
 export const holidayTitleLimit = 20
+export const entryTitleLimit = 40
+export const locationLimit = 40
+export const contentLimit = 1000
+/** An event or announcement runs at most this many days, both ends counted. */
+export const longestPeriodDays = 366
+export const calendarHours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"))
+export const calendarMinutes = ["00", "10", "20", "30", "40", "50"]
 export const hoursPerDay = 8
 
 export type CalendarKind = "holiday" | "event" | "announcement"
@@ -33,15 +40,38 @@ export type CalendarOverview = {
   entries: CalendarEntry[]
   result?: { added: number; skipped: number }
 }
-export type CalendarError = { status: number; error: string; field?: "title" | "startDate" }
+export type CalendarField = "title" | "startDate" | "endDate" | "startTime" | "endTime" | "location" | "content"
+export type FieldErrors = Partial<Record<CalendarField, string>>
+export type CalendarError = { status: number; error: string; field?: CalendarField }
 export type CalendarResult = CalendarOverview | CalendarError
 
-export type HolidayInput = { id: number | null; revision: number | null; kind: "holiday"; title: string; startDate: string }
+type Saved = { id: number | null; revision: number | null }
+export type HolidayInput = Saved & { kind: "holiday"; title: string; startDate: string }
+/** Times are both null for an all-day event. */
+export type EventInput = Saved & {
+  kind: "event"
+  title: string
+  startDate: string
+  endDate: string
+  startTime: string | null
+  endTime: string | null
+  location: string | null
+  content: string | null
+}
+export type AnnouncementInput = Saved & { kind: "announcement"; title: string; startDate: string; endDate: string; content: string }
+export type EntryInput = HolidayInput | EventInput | AnnouncementInput
 export type CalendarRequest =
   | { action: "read"; month: string }
-  | { action: "save"; month: string; entry: HolidayInput }
+  | { action: "save"; month: string; entry: EntryInput }
   | { action: "delete"; month: string; id: number; revision: number }
   | { action: "importHolidays"; month: string; year: number }
+
+/** An announcement that runs today, for the home page. */
+export type ActiveAnnouncement = { id: number; title: string; startDate: string; endDate: string; content: string }
+export type HomeAnnouncements = { today: string; announcements: ActiveAnnouncement[] }
+
+const fields: readonly CalendarField[] = ["title", "startDate", "endDate", "startTime", "endTime", "location", "content"]
+export const isCalendarField = (value: unknown): value is CalendarField => fields.includes(value as CalendarField)
 
 export type MonthStats = { days: number; holidays: number; sundays: number; saturdays: number; off: number; hours: number }
 
@@ -151,18 +181,109 @@ export function holidayFieldErrors(input: { title: string; startDate: string }) 
   return errors
 }
 
+export const entryMessages = {
+  eventTitle: `請填寫活動名稱，最多 ${entryTitleLimit} 字。`,
+  announcementTitle: `請填寫公告標題，最多 ${entryTitleLimit} 字。`,
+  startDate: "請選擇開始日期。",
+  endDate: "請選擇結束日期。",
+  range: holidayMessages.range,
+  order: "結束日期不能早於開始日期。",
+  period: `期間最長 ${longestPeriodDays} 天。`,
+  startTime: "請選擇開始時間。",
+  endTime: "請選擇結束時間。",
+  timeOrder: "結束時間須晚於開始時間。",
+  location: `地點最多 ${locationLimit} 字。`,
+  eventContent: `說明最多 ${contentLimit} 字。`,
+  announcementContent: `請填寫公告內容，最多 ${contentLimit} 字。`,
+}
+
+const daysBetween = (start: string, end: string) => (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000
+
+/** HH:MM with hours 00–23 and minutes on the 10-minute grid. */
+export const validCalendarTime = (value: unknown): value is string =>
+  typeof value === "string" && /^([01]\d|2[0-3]):[0-5]0$/.test(value)
+
+function periodErrors(startDate: string, endDate: string) {
+  const errors: FieldErrors = {}
+  if (!isoDate(startDate)) errors.startDate = entryMessages.startDate
+  else if (!validCalendarDate(startDate)) errors.startDate = entryMessages.range
+  if (!isoDate(endDate)) errors.endDate = entryMessages.endDate
+  else if (!validCalendarDate(endDate)) errors.endDate = entryMessages.range
+  else if (!errors.startDate && endDate < startDate) errors.endDate = entryMessages.order
+  else if (!errors.startDate && daysBetween(startDate, endDate) >= longestPeriodDays) errors.endDate = entryMessages.period
+  return errors
+}
+
+/** The event form's checks, the same as the database's; empty times count as unchosen unless the event is all day. */
+export function eventFieldErrors(input: {
+  title: string; startDate: string; endDate: string; allDay: boolean; startTime: string; endTime: string; location: string; content: string
+}) {
+  const errors: FieldErrors = {}
+  const length = textLength(input.title)
+  if (length < 1 || length > entryTitleLimit) errors.title = entryMessages.eventTitle
+  Object.assign(errors, periodErrors(input.startDate, input.endDate))
+  if (!input.allDay) {
+    if (!validCalendarTime(input.startTime)) errors.startTime = entryMessages.startTime
+    if (!validCalendarTime(input.endTime)) errors.endTime = entryMessages.endTime
+    else if (!errors.startTime && !errors.startDate && input.startDate === input.endDate && input.endTime <= input.startTime) {
+      errors.endTime = entryMessages.timeOrder
+    }
+  }
+  if (textLength(input.location) > locationLimit) errors.location = entryMessages.location
+  if (textLength(input.content) > contentLimit) errors.content = entryMessages.eventContent
+  return errors
+}
+
+export function announcementFieldErrors(input: { title: string; startDate: string; endDate: string; content: string }) {
+  const errors: FieldErrors = {}
+  const length = textLength(input.title)
+  if (length < 1 || length > entryTitleLimit) errors.title = entryMessages.announcementTitle
+  Object.assign(errors, periodErrors(input.startDate, input.endDate))
+  const content = textLength(input.content)
+  if (content < 1 || content > contentLimit) errors.content = entryMessages.announcementContent
+  return errors
+}
+
+const optionalText = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || typeof value === "string"
+const blankToNull = (value: string | null | undefined) => (value && trimText(value)) || null
+
+function parseEntry(entry: Record<string, unknown>, saved: Saved): EntryInput | undefined {
+  const { title, startDate, endDate, startTime, endTime, location, content } = entry
+  if (entry.kind === "holiday") {
+    if (typeof title !== "string" || typeof startDate !== "string") return
+    if (Object.keys(holidayFieldErrors({ title, startDate })).length) return
+    return { ...saved, kind: "holiday", title: trimText(title), startDate }
+  }
+  if (typeof title !== "string" || typeof startDate !== "string" || typeof endDate !== "string" || !optionalText(content)) return
+  if (entry.kind === "event") {
+    if (!optionalText(startTime) || !optionalText(endTime) || !optionalText(location)) return
+    const allDay = startTime == null && endTime == null
+    const errors = eventFieldErrors({ title, startDate, endDate, allDay, startTime: startTime ?? "", endTime: endTime ?? "",
+      location: location ?? "", content: content ?? "" })
+    if (Object.keys(errors).length) return
+    return { ...saved, kind: "event", title: trimText(title), startDate, endDate, startTime: allDay ? null : startTime ?? null,
+      endTime: allDay ? null : endTime ?? null, location: blankToNull(location), content: blankToNull(content) }
+  }
+  if (entry.kind === "announcement") {
+    if (location != null || startTime != null || endTime != null) return
+    if (Object.keys(announcementFieldErrors({ title, startDate, endDate, content: content ?? "" })).length) return
+    return { ...saved, kind: "announcement", title: trimText(title), startDate, endDate, content: trimText(content ?? "") }
+  }
+}
+
 export function parseCalendarRequest(value: unknown): CalendarRequest | undefined {
   if (!record(value) || !validCalendarMonth(value.month)) return
   const month = value.month
   if (value.action === "read") return { action: "read", month }
   if (value.action === "save") {
     const entry = value.entry
-    if (!record(entry) || entry.kind !== "holiday" || typeof entry.title !== "string" || typeof entry.startDate !== "string") return
+    if (!record(entry)) return
     const id = entry.id === null ? null : identifier(entry.id)
     const revision = entry.revision === null ? null : identifier(entry.revision)
     if (id === undefined || revision === undefined || (id === null) !== (revision === null)) return
-    if (Object.keys(holidayFieldErrors({ title: entry.title, startDate: entry.startDate })).length) return
-    return { action: "save", month, entry: { id, revision, kind: "holiday", title: trimText(entry.title), startDate: entry.startDate } }
+    const parsed = parseEntry(entry, { id, revision })
+    return parsed && { action: "save", month, entry: parsed }
   }
   if (value.action === "delete") {
     const id = identifier(value.id)
@@ -222,6 +343,11 @@ export function dateRangeLabel(start: string, end: string) {
 
 export function entriesOn(entries: CalendarEntry[], date: string) {
   return entries.filter((entry) => entry.startDate <= date && entry.endDate >= date)
+}
+
+/** A day gets a dot for each day an event runs, and only on the first day of an announcement, which may run for weeks. */
+export function dayHasMark(entries: CalendarEntry[], date: string) {
+  return entries.some((entry) => entry.kind === "event" ? entry.startDate <= date && entry.endDate >= date : entry.startDate === date)
 }
 
 export type AgendaItem = {

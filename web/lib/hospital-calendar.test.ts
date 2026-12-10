@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { calendarDayLabel, calendarSeason, dateRangeLabel, holidayFieldErrors, holidayRuns, holidayTheme,
-  initialCalendarDate, monthAgenda, monthStats, parseCalendarRequest, validCalendarDate, validCalendarMonth, yearStats,
-  type CalendarEntry, type CalendarOverview } from "./hospital-calendar"
+import { announcementFieldErrors, calendarDayLabel, calendarSeason, dateRangeLabel, dayHasMark, eventFieldErrors,
+  holidayFieldErrors, holidayRuns, holidayTheme, initialCalendarDate, monthAgenda, monthStats, parseCalendarRequest,
+  validCalendarDate, validCalendarMonth, yearStats, type CalendarEntry, type CalendarOverview } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
 
 const holidays2027 = nationalHolidays(2027).map((item) => item.date)
@@ -87,7 +87,7 @@ test("解析變更請求", () => {
     { action: "save", month: "2051-01", entry: { id: null, revision: null, kind: "holiday", title: "x", startDate: "2027-02-04" } },
     { action: "save", month: "2027-02", entry: { id: null, revision: null, kind: "holiday", title: "節".repeat(21), startDate: "2027-02-04" } },
     { action: "save", month: "2027-02", entry: { id: null, revision: null, kind: "holiday", title: "x", startDate: "2027-02-30" } },
-    { action: "save", month: "2027-02", entry: { id: null, revision: null, kind: "event", title: "x", startDate: "2027-02-04" } },
+    { action: "save", month: "2027-02", entry: { id: null, revision: null, kind: "other", title: "x", startDate: "2027-02-04" } },
     { action: "save", month: "2027-02", entry: { id: 1.5, revision: 1, kind: "holiday", title: "x", startDate: "2027-02-04" } },
     { action: "save", month: "2027-02", entry: { id: 1, revision: null, kind: "holiday", title: "x", startDate: "2027-02-04" } },
     { action: "delete", month: "2027-02", id: "7", revision: 1 },
@@ -146,4 +146,76 @@ test("本月事項依日期排列，連續節日合併，跨月事項列入", ()
     ["holiday", "2027-02-28", "2027-02-28", "和平紀念日"],
   ])
   assert.deepEqual(monthAgenda({ ...overview, month: "2027-03", entries: [] }), [])
+})
+
+const RANGE = "日期須在 2020 至 2050 年之間。"
+
+test("活動欄位訊息", () => {
+  const ok = { title: "　消防演練 ", startDate: "2027-02-04", endDate: "2027-02-04", allDay: false, startTime: "14:00",
+    endTime: "16:00", location: "大禮堂", content: "" }
+  assert.deepEqual(eventFieldErrors(ok), {})
+  assert.deepEqual(eventFieldErrors({ ...ok, allDay: true, startTime: "", endTime: "" }), {})
+  assert.deepEqual(eventFieldErrors({ ...ok, title: "　", startDate: "", endDate: "2027-02-30", startTime: "", endTime: "08:05",
+    location: "地".repeat(41), content: "說".repeat(1001) }), {
+    title: "請填寫活動名稱，最多 40 字。", startDate: "請選擇開始日期。", endDate: "請選擇結束日期。", startTime: "請選擇開始時間。",
+    endTime: "請選擇結束時間。", location: "地點最多 40 字。", content: "說明最多 1000 字。",
+  })
+  assert.deepEqual(eventFieldErrors({ ...ok, title: "活".repeat(41) }), { title: "請填寫活動名稱，最多 40 字。" })
+  assert.deepEqual(eventFieldErrors({ ...ok, startTime: "10:00", endTime: "10:00" }), { endTime: "結束時間須晚於開始時間。" })
+  assert.deepEqual(eventFieldErrors({ ...ok, startTime: "24:00" }), { startTime: "請選擇開始時間。" })
+  assert.deepEqual(eventFieldErrors({ ...ok, endDate: "2027-02-05", startTime: "22:00", endTime: "06:00" }), {})
+  assert.deepEqual(eventFieldErrors({ ...ok, startDate: "2027-02-05" }), { endDate: "結束日期不能早於開始日期。" })
+  assert.deepEqual(eventFieldErrors({ ...ok, allDay: true, startDate: "2027-01-01", endDate: "2028-01-01" }), {})
+  assert.deepEqual(eventFieldErrors({ ...ok, allDay: true, startDate: "2027-01-01", endDate: "2028-01-02" }),
+    { endDate: "期間最長 366 天。" })
+  assert.deepEqual(eventFieldErrors({ ...ok, allDay: true, startDate: "2019-12-31", endDate: "2051-01-01" }),
+    { startDate: RANGE, endDate: RANGE })
+})
+
+test("公告欄位訊息", () => {
+  const ok = { title: "春節門診公告", startDate: "2026-12-30", endDate: "2027-01-02", content: "春節期間門診時間調整。\n請留意。" }
+  assert.deepEqual(announcementFieldErrors(ok), {})
+  assert.deepEqual(announcementFieldErrors({ title: "公".repeat(41), startDate: "2027-02-04", endDate: "", content: "　\n" }), {
+    title: "請填寫公告標題，最多 40 字。", endDate: "請選擇結束日期。", content: "請填寫公告內容，最多 1000 字。",
+  })
+  assert.deepEqual(announcementFieldErrors({ ...ok, content: "公".repeat(1001) }), { content: "請填寫公告內容，最多 1000 字。" })
+  assert.deepEqual(announcementFieldErrors({ ...ok, content: "公".repeat(1000) }), {})
+})
+
+test("解析活動與公告", () => {
+  const timed = { id: null, revision: null, kind: "event", title: " 消防演練 ", startDate: "2027-02-04", endDate: "2027-02-04",
+    startTime: "14:00", endTime: "16:00", location: " ", content: "　帶識別證 " }
+  assert.deepEqual(parseCalendarRequest({ action: "save", month: "2027-02", entry: timed }), {
+    action: "save", month: "2027-02", entry: { id: null, revision: null, kind: "event", title: "消防演練", startDate: "2027-02-04",
+      endDate: "2027-02-04", startTime: "14:00", endTime: "16:00", location: null, content: "帶識別證" },
+  })
+  assert.deepEqual(parseCalendarRequest({ action: "save", month: "2027-02", entry: {
+    id: 4, revision: 2, kind: "event", title: "院慶", startDate: "2027-02-04", endDate: "2027-02-06", startTime: null, endTime: null,
+  } }), {
+    action: "save", month: "2027-02", entry: { id: 4, revision: 2, kind: "event", title: "院慶", startDate: "2027-02-04",
+      endDate: "2027-02-06", startTime: null, endTime: null, location: null, content: null },
+  })
+  const notice = { id: 3, revision: 2, kind: "announcement", title: "公告", startDate: "2027-02-01", endDate: "2027-02-10", content: " 內容 " }
+  assert.deepEqual(parseCalendarRequest({ action: "save", month: "2027-02", entry: notice }), {
+    action: "save", month: "2027-02", entry: { id: 3, revision: 2, kind: "announcement", title: "公告", startDate: "2027-02-01",
+      endDate: "2027-02-10", content: "內容" },
+  })
+
+  const rejected: unknown[] = [
+    { ...timed, endDate: undefined }, { ...timed, endTime: null }, { ...timed, startTime: "14:05" }, { ...timed, location: 5 },
+    { ...timed, content: ["說明"] }, { ...timed, id: 1 }, { ...notice, location: "大禮堂" }, { ...notice, startTime: "08:00" },
+    { ...notice, content: undefined }, { ...notice, content: "　" },
+  ]
+  for (const entry of rejected) {
+    assert.equal(parseCalendarRequest({ action: "save", month: "2027-02", entry }), undefined, JSON.stringify(entry))
+  }
+})
+
+test("小圓點：活動期間每天與公告開始日", () => {
+  const longDrill = { ...drill, startDate: "2027-02-03", endDate: "2027-02-05" }
+  assert.equal(dayHasMark([longDrill], "2027-02-04"), true)
+  assert.equal(dayHasMark([longDrill], "2027-02-06"), false)
+  assert.equal(dayHasMark([notice], "2027-01-25"), true)
+  assert.equal(dayHasMark([notice], "2027-01-26"), false)
+  assert.equal(dayHasMark([], "2027-01-25"), false)
 })
