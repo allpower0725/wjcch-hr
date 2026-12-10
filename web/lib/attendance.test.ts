@@ -122,7 +122,8 @@ test("requests open only where they make sense", () => {
   assert.deepEqual(blocked(missing), { correction: null, change: "只能調整明天以後的班次。", leave: null })
   assert.equal(blocked(day(work())).correction, "上下班打卡都正常，不需補打卡。")
   assert.equal(blocked(day(work({ in: { state: "late", at: "x", minutes: 5 } }))).correction, null)
-  assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction, "班次結束 30 分鐘後才能申請。")
+  assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction,
+    "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。")
   assert.equal(blocked(day(work({ phase: "syncing", out: { state: "syncing" } }))).correction,
     "打卡資料同步中，同步完成後才能申請。")
   assert.equal(blocked(missing, true).correction, "您不需打卡，不需補打卡。")
@@ -133,6 +134,27 @@ test("requests open only where they make sense", () => {
     { correction: "這天沒有上班班次，不需補打卡。", change: null, leave: "這天是休假，不需請假。" })
   assert.deepEqual(blocked({ date: "2026-12-12", punches: [] }),
     { correction: "這天沒有上班班次，不需補打卡。", change: "這天沒有已生效的班表。", leave: "這天沒有已生效的班表。" })
+})
+
+test("punch corrections open within the period, for a late clock-in at once and for pending cases", () => {
+  const today = "2026-12-10"
+  const correction = (target: AttendanceDay) => dayActions(target, today, false, true).correction
+  assert.equal(correction(day(work({ out: { state: "missing" } }), "2026-10-31")), "只能申請本月與上個月的補打卡。")
+  assert.equal(correction(day(work({ out: { state: "missing" } }), "2026-11-01")), null)
+  const lateOpen = day(work({ phase: "open", in: { state: "late", at: "x", minutes: 12 }, out: { state: "pending" } }))
+  assert.equal(correction(lateOpen), null)
+  const afternoon = day(work({ phase: "open", in: { state: "pending" }, out: { state: "early", at: "y", minutes: 200 } }))
+  assert.equal(correction(afternoon), "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。")
+  assert.equal(correction(day(work({ phase: "syncing", in: { state: "late", at: "x", minutes: 3 }, out: { state: "syncing" } }))), null)
+  assert.equal(correction(day(work({ out: { state: "missing", pendingCaseId: "8" } }))), null)
+  assert.equal(correction(day(work({ in: { state: "ok", at: "x", pendingCaseId: "8" } }))), null)
+  const fixed = day(work({ in: { state: "ok", at: "2026-12-09T07:58:00+08:00", corrected: true, punchedAt: "2026-12-09T08:06:00+08:00" } }))
+  assert.deepEqual(dayIssues(fixed), [])
+  assert.equal(correction(fixed), "已核准補打卡，不需再補打卡。")
+  assert.match(daySummary(fixed, false), /補打卡/)
+  const stillLate = day(work({ in: { state: "late", at: "x", minutes: 2, corrected: true } }))
+  assert.deepEqual(dayIssues(stillLate), ["late"])
+  assert.equal(correction(stillLate), "已核准補打卡，不需再補打卡。")
 })
 
 test("a month opens on today, its last day when past, or its first day when ahead", () => {

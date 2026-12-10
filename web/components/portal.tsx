@@ -1,10 +1,10 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, Fingerprint, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { attendanceFeature, calendarFeature, canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
+import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
   punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import type { HomeAnnouncements } from "../lib/hospital-calendar"
@@ -15,7 +15,7 @@ type PortalIdentity = { employee: PortalEmployee }
 const featureIcons = {
   clock: Clock3, calendar: CalendarDays, calendarHeart: CalendarHeart, clipboard: ClipboardList, user: UserRound,
   chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
-  scan: ScanSearch,
+  scan: ScanSearch, fingerprint: Fingerprint,
 }
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
@@ -100,7 +100,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === attendanceFeature || feature === rosterFeature || feature === calendarFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
+      prefetch={feature === attendanceFeature || feature === correctionFeature || feature === rosterFeature || feature === calendarFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
         feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
         feature === featureAccessFeature || feature === employeeMaintenanceFeature || feature === punchRosterFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
@@ -136,6 +136,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             <h2 id="personal-title">個人服務</h2>
             <div className="feature-grid">
               <FeatureCard feature={attendanceFeature} />
+              <FeatureCard feature={correctionFeature} />
               <FeatureCard feature={rosterFeature} />
               <FeatureCard feature={calendarFeature} />
             </div>

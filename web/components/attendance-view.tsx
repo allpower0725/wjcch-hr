@@ -100,6 +100,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
               <li>多段時段的班次只看第一段開始與最後一段結束，中間休息不必打卡。其餘打卡列為其他打卡。</li>
               <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。</li>
               <li>班次結束 30 分鐘後才判定缺卡，之後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
+              <li>補打卡核准後，該端以補打卡時間判定，原本判為該端的打卡改列其他打卡。</li>
             </ul>
           </CollapsiblePanel>
         </Collapsible>
@@ -225,13 +226,18 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
         <ul className={styles.actions} aria-label="申請">
           {actions.map(({ action, label, icon: Sign }) => {
             const reason = blocked[action]
+            const content = <><Sign size={18} aria-hidden="true" /><span>{label}</span></>
             return (
               <li key={action}>
-                <Button className={buttons.basic} data-tone="primary" disabled={Boolean(reason)} focusableWhenDisabled
-                  aria-describedby={reason ? `${id}-${action}` : undefined}
-                  onClick={() => setNotice(`${label}功能開發中，完成後即可從這裡申請。`)}>
-                  <Sign size={18} aria-hidden="true" /><span>{label}</span>
-                </Button>
+                {action === "correction" && !reason
+                  ? <Button className={buttons.basic} data-tone="primary" render={<PortalLink href={`/corrections?date=${date}`} />}>
+                    {content}
+                  </Button>
+                  : <Button className={buttons.basic} data-tone="primary" disabled={Boolean(reason)} focusableWhenDisabled
+                    aria-describedby={reason ? `${id}-${action}` : undefined}
+                    onClick={() => setNotice(`${label}功能開發中，完成後即可從這裡申請。`)}>
+                    {content}
+                  </Button>}
                 {reason && <p id={`${id}-${action}`} className={styles.reason}>{reason}</p>}
               </li>
             )
@@ -243,11 +249,16 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
   )
 }
 
+/** One end as judged: an approved correction says so with the punch it replaced, a pending one is marked. */
 function Endpoint({ point, date }: { point: AttendanceEndpoint; date: string }) {
   return (
     <span className={styles.endpoint}>
+      {point.corrected && <span>補打卡</span>}
       {point.at && <time dateTime={point.at}>{clock(point.at, date)}</time>}
       <span className={styles.state} data-tone={endpointTone(point)}>{endpointLabel(point)}</span>
+      {point.corrected && point.punchedAt && <span className={styles.state} data-tone="neutral">
+        原打卡 <time dateTime={point.punchedAt}>{clock(point.punchedAt, date)}</time></span>}
+      {point.pendingCaseId && <span className={styles.state} data-tone="notice">補打卡簽核中</span>}
     </span>
   )
 }

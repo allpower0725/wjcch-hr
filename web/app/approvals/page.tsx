@@ -1,9 +1,13 @@
 import type { Metadata } from "next"
+import type { ReactNode } from "react"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
+import { ApprovalEvents } from "../../components/approval-events"
+import { ApprovalTypeTabs } from "../../components/approval-type-tabs"
+import { CorrectionApprovals, CorrectionReviewCase } from "../../components/correction-approvals"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { ApprovalAction, ApprovalMonthNavigation, ApprovalSteps } from "../../components/roster-approval-actions"
@@ -12,11 +16,12 @@ import { RosterUnitSelect } from "../../components/roster-unit-select"
 import { AppShell } from "../../components/shell"
 import { rosterApprovalFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
-import { approvalActionLabels, approvalCaseId, approvalRoleLabel, approvalStatusLabels,
-  type ApprovalEvent, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../lib/roster-approval"
+import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure } from "../../lib/punch-correction"
+import { approvalCases } from "../../lib/punch-correction-db"
+import { approvalCaseId, approvalRoleLabel, approvalStatusLabels, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { offsetMonth } from "../../lib/roster-calendar"
-import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
 import panel from "../../components/roster-workspace.module.css"
 import styles from "../../components/roster-approval.module.css"
@@ -27,6 +32,12 @@ const timestamp = new Intl.DateTimeFormat("zh-TW", {
 const unavailable = { status: 503, error: "暫時無法讀取班表簽核。" }
 const noticeLabel = "院級知會"
 const inboxTitle = "班表簽核與知會"
+const correctionsUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取補打卡簽核。" }
+
+/** What waits on the viewer in a month of rosters: units ready to send and cases at their step, not notices. */
+const rosterWaiting = (index: ReviewIndex) =>
+  index.units.filter((unit) => unit.status === "ready").length +
+  index.cards.filter((card) => !card.notice && card.status === "submitted").length
 
 export async function generateMetadata({ searchParams }: PageProps<"/approvals">): Promise<Metadata> {
   const { case: caseId, from } = await searchParams
@@ -40,7 +51,8 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const identity = await currentLineTestIdentity(mode)
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
-  const { case: caseId, month: requestedMonth, unit, date, from } = await searchParams
+  const { case: caseId, month: requestedMonth, unit, date, from, type } = await searchParams
+  if (type !== undefined && type !== "roster" && type !== "corrections") notFound()
   const fromInbox = approvalCaseId(caseId) && from === "inbox"
   const title = fromInbox ? inboxTitle : rosterApprovalFeature.title
   const identitySwitch = await rosterSwitchView(mode)
@@ -56,13 +68,63 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const today = taipeiDate()
   const defaultMonth = requestedMonth ?? offsetMonth(today.slice(0, 7), 1)
   const employeeNo = identity.employee.employeeNo
+  const readIndex = () => rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month: defaultMonth }, employeeNo).catch(() => unavailable)
+  const shell = (back: string, backLabel: string, children: ReactNode) => (
+    <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
+      <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
+        <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
+          <header className={panel.pageHeader}>
+            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={backLabel}>
+              <ArrowLeft size={22} aria-hidden="true" />
+            </Button>
+            <h1 className={panel.title}>{rosterApprovalFeature.title}</h1>
+          </header>
+          {children}
+        </div>
+      </AnimatedMain>
+    </AppShell>
+  )
+
+  // A punch correction a manager opened from the 補打卡 tab; the database decides who may see it.
+  if (type === "corrections" && caseId) {
+    const correction = await approvalCases<CorrectionCase>(mode, { action: "approvalCase", caseId }).catch(() => correctionsUnavailable)
+    if ("error" in correction && correction.status === 401) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
+    if ("error" in correction && correction.status !== 503) notFound()
+    return shell("/approvals?type=corrections", `返回${rosterApprovalFeature.title}`, "error" in correction
+      ? <p className="notice error" role="alert">{correction.error}</p>
+      : <CorrectionReviewCase detail={correction} />)
+  }
+
+  // Without a choice, the page opens on 補打卡 only when that is the one kind with work waiting.
+  const plain = !caseId && requestedMonth === undefined && unit === undefined && date === undefined
+  const [indexFirst, inbox] = type === "corrections" || (type === undefined && plain)
+    ? await Promise.all([
+      readIndex(),
+      approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => correctionsUnavailable),
+    ])
+    : [undefined, undefined]
+  if (indexFirst && ("error" in indexFirst ? indexFirst.status === 403 || indexFirst.status === 404 : !indexFirst.canOpen)) notFound()
+  if (inbox && "error" in inbox && inbox.status === 401) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
+  const counts = {
+    roster: indexFirst && !("error" in indexFirst) ? rosterWaiting(indexFirst) : 0,
+    corrections: inbox && !("error" in inbox) ? inbox.waiting.length : 0,
+  }
+  if (type === "corrections" || (type === undefined && plain && counts.roster === 0 && counts.corrections > 0)) {
+    return shell("/", "返回工作台", <>
+      <ApprovalTypeTabs current="corrections" counts={counts} />
+      {inbox && "error" in inbox ? <p className="notice error" role="alert">{inbox.error}</p>
+        : inbox && <CorrectionApprovals inbox={inbox} />}
+    </>)
+  }
+
   const details = caseId
     ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId }, employeeNo).catch(() => unavailable)
     : null
   const readHomeWorkspace = () => readRosterWorkspace(mode, employeeNo, null).catch(() => undefined)
-  const [list, initialWorkspace] = await Promise.all([
-    caseId ? null : rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month: defaultMonth }, employeeNo).catch(() => unavailable),
+  const [list, initialWorkspace, correctionsWaiting] = await Promise.all([
+    caseId ? null : indexFirst ?? readIndex(),
     !caseId && unit === undefined ? readHomeWorkspace() : undefined,
+    caseId ? 0 : inbox ? counts.corrections : correctionCount(mode),
   ])
   if ((list && ("error" in list ? list.status === 403 || list.status === 404 : !list.canOpen)) ||
       (details && "error" in details && (details.status === 403 || details.status === 404))) notFound()
@@ -102,6 +164,10 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
             </Button>
             <h1 className={panel.title}>{title}</h1>
           </header>
+          {!caseId && <ApprovalTypeTabs current="roster" counts={{
+            roster: index ? rosterWaiting(index) : 0,
+            corrections: correctionsWaiting,
+          }} />}
           {!fromInbox && (selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
             {selected && <RosterUnitSelect units={units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />}
             {!caseId ? <ApprovalMonthNavigation key={month} month={month} unitId={selected?.id} />
@@ -117,6 +183,12 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       </AnimatedMain>
     </AppShell>
   )
+}
+
+/** How many punch corrections wait on the viewer, for the 補打卡 tab; none when they cannot be read. */
+async function correctionCount(mode: RosterMode) {
+  const inbox = await approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => null)
+  return inbox && !("error" in inbox) ? inbox.waiting.length : 0
 }
 
 function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex; month: string }) {
@@ -194,36 +266,8 @@ function ApprovalCase({ detail, showSummary }: { detail: ReviewCase; showSummary
       </section>
       <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-events-title">
         <h2 className={styles.title} id="approval-events-title">處理紀錄</h2>
-        <ul className={styles.items}>
-          {groupApprovalEvents(detail.events).map(({ event, approval }) => {
-            const singleOperation = approval?.at === event.at
-            const label = approval ? (singleOperation ? "送出並核准" : "送出與核准") : approvalActionLabels[event.action]
-            return <li key={event.id} className={styles.item}>
-              <strong>{label} · {event.actor}</strong>
-              {event.operatedBy && <p>由 {event.operatedBy}{event.operatorNo && `（${event.operatorNo}）`} 以 {event.actor} 身分操作</p>}
-              <p>{approval && !singleOperation && "送出 "}{timestamp.format(new Date(event.at))}{event.reason && ` · ${event.reason}`}</p>
-              {approval && (!singleOperation || approval.reason) && <p>
-                {singleOperation ? "核准意見" : `核准 ${timestamp.format(new Date(approval.at))}`}
-                {approval.reason && ` · ${approval.reason}`}
-              </p>}
-            </li>
-          })}
-        </ul>
+        <ApprovalEvents events={detail.events} />
       </section>
     </>
   )
-}
-
-function groupApprovalEvents(events: ApprovalEvent[]) {
-  const entries: { event: ApprovalEvent; approval?: ApprovalEvent }[] = []
-  for (const event of events) {
-    const previous = entries.at(-1)
-    if (previous && !previous.approval && previous.event.action === "submit" && event.action === "approve" &&
-        event.actorId !== undefined && previous.event.actorId === event.actorId && previous.event.operatorId === event.operatorId) {
-      previous.approval = event
-    } else {
-      entries.push({ event })
-    }
-  }
-  return entries
 }

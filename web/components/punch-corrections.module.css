@@ -1,0 +1,451 @@
+.layout {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+/* Month heading: what is left to correct and what is being approved, with the page's picture beside them. */
+.hero {
+  container: corrections-hero / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, #eaf3ff 0 38%, transparent 39%),
+    var(--white);
+}
+
+.heroText {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.month {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+
+.stats > div {
+  display: grid;
+  gap: 0;
+}
+
+.stats dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.big {
+  color: var(--blue-hover);
+  font-size: 2.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.breakdown {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.art {
+  inline-size: clamp(5.5rem, 28cqi, 9rem);
+  block-size: auto;
+}
+
+/* With large text the figures take the whole width and the picture moves under them. */
+@container corrections-hero (inline-size < 16rem) {
+  .heroText {
+    grid-column: 1 / -1;
+  }
+
+  .art {
+    grid-column: 1 / -1;
+    justify-self: end;
+    inline-size: 6rem;
+  }
+}
+
+/* Previous and next month keep their touch size; the words drop when the row is narrow. */
+.toolbar {
+  container: corrections-toolbar / inline-size;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.navButton {
+  min-inline-size: 48px;
+}
+
+@container corrections-toolbar (inline-size < 18rem) {
+  .navText {
+    display: none;
+  }
+}
+
+.lists {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.section {
+  display: grid;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.625rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.items {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each item leads with its icon and title; the rest reads as secondary lines, and the action wraps under them when narrow. */
+.item {
+  container: correction-item / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.375rem 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: #f8fbff;
+  overflow-wrap: anywhere;
+}
+
+.itemIcon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  background: #eaf3ff;
+  color: var(--blue-hover);
+}
+
+.item[data-tone="issue"] .itemIcon {
+  background: #fceeee;
+  color: #882d32;
+}
+
+.itemBody {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.itemTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.itemMeta {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.itemAction {
+  align-self: center;
+}
+
+@container correction-item (inline-size < 24rem) {
+  .itemAction {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 0.125rem 0.625rem;
+  border-radius: 1rem;
+  background: #e9edf2;
+  color: #44576b;
+  font-size: var(--text-small);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge[data-tone="ok"] {
+  background: #e3f2e8;
+  color: #1d6236;
+}
+
+.badge[data-tone="issue"] {
+  background: #fceeee;
+  color: #882d32;
+}
+
+.badge[data-tone="notice"] {
+  background: #fff0e0;
+  color: #7a4300;
+}
+
+.warning {
+  margin: 0;
+  color: #842e34;
+  font-weight: 650;
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding-block: 0.5rem;
+  color: var(--muted);
+  font-weight: 650;
+  text-align: center;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.emptyArt {
+  inline-size: 7.5rem;
+  block-size: auto;
+}
+
+.status:empty {
+  display: none;
+}
+
+/* The application dialog: tall enough on a phone to keep the form and its route in view. */
+.dialog[data-presentation="sheet"] {
+  --dialog-limit: calc(var(--visual-viewport-height, 100vh) * 0.94);
+}
+
+.context {
+  display: grid;
+  gap: 0.125rem;
+  margin-block-start: 0.375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.context p {
+  margin: 0;
+}
+
+.context p + p {
+  color: var(--muted);
+}
+
+.result {
+  margin-block: 0.5rem 0.75rem;
+}
+
+.ends {
+  display: grid;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.endRow {
+  display: grid;
+  gap: 0.25rem 0.5rem;
+  min-inline-size: 0;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+}
+
+.endRow[data-invalid] {
+  border-color: #a43d41;
+  background: #fff7f6;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 3rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.check:has([data-disabled]) {
+  color: var(--muted);
+}
+
+.judged {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+/* Each part of the time is at least a 48 CSS px target, and the parts wrap rather than overflow with very large text. */
+.time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem;
+  inline-size: auto;
+  min-block-size: 3rem;
+  padding: 0.125rem 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.time [data-slot="time-input-segment"]:not([data-type="literal"]) {
+  inline-size: max(calc(2ch + 0.5rem), 48px);
+  min-block-size: 46px;
+  text-align: center;
+}
+
+.time[data-invalid],
+.endRow[data-invalid] .time {
+  border-color: #a43d41;
+  box-shadow: 0 0 0 1px #a43d41;
+}
+
+.dayNote {
+  padding: 0.125rem 0.5rem;
+  border-radius: 1rem;
+  background: #fff0e0;
+  color: #7a4300;
+  font-weight: 650;
+}
+
+.route {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.875rem;
+  background: #f5f9fe;
+}
+
+.routeSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routeSteps > li + li::before {
+  content: "→";
+  margin-inline-end: 0.375rem;
+  color: var(--muted);
+}
+
+/* Case details: the facts of the request line up in one column of values. */
+.facts {
+  container: correction-facts / inline-size;
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 0.375rem 0.75rem;
+  margin: 0;
+}
+
+.facts > div {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 22rem) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .facts > div + div > dt {
+    margin-block-start: 0.375rem;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.actions > p {
+  flex-basis: 100%;
+}
+
+@media (forced-colors: active) {
+  .badge,
+  .dayNote,
+  .itemIcon {
+    border: 1px solid CanvasText;
+  }
+}

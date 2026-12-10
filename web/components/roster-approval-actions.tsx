@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { Check, ChevronLeft, ChevronRight, CornerUpLeft, Send, Undo2, X } from "lucide-react"
+import { Ban, Check, ChevronLeft, ChevronRight, CornerUpLeft, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
@@ -26,6 +26,7 @@ import styles from "./roster-approval.module.css"
 const actionIcons: Partial<Record<ApprovalPost["action"], typeof Send>> = {
   approve: Check,
   return: CornerUpLeft,
+  reject: Ban,
   returnMember: CornerUpLeft,
   memberWithdraw: Undo2,
 }
@@ -41,19 +42,34 @@ const actionDescription: Record<ApprovalPost["action"], string> = {
   reject: "結束本案件並保留紀錄，原單位可重新編排。",
 }
 
+/** A review of a shared approval case such as a punch correction, sent to /api/approvals. */
+export type CaseReview = {
+  action: "approvalReview"
+  caseId: string
+  decision: "approve" | "return" | "reject"
+  position: number
+  reason: string
+  hospitalAction?: HospitalAction
+}
+
 const hospitalActions: { value: HospitalAction; label: string; recipientLabel: string; description: string }[] = [
   { value: "approve", label: "院級簽核", recipientLabel: "簽核人", description: "院級核准後生效" },
   { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
-export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject, outlined }: {
-  request: ApprovalPost
+export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject, outlined,
+  endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
+  request: ApprovalPost | CaseReview
   disabled?: boolean
   late?: boolean
   needsHospitalAction?: boolean
   hospitalRecipient?: HospitalRecipient | null
   subject?: string
   outlined?: boolean
+  /** Where the action is sent; noun names the work in progress and error messages; description replaces the default. */
+  endpoint?: string
+  noun?: string
+  description?: string
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -66,8 +82,8 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   const [error, setError] = useState("")
   const lock = useRef(false)
   const pending = inFlight || refreshing
-  const action = request.action
-  const approveOnSubmit = action === "aggregate" && request.approveOnSubmit === true
+  const action = request.action === "approvalReview" ? request.decision : request.action
+  const approveOnSubmit = request.action === "aggregate" && request.approveOnSubmit === true
   const label = approveOnSubmit ? "送出並核准" : approvalActionLabels[action]
   const primary = action === "memberSubmit" || action === "aggregate" || action === "approve"
   const Icon = actionIcons[action] ?? Send
@@ -99,24 +115,25 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
     if ("reason" in operation || (operation.action === "aggregate" && operation.approveOnSubmit)) {
       operation = { ...operation, reason: reason.trim() }
     }
-    if ((operation.action === "approve" || operation.action === "aggregate") && chooseHospitalAction && hospitalAction) {
+    if ((action === "approve" || action === "aggregate") && chooseHospitalAction && hospitalAction &&
+        (operation.action === "approve" || operation.action === "aggregate" || operation.action === "approvalReview")) {
       operation = { ...operation, hospitalAction }
     }
     lock.current = true
     setInFlight(true)
     setError("")
     try {
-      const response = await fetch("/api/roster/approval", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", [rosterIdentityHeader]: rosterIdentity },
         body: JSON.stringify(operation),
       })
       const result = await response.json().catch(() => null)
-      if (!response.ok || !result) throw new Error(result?.error || "暫時無法處理班表簽核。")
+      if (!response.ok || !result) throw new Error(result?.error || `暫時無法處理${noun}。`)
       resetDialog()
       startRefresh(() => router.refresh())
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "暫時無法處理班表簽核。")
+      setError(problem instanceof Error ? problem.message : `暫時無法處理${noun}。`)
     } finally {
       lock.current = false
       setInFlight(false)
@@ -129,9 +146,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       if (next) setOpen(true)
       else resetDialog()
     }}>
-      <LoadingFeedback message={pending ? "正在處理班表簽核…" : undefined} />
+      <LoadingFeedback message={pending ? `正在處理${noun}…` : undefined} />
       <DialogTrigger render={<Button />} type="button" className={outlined ? buttons.basic : styles.action}
-        data-primary={outlined ? undefined : primary} data-tone={outlined ? (primary ? "primary" : "neutral") : undefined}
+        data-primary={outlined ? undefined : primary} data-tone={outlined ? (primary ? "primary" : action === "reject" ? "danger" : "neutral") : undefined}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
         disabled={disabled || pending}>
         {outlined ? <><Icon size={17} aria-hidden="true" /><span>{label}</span></> : label}
@@ -139,9 +156,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
         {subject && <p className={styles.subject}>{subject}</p>}
-        <DialogDescription>{approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action]}
+        <DialogDescription>{description ?? (approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action])}
           {late && " 本次送出會標示為逾期。"}</DialogDescription>
-        <form method="post" action="/api/roster/approval" onSubmit={submit} className={styles.stack}
+        <form method="post" action={endpoint} onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
           {chooseHospitalAction && <Field>
             <FieldLabel className={panel.label}>院級動作<span className="required-mark" aria-hidden="true">*</span></FieldLabel>

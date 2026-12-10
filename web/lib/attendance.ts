@@ -1,6 +1,17 @@
 /** What the database decided about one end of a shift. */
 export type EndpointState = "ok" | "late" | "early" | "pending" | "syncing" | "missing" | "no_account"
-export type AttendanceEndpoint = { state: EndpointState; at?: string; minutes?: number }
+/**
+ * corrected: the end is an approved 補打卡 at `at`, and punchedAt the punch judged for it before, if any. pendingCaseId:
+ * a 補打卡 for this end is being approved.
+ */
+export type AttendanceEndpoint = {
+  state: EndpointState
+  at?: string
+  minutes?: number
+  corrected?: boolean
+  punchedAt?: string
+  pendingCaseId?: string
+}
 
 /** upcoming: before the start; open: until 30 minutes after the end; syncing: a device has not reported since. */
 export type ShiftPhase = "upcoming" | "open" | "syncing" | "closed"
@@ -175,14 +186,23 @@ export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   if (exempt) return `${name}，免打卡`
   if (!shift.in || !shift.out) return `${name}，未設定時段`
   if (shift.phase === "upcoming") return `${name}，尚未開始`
-  return `${name}，上班${endpointLabel(shift.in)}，下班${endpointLabel(shift.out)}`
+  const said = (point: AttendanceEndpoint) => endpointLabel(point) + (point.corrected ? "（補打卡）" : "")
+  return `${name}，上班${said(shift.in)}，下班${said(shift.out)}`
 }
 
 export type AttendanceAction = "correction" | "change" | "leave"
 
+/** The first day 補打卡 accepts: the first of last month. */
+function correctionStart(today: string) {
+  const month = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1))
+  return month.toISOString().slice(0, 10)
+}
+
 /**
- * Why each request cannot be made for a day, or null when it can: a punch correction once a shift with a problem has
- * closed and synced, a shift change from tomorrow on, and leave on any work day, past ones included.
+ * Why each request cannot be made for a day, or null when it can. A punch correction: within this and last month, for a
+ * late clock-in as soon as it shows, for other problems once the shift has closed and synced, and for a day with a
+ * correction being approved, where the 補打卡 page shows the case and the other end. A shift change from tomorrow on, and
+ * leave on any work day, past ones included.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean):
   Record<AttendanceAction, string | null> {
@@ -192,9 +212,15 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (exempt) return "您不需打卡，不需補打卡。"
     if (!shift.in || !shift.out) return "班次沒有時段，無法比對打卡。"
     if (!hasAccount || shift.in.state === "no_account") return "尚未設定打卡帳號，請洽系統管理者。"
-    if (shift.phase === "upcoming" || shift.phase === "open") return "班次結束 30 分鐘後才能申請。"
+    if (day.date < correctionStart(today)) return "只能申請本月與上個月的補打卡。"
+    const { in: clockIn, out: clockOut } = shift
+    if (clockIn.pendingCaseId || clockOut.pendingCaseId) return null
+    if (!clockIn.corrected && (clockIn.state === "late" || clockIn.state === "missing")) return null
+    if (shift.phase === "upcoming") return "班次結束 30 分鐘後才能申請。"
+    if (shift.phase === "open") return "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。"
     if (shift.phase === "syncing") return "打卡資料同步中，同步完成後才能申請。"
-    return dayIssues(day).length ? null : "上下班打卡都正常，不需補打卡。"
+    if (!clockOut.corrected && (clockOut.state === "early" || clockOut.state === "missing")) return null
+    return clockIn.corrected || clockOut.corrected ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
   })()
   const change = day.date <= today ? "只能調整明天以後的班次。" : shift ? null : "這天沒有已生效的班表。"
   const leave = !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。" : null

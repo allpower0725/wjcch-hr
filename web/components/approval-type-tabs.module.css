@@ -1,0 +1,37 @@
+/* The two kinds share one row while each keeps its touch size, and stack when they cannot. */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.tab {
+  justify-content: center;
+  text-decoration: none;
+}
+
+.tab[aria-current="page"] {
+  box-shadow: inset 0 -3px 0 #2b598b;
+}
+
+.count {
+  min-inline-size: 1.5rem;
+  padding: 0 0.375rem;
+  border-radius: 1rem;
+  background: #fff0e0;
+  color: #7a4300;
+  font-size: var(--text-small);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (forced-colors: active) {
+  .tab[aria-current="page"] {
+    outline: 2px solid Highlight;
+  }
+
+  .count {
+    border: 1px solid CanvasText;
+  }
+}
