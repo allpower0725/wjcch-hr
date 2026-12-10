@@ -3,6 +3,7 @@
 - 修改 `web/` 的介面、樣式或瀏覽器行為前，先使用 Modern Web Guidance 搜尋並讀取適用指引。交付前依指引核對實作與瀏覽器支援，並在驗收結果記錄使用的指引。
 - `web/` 的所有介面開發都使用 UI SDK，涵蓋一般瀏覽器與 LINE 共用的頁面及元件。
 - 新增或調整 `web/` 介面時，依[行動優先與共用介面](docs/development-requirements.md#24-行動優先與共用介面)統一頁首、字級、觸控選單及響應式驗收。
+- 新增或調整 `web/` 介面時，視覺設計比照「全院行事曆」。依[視覺設計與插圖](docs/development-requirements.md#26-視覺設計與插圖)呈現重點摘要、網站色系、插圖、圖示、空狀態與動效。
 - 文字輸入欄位的說明一律使用 placeholder，不另加說明文字或「必填」字樣。必填以星號標示，格式規則在輸入時即時檢查，依[行動優先與共用介面](docs/development-requirements.md#24-行動優先與共用介面)實作。
 - 按鈕樣式與圖示的調整範圍依使用者確認的清單。依[按鈕樣式與圖示](docs/development-requirements.md#25-按鈕樣式與圖示)實作及驗收。
 - 使用 ui-sdk 前，若已安裝 `ui-sdk` 技能，先遵循其指引，並閱讀 `web/node_modules/@ui-sdk/react/docs/llms.txt`。建立新的 ui-sdk 元件時，另依標題搜尋同目錄的 `core.md`，並閱讀 `rendering.md`。
