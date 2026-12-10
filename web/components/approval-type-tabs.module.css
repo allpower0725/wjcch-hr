@@ -1,4 +1,4 @@
-/* The two kinds share one row while each keeps its touch size, and stack when they cannot. */
+/* The kinds share one row while each keeps its touch size, and wrap when they cannot. */
 .tabs {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));

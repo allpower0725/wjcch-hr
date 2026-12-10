@@ -210,7 +210,15 @@
   gap: 0.75rem;
 }
 
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .cardTitle {
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -218,6 +226,10 @@
   margin: 0;
   font-size: 1.125rem;
   line-height: 1.35;
+}
+
+.cardTitle:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .cardIcon {

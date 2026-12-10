@@ -308,3 +308,24 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `20261210230000_add_my_profile` migration 新增唯讀入口 `hr.my_profile(登入雜湊)`，`SECURITY DEFINER`，依實際登入判斷員工（不隨系統管理者的身分切換），在職與留職停薪可用，未登入回傳 401。回傳 `{ today, profile }`：取自 `hr.employee_maintenance_record` 的本人資料，只保留員編、姓名、性別、出生日期、單位路徑、職稱、職務、聘用類別、人事狀態、到職日、聯絡資料、大頭照、現任與預定的主管職（單位路徑、角色、起迄）、學歷與證照。身分證號只回傳前三碼與末兩碼，中間以 `*****` 遮蔽；不含員工、單位與職稱等代碼，也不含備註、異動紀錄與打卡帳號。不改資料表、欄位、索引、限制或觸發器，也不寫入資料。函式撤銷 PUBLIC 與各應用角色的權限，只授予 `hr_web_pilot` EXECUTE。
 
 資料庫測試為 `database/tests/test_my_profile.py`，使用合成資料。回復時先切回不含「我的資料」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-profile.sql`，刪除函式與 journal 列，不會變動任何資料。
+
+### 個人資料申請
+
+`20261211090000_add_profile_changes` migration 讓員工在「我的資料」申請修改聯絡方式、學歷與證照，核准後才寫入員工資料。除 journal 列外不寫入任何資料。
+
+- 限制條件：`hr.approval_case` 的 `approval_case_case_type_check` 改為允許 `punch_correction` 與 `profile_change`。
+- 資料表 `hr.profile_change`（啟用 RLS）：每件申請一列，記錄案件、員工、項目（`contact`、`education`、`licenses`）、送出當時的資料與申請的資料（聯絡方式為 JSON 物件，學歷與證照為陣列）、申請說明（1–200 字）與寫入員工資料的時間。索引 `ix_profile_change_employee` 依員工、項目與案件。
+- 內部函式（不開放給網頁角色）：
+  - `hr.profile_change_section`、`hr.profile_change_canonical`、`hr.profile_change_clean`：讀出員工的一項資料、忽略順序比較，以及依「員工資料維護」的規則清理與檢查申請內容（電子郵件不得與他人重複、證照種類須啟用）。
+  - `hr.profile_change_route`：審核人為申請人所屬部（院級下第一層單位）的主管或代理主管；該部沒有主管、申請人直屬院級或本人就是該部主管時改由院級，院級主管本人的申請由本人審核。
+  - `hr.profile_change_state`：「我的資料」各項最新的申請（審核中、已退回，以及核准或駁回後 14 天內）、可選的證照種類與送出時的審核人。
+  - `hr.profile_change_request`：送出（同一員工以 `pg_advisory_xact_lock(7102, 員工)` 排隊，同一項同時只能一件審核中，退回後重新送出連結前案）與取回。院級主管本人的申請送出即核准並寫入。
+  - `hr.profile_change_apply`：核准時以申請人為異動操作者寫入該項並更新 `updated_at`；送出後該項已被改過、電子郵件已由他人使用或資料重複時拒絕核准。
+  - `hr.profile_change_card`、`hr.profile_change_detail`：「主管簽核」的案件卡片與明細。
+- 網頁入口：`hr.my_profile_change(bytea, jsonb)`，`SECURITY DEFINER`，依實際登入判斷員工（不隨身分切換），未登入回傳 401。
+- 取代的函式：
+  - `hr.my_profile`：原回傳內容，加上 `requests`、`licenseTypes` 與 `reviewer`。
+  - `hr.approval_case_request`：待簽清單依類型讀取，案件明細與簽核動作依案件類型分派；個人資料核准時在同一筆交易寫入，寫入失敗則不核准。補打卡的行為不變。
+- 權限：新表與新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` `hr.my_profile_change` 的 EXECUTE。
+
+資料庫測試為 `database/tests/test_profile_changes.py`，使用合成資料。回復時先切回不含個人資料申請的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-profile-changes.sql`：重建前一版的 `hr.my_profile` 與 `hr.approval_case_request`，刪除新函式、`hr.profile_change` 與個人資料案件（含關卡與處理紀錄），恢復類型限制，並刪除 journal 列。已核准寫入員工資料的修改不會還原，需要保存申請紀錄時先匯出。

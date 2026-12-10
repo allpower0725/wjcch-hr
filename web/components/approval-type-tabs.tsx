@@ -1,4 +1,4 @@
-import { CalendarDays, Fingerprint } from "lucide-react"
+import { CalendarDays, ContactRound, Fingerprint } from "lucide-react"
 import { PortalLink } from "./loading-state"
 import buttons from "./action-button.module.css"
 import styles from "./approval-type-tabs.module.css"
@@ -6,15 +6,18 @@ import styles from "./approval-type-tabs.module.css"
 const types = [
   { key: "roster", label: "班表", href: "/approvals?type=roster", Icon: CalendarDays },
   { key: "corrections", label: "補打卡", href: "/approvals?type=corrections", Icon: Fingerprint },
+  { key: "profile", label: "個人資料", href: "/approvals?type=profile", Icon: ContactRound },
 ] as const
 
+export type ApprovalType = (typeof types)[number]["key"]
+
 /**
- * 主管簽核's two kinds of work, each with what waits on the viewer. They are links, not ARIA tabs: each kind has its own
+ * 主管簽核's kinds of work, each with what waits on the viewer. They are links, not ARIA tabs: each kind has its own
  * address, so going back and reloading return to it.
  */
 export function ApprovalTypeTabs({ current, counts }: {
-  current: "roster" | "corrections"
-  counts: { roster: number; corrections: number }
+  current: ApprovalType
+  counts: Record<ApprovalType, number>
 }) {
   return (
     <nav className={styles.tabs} aria-label="簽核類型">

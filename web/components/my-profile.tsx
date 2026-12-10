@@ -9,7 +9,9 @@ import { Award, BriefcaseBusiness, CircleAlert, CircleCheck, CircleQuestionMark,
 import { avatarSource, employeeDate, employmentLabels, genderLabels, licensePeriod, licenseStatusLabels, managerRoleLabels,
   managerTerm, phoneText, type EmployeeLicense, type LicenseStatus } from "../lib/employee-maintenance"
 import { addressText, highestEducation, licenseBreakdown, tenure, tenureParts, type MyProfileView } from "../lib/profile"
+import type { ProfileSection } from "../lib/profile-change"
 import { EducationEmptyArt, LicenseEmptyArt, ProfileArt } from "./profile-art"
+import { ProfileChangeButton, ProfileRequestStrip, profileHeadings } from "./profile-change"
 import panel from "./roster-workspace.module.css"
 import styles from "./my-profile.module.css"
 
@@ -23,7 +25,8 @@ const statusIcons: Record<LicenseStatus, Icon> = {
 
 /**
  * 我的資料: the signed-in person's own record. A summary card leads with tenure, licenses and the highest education;
- * contact details, education and licenses follow, then the data only HR records. Nothing here can be edited yet.
+ * contact details, education and licenses follow, each with 修改 and where its latest request stands, then the data only
+ * HR records.
  */
 export function MyProfilePage({ view }: { view: MyProfileView }) {
   const root = useRef<HTMLDivElement>(null)
@@ -78,7 +81,7 @@ export function MyProfilePage({ view }: { view: MyProfileView }) {
       </section>
 
       <div className={styles.sections}>
-        <Section id="profile-contact" title="聯絡方式" icon={ContactRound} wide>
+        <Section id={profileHeadings.contact} title="聯絡方式" icon={ContactRound} wide change={{ section: "contact", view }}>
           <dl className={styles.tiles}>
             <Tile icon={Smartphone} label="手機">{profile.mobilePhone}</Tile>
             <Tile icon={Phone} label="電話">{phoneText(profile)}</Tile>
@@ -88,7 +91,8 @@ export function MyProfilePage({ view }: { view: MyProfileView }) {
           </dl>
         </Section>
 
-        <Section id="profile-education" title="學歷" icon={GraduationCap} count={profile.education.length} unit="筆">
+        <Section id={profileHeadings.education} title="學歷" icon={GraduationCap} count={profile.education.length} unit="筆"
+          change={{ section: "education", view }}>
           {profile.education.length ? (
             <ul className={styles.items}>
               {profile.education.map((item) => (
@@ -107,7 +111,8 @@ export function MyProfilePage({ view }: { view: MyProfileView }) {
           ) : <Empty art={<EducationEmptyArt className={styles.emptyArt} />}>尚未登錄學歷</Empty>}
         </Section>
 
-        <Section id="profile-licenses" title="證照" icon={Award} count={profile.licenses.length} unit="張">
+        <Section id={profileHeadings.licenses} title="證照" icon={Award} count={profile.licenses.length} unit="張"
+          change={{ section: "licenses", view }}>
           {profile.licenses.length ? (
             <ul className={styles.items}>
               {profile.licenses.map((license) => <LicenseItem key={license.id} license={license} />)}
@@ -170,7 +175,9 @@ function TenureValue({ parts }: { parts: [number, string][] }) {
   return parts.map(([value, unit]) => <span key={unit}><span className={styles.big}>{value}</span> {unit} </span>)
 }
 
-function Section({ id, title, icon: Icon, count, unit, wide = false, locked = false, children }: {
+// A section one may change has 修改 beside its title and its latest request above its content. Its heading takes focus
+// when the button that sent or withdrew a request goes away.
+function Section({ id, title, icon: Icon, count, unit, wide = false, locked = false, change, children }: {
   id: string
   title: string
   icon: Icon
@@ -178,16 +185,21 @@ function Section({ id, title, icon: Icon, count, unit, wide = false, locked = fa
   unit?: string
   wide?: boolean
   locked?: boolean
+  change?: { section: ProfileSection; view: MyProfileView }
   children: ReactNode
 }) {
   return (
     <section className={`${panel.panel} ${styles.card}`} data-wide={wide || undefined} aria-labelledby={id} data-profile-card>
-      <h2 id={id} className={styles.cardTitle}>
-        <span className={styles.cardIcon}><Icon size={20} aria-hidden="true" /></span>
-        <span>{title}</span>
-        {count !== undefined && <span className={panel.count}>{count}<span className="sr-only">{unit}</span></span>}
-        {locked && <Lock className={styles.lock} size={16} aria-hidden="true" />}
-      </h2>
+      <div className={styles.cardHead}>
+        <h2 id={id} className={styles.cardTitle} tabIndex={change ? -1 : undefined}>
+          <span className={styles.cardIcon}><Icon size={20} aria-hidden="true" /></span>
+          <span>{title}</span>
+          {count !== undefined && <span className={panel.count}>{count}<span className="sr-only">{unit}</span></span>}
+          {locked && <Lock className={styles.lock} size={16} aria-hidden="true" />}
+        </h2>
+        {change && <ProfileChangeButton {...change} />}
+      </div>
+      {change && <ProfileRequestStrip {...change} />}
       {children}
     </section>
   )

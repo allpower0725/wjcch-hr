@@ -1,4 +1,5 @@
 import { licenseStatusLabels, type Employment, type EmployeeLicense, type LicenseStatus, type ManagerRole } from "./employee-maintenance"
+import type { ProfileChangeState } from "./profile-change"
 
 /** 我的資料: the signed-in person's own record, as hr.my_profile trims it. The national ID comes masked. */
 export type MyProfile = {
@@ -28,7 +29,8 @@ export type MyProfile = {
 }
 
 export type ProfileEducation = { id: number; school: string; major: string | null; highest: boolean }
-export type MyProfileView = { today: string; profile: MyProfile }
+/** The record with the state of its change requests, the license types to choose from and who would review. */
+export type MyProfileView = { today: string; profile: MyProfile } & ProfileChangeState
 export type MyProfileResult = MyProfileView | { status: number; error: string }
 
 export type Tenure = { years: number; months: number }

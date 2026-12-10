@@ -257,14 +257,14 @@ const idFields = ["unitId", "jobTitleId", "jobDutyId", "employmentTypeId"] as co
 const text = (value: unknown): value is string | null => value === null || (typeof value === "string" && value.length <= 2000)
 const optionalId = (value: unknown): value is number | null => value === null || positiveId(value)
 
-function parseEducation(value: unknown): EducationInput | undefined {
+export function parseEducation(value: unknown): EducationInput | undefined {
   if (!record(value)) return
   const { id, school, major, highest } = value
   if (!optionalId(id) || !text(school) || !text(major) || typeof highest !== "boolean") return
   return { id, school, major, highest }
 }
 
-function parseLicense(value: unknown): LicenseInput | undefined {
+export function parseLicense(value: unknown): LicenseInput | undefined {
   if (!record(value)) return
   const { id, licenseTypeId, certificateNo, validFrom, validTo, noExpiry } = value
   if (!optionalId(id) || !optionalId(licenseTypeId) || !text(certificateNo) || !text(validFrom) || !text(validTo)
@@ -280,7 +280,7 @@ function parseManager(value: unknown): ManagerInput | undefined {
   return { id, unitId, role: role as ManagerRole | null, start, end }
 }
 
-function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined, limit = listLimit) {
+export function parseList<T>(value: unknown, parse: (item: unknown) => T | undefined, limit = listLimit) {
   if (!Array.isArray(value) || value.length > limit) return
   const items = value.map(parse)
   return items.every((item) => item !== undefined) ? items as T[] : undefined
@@ -348,6 +348,32 @@ const trimmed = (value: string | null) => value?.trim() || null
 // Identity numbers, phones and e-mail are read in their plain form, so full-width input from a Chinese keyboard counts.
 const plain = (value: string | null, drop: RegExp) => value?.normalize("NFKC").replace(drop, "") || null
 
+/** The contact fields, which 我的資料 also lets the employee ask to change. */
+export type ContactInput = Pick<EmployeeInput, "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt" | "email"
+  | "addressCity" | "addressDistrict" | "addressDetail">
+
+export function normalizeContact(input: ContactInput): ContactInput {
+  return {
+    mobilePhone: plain(input.mobilePhone, /[\s-]/g),
+    phoneArea: plain(input.phoneArea, /[\s-]/g),
+    phoneNumber: plain(input.phoneNumber, /[\s-]/g),
+    phoneExt: plain(input.phoneExt, /[\s-]/g),
+    email: trimmed(input.email?.normalize("NFKC") ?? null)?.toLowerCase() ?? null,
+    addressCity: trimmed(input.addressCity),
+    addressDistrict: trimmed(input.addressDistrict),
+    addressDetail: trimmed(input.addressDetail),
+  }
+}
+
+export const normalizeEducation = (rows: EducationInput[]): EducationInput[] => rows.map((item) => ({
+  id: item.id, school: trimmed(item.school), major: trimmed(item.major), highest: item.highest,
+}))
+
+export const normalizeLicenses = (rows: LicenseInput[]): LicenseInput[] => rows.map((item) => ({
+  id: item.id, licenseTypeId: item.licenseTypeId, certificateNo: trimmed(item.certificateNo?.normalize("NFKC") ?? null),
+  validFrom: item.validFrom || null, validTo: item.noExpiry ? null : item.validTo || null, noExpiry: item.noExpiry,
+}))
+
 /** The values as the database stores them: trimmed, empty as null, and cleared where they no longer apply. */
 export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
   const required = input.attendanceRequired
@@ -364,24 +390,12 @@ export function normalizeEmployee(input: EmployeeInput): EmployeeInput {
     employment: input.employment,
     hireDate: input.hireDate || null,
     resignDate: input.employment === "resigned" ? input.resignDate || null : null,
-    mobilePhone: plain(input.mobilePhone, /[\s-]/g),
-    phoneArea: plain(input.phoneArea, /[\s-]/g),
-    phoneNumber: plain(input.phoneNumber, /[\s-]/g),
-    phoneExt: plain(input.phoneExt, /[\s-]/g),
-    email: trimmed(input.email?.normalize("NFKC") ?? null)?.toLowerCase() ?? null,
-    addressCity: trimmed(input.addressCity),
-    addressDistrict: trimmed(input.addressDistrict),
-    addressDetail: trimmed(input.addressDetail),
+    ...normalizeContact(input),
     attendanceRequired: required,
     attendanceExceptionReason: required ? null : trimmed(input.attendanceExceptionReason),
     note: trimmed(input.note),
-    education: input.education.map((item) => ({
-      id: item.id, school: trimmed(item.school), major: trimmed(item.major), highest: item.highest,
-    })),
-    licenses: input.licenses.map((item) => ({
-      id: item.id, licenseTypeId: item.licenseTypeId, certificateNo: trimmed(item.certificateNo?.normalize("NFKC") ?? null),
-      validFrom: item.validFrom || null, validTo: item.noExpiry ? null : item.validTo || null, noExpiry: item.noExpiry,
-    })),
+    education: normalizeEducation(input.education),
+    licenses: normalizeLicenses(input.licenses),
     ...(input.managerRoles && {
       managerRoles: input.managerRoles.map(({ id, unitId, role, start, end }) =>
         ({ id, unitId, role, start: start || null, end: end || null })),
@@ -447,8 +461,7 @@ export function employeeIssues(input: EmployeeInput, context: {
 }) {
   const issues: EmployeeIssues = {}
   const changed = (field: EmployeeField) => context.creating || !context.original || input[field] !== context.original[field]
-  const { employeeNo, name, birthDate, nationalId, hireDate, resignDate, mobilePhone, phoneArea, phoneNumber, phoneExt,
-    email, addressCity, addressDistrict, addressDetail, attendanceExceptionReason, note } = input
+  const { employeeNo, name, birthDate, nationalId, hireDate, resignDate, attendanceExceptionReason, note } = input
 
   if (changed("employeeNo")) {
     if (!employeeNo) issues.employeeNo = "請輸入員工編號。"
@@ -472,41 +485,13 @@ export function employeeIssues(input: EmployeeInput, context: {
   if (hireDate && hireDate < "1900-01-01") issues.hireDate = "請輸入 1900 年以後的到職日。"
   if (input.employment === "resigned" && !resignDate) issues.resignDate = "離職時請填寫離職日。"
   else if (resignDate && hireDate && resignDate < hireDate) issues.resignDate = "離職日不能早於到職日。"
-  if (mobilePhone && !/^09[0-9]{8}$/.test(mobilePhone)) issues.mobilePhone = "手機須為 09 開頭的 10 位數字。"
-  if (phoneArea && !/^0[0-9]{1,3}$/.test(phoneArea)) issues.phoneArea = "區碼須為 0 開頭的 2–4 位數字。"
-  if (!phoneNumber && phoneArea) issues.phoneNumber = "請輸入電話號碼。"
-  else if (phoneNumber && !/^[0-9]{5,8}$/.test(phoneNumber)) issues.phoneNumber = "電話須為 5–8 位數字。"
-  if (phoneExt && !/^[0-9]{1,6}$/.test(phoneExt)) issues.phoneExt = "分機須為 1–6 位數字。"
-  if (email && (length(email) > 100 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) issues.email = "請輸入正確的電子郵件。"
-  if (addressCity && length(addressCity) > 30) issues.addressCity = "縣市最多 30 字。"
-  if (addressDistrict && length(addressDistrict) > 30) issues.addressDistrict = "鄉鎮市區最多 30 字。"
-  if (addressDetail && length(addressDetail) > 200) issues.addressDetail = "地址最多 200 字。"
+  contactIssues(input, issues)
   if (!input.attendanceRequired && !attendanceExceptionReason) issues.attendanceExceptionReason = "不需打卡時請填寫原因。"
   else if (attendanceExceptionReason && length(attendanceExceptionReason) > 100) {
     issues.attendanceExceptionReason = "原因最多 100 字。"
   }
-  input.education.forEach((item, index) => {
-    const key = (part: EducationPart) => `education.${index}.${part}` as const
-    const earlier = input.education.slice(0, index)
-    if (!item.school) issues[key("school")] = "請輸入學校名稱。"
-    else if (length(item.school) > 100) issues[key("school")] = "學校名稱最多 100 字。"
-    else if (earlier.some((other) => other.school === item.school && other.major === item.major)) {
-      issues[key("school")] = "這筆學歷和前面的重複。"
-    }
-    if (item.major && length(item.major) > 100) issues[key("major")] = "科系最多 100 字。"
-    if (item.highest && earlier.some((other) => other.highest)) issues[key("highest")] = "只能指定一筆最高學歷。"
-  })
-  input.licenses.forEach((item, index) => {
-    const key = (part: LicensePart) => `licenses.${index}.${part}` as const
-    const earlier = input.licenses.slice(0, index)
-    if (item.licenseTypeId === null) issues[key("licenseTypeId")] = "請選擇證照種類。"
-    else if (earlier.some((other) => other.licenseTypeId === item.licenseTypeId && other.validFrom === item.validFrom
-      && other.validTo === item.validTo)) issues[key("licenseTypeId")] = "這張證照和前面的重複。"
-    if (item.certificateNo && length(item.certificateNo) > 100) issues[key("certificateNo")] = "證號最多 100 字。"
-    if (item.validFrom && item.validFrom < "1900-01-01") issues[key("validFrom")] = "請輸入 1900 年以後的日期。"
-    if (item.validTo && item.validTo < "1900-01-01") issues[key("validTo")] = "請輸入 1900 年以後的日期。"
-    else if (item.validTo && item.validFrom && item.validTo < item.validFrom) issues[key("validTo")] = "迄日不能早於起日。"
-  })
+  educationIssues(input.education, issues)
+  licenseIssues(input.licenses, issues)
   if (input.managerRoles) managerIssues(input.managerRoles, issues, context)
   if (input.punchAccount !== undefined) {
     const account = input.punchAccount
@@ -518,6 +503,53 @@ export function employeeIssues(input: EmployeeInput, context: {
     } else if (holder) issues.punchAccount = `打卡帳號 ${account} 已對應到 ${holder.employeeNo} ${holder.name}，請先在該員工的資料中移除。`
   }
   if (note && length(note) > 1000) issues.note = "備註最多 1000 字。"
+  return issues
+}
+
+/** The contact rules, for normalized values; problems are added to issues, which is returned. */
+export function contactIssues(input: ContactInput, issues: EmployeeIssues = {}) {
+  const { mobilePhone, phoneArea, phoneNumber, phoneExt, email, addressCity, addressDistrict, addressDetail } = input
+  if (mobilePhone && !/^09[0-9]{8}$/.test(mobilePhone)) issues.mobilePhone = "手機須為 09 開頭的 10 位數字。"
+  if (phoneArea && !/^0[0-9]{1,3}$/.test(phoneArea)) issues.phoneArea = "區碼須為 0 開頭的 2–4 位數字。"
+  if (!phoneNumber && phoneArea) issues.phoneNumber = "請輸入電話號碼。"
+  else if (phoneNumber && !/^[0-9]{5,8}$/.test(phoneNumber)) issues.phoneNumber = "電話須為 5–8 位數字。"
+  if (phoneExt && !/^[0-9]{1,6}$/.test(phoneExt)) issues.phoneExt = "分機須為 1–6 位數字。"
+  if (email && (length(email) > 100 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) issues.email = "請輸入正確的電子郵件。"
+  if (addressCity && length(addressCity) > 30) issues.addressCity = "縣市最多 30 字。"
+  if (addressDistrict && length(addressDistrict) > 30) issues.addressDistrict = "鄉鎮市區最多 30 字。"
+  if (addressDetail && length(addressDetail) > 200) issues.addressDetail = "地址最多 200 字。"
+  return issues
+}
+
+/** The education rules for normalized rows: each row's own values, duplicates and a single highest. */
+export function educationIssues(rows: EducationInput[], issues: EmployeeIssues = {}) {
+  rows.forEach((item, index) => {
+    const key = (part: EducationPart) => `education.${index}.${part}` as const
+    const earlier = rows.slice(0, index)
+    if (!item.school) issues[key("school")] = "請輸入學校名稱。"
+    else if (length(item.school) > 100) issues[key("school")] = "學校名稱最多 100 字。"
+    else if (earlier.some((other) => other.school === item.school && other.major === item.major)) {
+      issues[key("school")] = "這筆學歷和前面的重複。"
+    }
+    if (item.major && length(item.major) > 100) issues[key("major")] = "科系最多 100 字。"
+    if (item.highest && earlier.some((other) => other.highest)) issues[key("highest")] = "只能指定一筆最高學歷。"
+  })
+  return issues
+}
+
+/** The license rules for normalized rows: a type, sound dates and no duplicate of an earlier row. */
+export function licenseIssues(rows: LicenseInput[], issues: EmployeeIssues = {}) {
+  rows.forEach((item, index) => {
+    const key = (part: LicensePart) => `licenses.${index}.${part}` as const
+    const earlier = rows.slice(0, index)
+    if (item.licenseTypeId === null) issues[key("licenseTypeId")] = "請選擇證照種類。"
+    else if (earlier.some((other) => other.licenseTypeId === item.licenseTypeId && other.validFrom === item.validFrom
+      && other.validTo === item.validTo)) issues[key("licenseTypeId")] = "這張證照和前面的重複。"
+    if (item.certificateNo && length(item.certificateNo) > 100) issues[key("certificateNo")] = "證號最多 100 字。"
+    if (item.validFrom && item.validFrom < "1900-01-01") issues[key("validFrom")] = "請輸入 1900 年以後的日期。"
+    if (item.validTo && item.validTo < "1900-01-01") issues[key("validTo")] = "請輸入 1900 年以後的日期。"
+    else if (item.validTo && item.validFrom && item.validTo < item.validFrom) issues[key("validTo")] = "迄日不能早於起日。"
+  })
   return issues
 }
 
