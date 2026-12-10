@@ -276,3 +276,29 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `20261210130000_follow_identity_switch_in_my_attendance` 讓我的打卡紀錄跟隨身分切換。新增 `hr.attendance_month(integer, date)`，計算一位員工某月的出勤與可查月份（月份超出範圍回傳 400），不開放給任何網頁角色；`hr.my_attendance` 確認登入者後改呼叫它，結果、參數、擁有者與權限不變。`hr.admin_identity_switch_request` 新增唯讀的 `attendance` 動作：須為系統管理者且有作用中的切換，才回傳驗收對象該月的出勤；月份不是 `YYYY-MM` 時回傳 422，其餘檢查與其他切換讀取相同，不寫入 `admin_identity_switch_action`。雲端的 `admin_identity_switch_web` 不變。不新增資料表，不寫入資料。回復時先切回不跟隨切換的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance-identity-switch.sql`：換回兩個函式原本的內容、刪除 `attendance_month` 並刪除 journal 列。
 
 `20261210160000_judge_attendance_by_confirmed_windows` 依 2026-12-10 確認的判定方式改寫 `hr.attendance_shifts`：打卡範圍延長到結束後 4 小時，相鄰兩班範圍重疊時歸給較近的班次；結束 30 分鐘後判定缺卡與同步中；班次中間的單筆打卡依班次的一半判為上班卡或下班卡，不再回傳 `review`。參數、擁有者與權限不變，不寫入資料。回復時先切回仍顯示待查的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-attendance-windows.sql`：換回原本的函式內容並刪除 journal 列。
+
+## 補打卡
+
+`20261210220000_add_punch_corrections` migration 新增共用簽核案件與補打卡，不修改既有資料表的結構與資料，也不寫入任何資料。
+
+- 資料表（皆啟用 RLS）：
+  - `hr.approval_case`：共用簽核案件。類型目前只有 `punch_correction`，記錄申請人、起算單位、實際送出人、發起身分、狀態（`submitted`、`approved`、`returned`、`rejected`、`withdrawn`）、送出與結案時間、待處理原因、前案（`previous_case_id` 唯一，退回後重新送出）與身分切換紀錄。狀態與結案時間須一致。
+  - `hr.approval_case_step`：案件關卡，限制條件與班表關卡相同。
+  - `hr.approval_case_event`：處理紀錄，原因最多 500 字，含實際操作者與身分切換。
+  - `hr.punch_correction`：補打卡內容，含班表日期、送出當時的班次與判定快照、上班與下班的補打卡時間、原因（1–200 字）。至少一端、上班早於下班、時間落在班次範圍。
+- 索引：案件依申請人與送出時間、關卡依簽核人、紀錄依案件與操作者、補打卡依員工與日期。
+- 內部函式（不開放給網頁角色）：
+  - `hr.approval_personal_route`、`hr.approval_case_open`：判定個人申請的發起身分與路徑（沿用 `hr.approval_resolve_route`），開立案件並保存關卡。
+  - `hr.approval_case_review`、`hr.approval_case_needs_hospital_action`、`hr.approval_case_view`：取回、核准、退回、駁回、院級動作與合併簽核、生效與知會，以及依查看範圍組成案件明細。
+  - `hr.punch_correction_state`、`hr.punch_correction_detail`、`hr.punch_correction_request`、`hr.punch_correction_card`：申請人的月份清單、路徑預覽、送出、取回與明細，以及「主管簽核」的案件卡片。送出以 `pg_advisory_xact_lock(7101, 員工)` 依員工排隊，檢查同一端點唯一。
+  - `hr.approval_case_request`：「主管簽核」補打卡分頁的待簽、知會（最近 30 天）、最近處理（最近 30 天）、案件明細與簽核動作。
+- 網頁入口：`hr.my_punch_corrections(bytea, jsonb)` 與 `hr.my_approval_cases(bytea, jsonb)`，`SECURITY DEFINER`，依實際登入判斷員工，未登入回傳 401。只授權 `hr_web_pilot` 執行。
+- 取代的函式：
+  - `hr.attendance_shifts`：納入已核准的補打卡，該端以補打卡時間判定並回傳 `corrected` 與原打卡 `punchedAt`，原本判為該端的打卡改列其他打卡；簽核中的申請回傳 `pendingCaseId`，不改變判定。
+  - `hr.admin_identity_switch_request`：加入補打卡與補打卡簽核的讀取與寫入，以驗收對象執行並記錄切換。
+  - `hr.roster_review_access`：原條件，加上有待簽的補打卡關卡或已送達的知會，首頁才顯示「主管簽核」。
+- 權限：四張表與上述函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再授予 `hr_web_pilot` 兩個入口的 EXECUTE。
+
+資料庫測試為 `database/tests/test_punch_corrections.py`，使用合成資料。
+
+回復時先切回不含補打卡的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-punch-corrections.sql`：依序重建 `attendance_shifts`（`20261210160000`）、`admin_identity_switch_request`（`20261210130000`）與 `roster_review_access` 的原函式，刪除新函式與四張資料表，並刪除 journal 列。資料表內的申請會一併刪除，需要保存時先匯出。
