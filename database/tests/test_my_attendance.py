@@ -4,7 +4,9 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from test_employee_maintenance import WEB_ROLES, department, employee, isolated_db, sign_in, token_hash
+from psycopg.types.json import Jsonb
+
+from test_employee_maintenance import WEB_ROLES, department, employee, isolated_db, make_admin, sign_in, token_hash
 from test_punch_roster_check import check
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -322,11 +324,54 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
             FILTER (WHERE has_function_privilege(r.rolname, p.oid, 'EXECUTE')), '{}'::text[])
         FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
         CROSS JOIN pg_roles AS r
-        WHERE n.nspname = 'hr' AND r.rolname = ANY(%s) AND p.proname IN ('attendance_shifts', 'my_attendance')
+        WHERE n.nspname = 'hr' AND r.rolname = ANY(%s)
+          AND p.proname IN ('attendance_month', 'attendance_shifts', 'my_attendance')
         GROUP BY p.proname, p.provolatile, p.prosecdef, p.proowner ORDER BY p.proname
     """, (list(WEB_ROLES),)).fetchall()
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
     assert functions == [
+        ("attendance_month", "s", False, "hr", []),
         ("attendance_shifts", "s", False, "hr", []),
         ("my_attendance", "s", True, "hr", ["hr_web_pilot"] if pilot else []),
     ]
+
+
+def test_my_attendance_follows_the_identity_switch(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    today = datetime.now(TAIPEI).date()
+    month = today.replace(day=1).strftime("%Y-%m")
+    person = ward.person(hire_date=date(2026, 9, 15))
+    ward.punch(person, at(today, 0, 1))
+    admin = make_admin(conn)
+    admin_login = sign_in(conn, admin)
+    ordinary_login = sign_in(conn, ward.person())
+
+    def switch(login, token, action, **fields):
+        return conn.execute("SELECT hr.admin_identity_switch_request(%s, %s, %s, 25, false)",
+                            (login, token, Jsonb({"action": action, **fields}))).fetchone()[0]
+
+    def switched(login, token, **fields):
+        return check(conn, "hr.admin_identity_switch_request(%s, %s, %s, 25, false)",
+                     login, token, Jsonb({"action": "attendance", **fields}))
+
+    token = token_hash()
+    assert switch(admin_login, token, "start", employeeId=person)["person"]["employeeId"] == person
+
+    # Acting as the person shows exactly what the person sees after signing in; the administrator's own month stays theirs.
+    seen = switched(admin_login, token, month=month)
+    assert seen == check(conn, "hr.my_attendance(%s, %s)", sign_in(conn, person), month + "-01")
+    assert (seen["month"], seen["firstMonth"], seen["hasAccount"]) == (month, month, True)
+    assert [roles(day) for day in seen["days"]] == [[("extra", at(today, 0, 1))]]
+    assert check(conn, "hr.my_attendance(%s, %s)", admin_login, month + "-01")["hasAccount"] is False
+
+    assert switched(admin_login, token, month="2026-13") == {"status": 422, "error": "請檢查打卡紀錄月份。"}
+    assert switched(admin_login, token) == {"status": 422, "error": "請檢查打卡紀錄月份。"}
+    next_month = (today.replace(day=1) + timedelta(days=32)).strftime("%Y-%m")
+    assert switched(admin_login, token, month=next_month) == {"status": 400, "error": "查詢的月份有誤。"}
+
+    assert switched(ordinary_login, token, month=month)["status"] == 403
+    assert switched(admin_login, token_hash(), month=month)["status"] == 409
+    assert switch(admin_login, None, "stop")["ended"]
+    assert switched(admin_login, token, month=month)["status"] == 409
+    assert conn.execute("SELECT count(*) FROM hr.admin_identity_switch_action").fetchone() == (0,)

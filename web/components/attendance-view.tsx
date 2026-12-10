@@ -44,10 +44,10 @@ const actions: { action: AttendanceAction; label: string; icon: Icon }[] = [
 ]
 
 /**
- * One month of the signed-in employee's attendance: the month's counts, a calendar marking how each shift was punched,
+ * One month of the employee's attendance (the signed-in one, or the person an administrator switched to): the month's counts, a calendar marking how each shift was punched,
  * and the picked day's punches with the requests that can be made for it.
  */
-export function AttendanceView({ attendance, switched }: { attendance: MyAttendance; switched: boolean }) {
+export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
   const { month, today, firstMonth, lastMonth, hasAccount, exempt, syncedAt, days } = attendance
   const [selected, setSelected] = useState(() => initialAttendanceDate(month, today))
   const byDate = new Map(days.map((day) => [day.date, day]))
@@ -70,7 +70,6 @@ export function AttendanceView({ attendance, switched }: { attendance: MyAttenda
 
   return (
     <div className={shared.layout}>
-      {switched && <p className="notice info">打卡紀錄依實際登入的帳號顯示，不隨驗收身分切換。</p>}
       <section className={`${panel.panel} ${styles.summary}`} aria-labelledby="attendance-month">
         <div className={styles.monthNav}>
           <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />

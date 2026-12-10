@@ -265,10 +265,12 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
   - 打卡時段結束前班次仍進行中：下班卡須在結束時間或之後，沒有打卡的一端為尚未打卡。時段結束後，員工帳號所在的啟用中卡機若在那之後還沒回報，缺少的一端顯示同步中；沒有打卡帳號時不判定缺卡。
   - 跨午夜的班次與其打卡歸在班表上的日期。範圍前後一天的班次仍保有自己的打卡，不列入範圍內的日子。
   - 免打卡的員工只列班表與打卡，不判定。到職日前與離職日後的日子不列出。
-- `hr.my_attendance(bytea, date)`：`SECURITY DEFINER`，依實際登入判斷，身分切換不影響。未登入回傳 401，月份不是 2000-01 以後到本月的月初時回傳 400；其餘回傳本人該月到今天為止的出勤，以及最早可查的月份（第一筆打卡或已生效班表，不早於到職日）。只授權 `hr_web_pilot` 執行，`attendance_shifts` 不開放給網頁角色。
+- `hr.my_attendance(bytea, date)`：`SECURITY DEFINER`，依實際登入判斷。未登入回傳 401，月份不是 2000-01 以後到本月的月初時回傳 400；其餘回傳本人該月到今天為止的出勤，以及最早可查的月份（第一筆打卡或已生效班表，不早於到職日）。只授權 `hr_web_pilot` 執行，`attendance_shifts` 不開放給網頁角色。
 
 現有的 `uq_raw_punch` 與 `ix_roster_day_employee_date` 索引已足夠，不另建索引。
 
 回復時先切回不含此功能的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance.sql`：刪除兩個函式並刪除 journal 列。沒有資料需要還原。
 
 `20261210100000_show_future_roster_in_my_attendance` 改寫 `hr.my_attendance`，供出勤月曆使用：回傳整個月，今天以後的日子只列已生效班表（`attendance_shifts` 判為尚未開始，不列打卡也不判定），可查的月份延伸到本人已生效班表的最後一個月（至少到本月），並回傳 `lastMonth`。參數、擁有者與權限不變，`attendance_shifts` 不變，不寫入資料。回復時先切回不含月曆的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance-future-roster.sql`：換回原本的函式內容並刪除 journal 列。
+
+`20261210130000_follow_identity_switch_in_my_attendance` 讓我的打卡紀錄跟隨身分切換。新增 `hr.attendance_month(integer, date)`，計算一位員工某月的出勤與可查月份（月份超出範圍回傳 400），不開放給任何網頁角色；`hr.my_attendance` 確認登入者後改呼叫它，結果、參數、擁有者與權限不變。`hr.admin_identity_switch_request` 新增唯讀的 `attendance` 動作：須為系統管理者且有作用中的切換，才回傳驗收對象該月的出勤；月份不是 `YYYY-MM` 時回傳 422，其餘檢查與其他切換讀取相同，不寫入 `admin_identity_switch_action`。雲端的 `admin_identity_switch_web` 不變。不新增資料表，不寫入資料。回復時先切回不跟隨切換的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-attendance-identity-switch.sql`：換回兩個函式原本的內容、刪除 `attendance_month` 並刪除 journal 列。

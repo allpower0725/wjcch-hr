@@ -32,7 +32,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
   if (requested !== undefined && !validAttendanceMonth(requested)) notFound()
   const month = requested ?? taipeiDate().slice(0, 7)
 
-  // The month always belongs to the person who signed in, even while an identity switch is active.
+  // While an administrator has switched identity, the month is the switched person's, as on every other page.
   const [attendance, identitySwitch] = await Promise.all([readMyAttendance(mode, month), rosterSwitchView(mode)])
   if ("error" in attendance && attendance.status === 401) return <PortalEntry feature={attendanceFeature} database hosted={hosted} />
   if ("error" in attendance && attendance.status === 400) notFound()
@@ -49,7 +49,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           </header>
           {"error" in attendance
             ? <p className="notice error">{attendance.error}</p>
-            : <AttendanceView key={attendance.month} attendance={attendance} switched={Boolean(identitySwitch && !("error" in identitySwitch))} />}
+            : <AttendanceView key={attendance.month} attendance={attendance} />}
         </div>
       </AnimatedMain>
     </AppShell>
