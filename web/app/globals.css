@@ -442,6 +442,22 @@ p { text-wrap: pretty; }
 .identity-data dd { font-weight: 700; overflow-wrap: anywhere; }
 .binding-status { display: inline-flex; align-items: center; gap: 6px; color: #2d6196; }
 .binding-status::before { content: ""; height: 7px; width: 7px; border-radius: 50%; background: #5792cd; }
+.account-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 3rem;
+  margin-block-start: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-weight: 700;
+  text-decoration: none;
+}
+.account-link > span { flex: 1; }
+.account-link svg { flex: none; }
+.account-link:hover { background: #dceafb; }
 .dashboard-title {
   margin-block-end: 0.875rem;
   font-size: clamp(1.375rem, 2.5vw, 1.875rem);

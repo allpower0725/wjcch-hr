@@ -1,0 +1,448 @@
+.layout {
+  --warm-bg: #fcefe9;
+  --warm-ink: #8f3b26;
+  --tile-bg: #f5f9fe;
+
+  container: profile / inline-size;
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.muted {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Summary: the person, the figures they look for first, and the badge picture in the corner. */
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "avatar identity art"
+    "stats stats stats"
+    "breakdown breakdown breakdown";
+  align-items: center;
+  gap: 0.625rem 0.75rem;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, #eaf3ff 0 36%, transparent 37%),
+    radial-gradient(circle at 0% 100%, #f5f9fe 0 22%, transparent 23%),
+    var(--white);
+}
+
+.avatar {
+  grid-area: avatar;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 4rem;
+  block-size: 4rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #eaf3ff, #b8d4f4);
+  color: var(--blue-hover);
+  box-shadow: 0 0 0 3px var(--white), 0 0 0 5px #b8d4f4;
+}
+
+.avatarImage {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.avatarFallback {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/* The UI SDK theme sizes icons in its parts at 1rem; the fallback person fills more of the circle. */
+.avatar .avatarFallback svg {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+
+.identity {
+  grid-area: identity;
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.name {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.role {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.role:empty {
+  display: none;
+}
+
+.stats {
+  grid-area: stats;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+
+.stats > div {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-inline-size: 0;
+}
+
+.stats dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.big {
+  color: var(--blue-hover);
+  font-size: 2.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.school {
+  padding-block-start: 0.375rem;
+  color: var(--blue-hover);
+  font-size: 1.25rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.breakdown {
+  grid-area: breakdown;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.art {
+  grid-area: art;
+  align-self: start;
+  inline-size: clamp(4.5rem, 24cqi, 9.5rem);
+  block-size: auto;
+}
+
+/* With room, the picture of the person heads a column of name, figures and breakdown. */
+@container profile (inline-size >= 34rem) {
+  .hero {
+    grid-template-areas:
+      "avatar identity art"
+      "avatar stats art"
+      "avatar breakdown art";
+    column-gap: 1.25rem;
+    padding: 1.125rem 1.25rem;
+  }
+
+  .avatar {
+    inline-size: 6rem;
+    block-size: 6rem;
+  }
+
+  .avatar .avatarFallback svg {
+    inline-size: 3rem;
+    block-size: 3rem;
+  }
+}
+
+/* With large text on a phone everything takes the whole width, and the picture steps aside. */
+@container profile (inline-size < 15rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "avatar" "identity" "stats" "breakdown";
+  }
+
+  .art {
+    display: none;
+  }
+}
+
+/* Sections: one column on a phone; two side by side with room, contact details across the top. */
+.sections {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@container profile (inline-size >= 44rem) {
+  .sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card[data-wide] {
+    grid-column: 1 / -1;
+  }
+}
+
+.card {
+  container: profile-card / inline-size;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.cardTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.cardIcon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.75rem;
+  background: var(--blue-pale);
+  color: var(--blue);
+}
+
+.lock {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+/* Contact details as tiles; the address takes a whole row. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--tile-bg);
+}
+
+.tile[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.tile dt {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.tileIcon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--blue);
+}
+
+.tile dd {
+  margin: 0;
+  padding-inline-start: 2.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Education and licenses: icon, title and tag, then the details in quieter text. */
+.items {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.625rem;
+  padding: 0.625rem;
+  border-radius: 0.75rem;
+  background: var(--tile-bg);
+}
+
+.itemIcon {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--blue);
+}
+
+.itemBody {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.itemTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.5rem;
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.itemMeta {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tag,
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: 1rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-weight: 650;
+  max-inline-size: 100%;
+}
+
+.status svg {
+  flex: none;
+  align-self: center;
+}
+
+.status[data-status="expired"] {
+  background: #f6dcd1;
+  color: var(--warm-ink);
+}
+
+.status[data-status="not_yet_valid"],
+.status[data-status="validity_unknown"] {
+  background: #edf1f5;
+  color: var(--muted);
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding-block: 0.5rem;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.emptyArt {
+  inline-size: 7.5rem;
+  block-size: auto;
+}
+
+/* Basic and employment data: label and value pairs, side by side when the card has room. */
+.facts {
+  display: grid;
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  gap: 0 0.75rem;
+  padding-block: 0.5rem;
+}
+
+.facts > div + div {
+  border-block-start: 1px solid #e1ebf4;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+@container profile-card (inline-size >= 20rem) {
+  .facts > div {
+    grid-template-columns: minmax(5.5em, 0.35fr) minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+.lines {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--muted);
+}
+
+.note svg {
+  flex: none;
+}
+
+@media (forced-colors: active) {
+  .tag,
+  .status,
+  .tile,
+  .item {
+    border: 1px solid CanvasText;
+  }
+
+  .avatar {
+    outline: 2px solid CanvasText;
+  }
+}

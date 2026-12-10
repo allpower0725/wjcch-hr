@@ -20,6 +20,10 @@ export const rosterFeature = {
   slug: "roster", title: "我的班表", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
 } as const
 
+export const profileFeature = {
+  slug: "profile", title: "我的資料", description: "查看聯絡方式、學歷、證照與任職資料", icon: "user", group: "personal",
+} as const
+
 export const calendarFeature = {
   slug: "calendar", title: "全院行事曆", description: "查看節日、工時、院內活動與公告", icon: "calendarHeart", group: "personal",
 } as const
@@ -61,7 +65,7 @@ export const features = [
   correctionFeature,
   rosterFeature,
   { slug: "requests", title: "我的申請", description: "查看補簽、請假與調班進度", icon: "clipboard", group: "personal" },
-  { slug: "profile", title: "我的個人資料", description: "查看個人資料與證照資訊", icon: "user", group: "personal" },
+  profileFeature,
   { slug: "unit-attendance", title: "單位出勤", description: "查詢授權範圍內的員工出勤", icon: "chart", group: "management" },
   { slug: "directory", title: "人員查詢", description: "查詢授權範圍內的人員資料", icon: "users", group: "management" },
 ] as const

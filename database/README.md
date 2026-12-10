@@ -302,3 +302,9 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試為 `database/tests/test_punch_corrections.py`，使用合成資料。
 
 回復時先切回不含補打卡的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-punch-corrections.sql`：依序重建 `attendance_shifts`（`20261210160000`）、`admin_identity_switch_request`（`20261210130000`）與 `roster_review_access` 的原函式，刪除新函式與四張資料表，並刪除 journal 列。資料表內的申請會一併刪除，需要保存時先匯出。
+
+## 我的資料
+
+`20261210230000_add_my_profile` migration 新增唯讀入口 `hr.my_profile(登入雜湊)`，`SECURITY DEFINER`，依實際登入判斷員工（不隨系統管理者的身分切換），在職與留職停薪可用，未登入回傳 401。回傳 `{ today, profile }`：取自 `hr.employee_maintenance_record` 的本人資料，只保留員編、姓名、性別、出生日期、單位路徑、職稱、職務、聘用類別、人事狀態、到職日、聯絡資料、大頭照、現任與預定的主管職（單位路徑、角色、起迄）、學歷與證照。身分證號只回傳前三碼與末兩碼，中間以 `*****` 遮蔽；不含員工、單位與職稱等代碼，也不含備註、異動紀錄與打卡帳號。不改資料表、欄位、索引、限制或觸發器，也不寫入資料。函式撤銷 PUBLIC 與各應用角色的權限，只授予 `hr_web_pilot` EXECUTE。
+
+資料庫測試為 `database/tests/test_my_profile.py`，使用合成資料。回復時先切回不含「我的資料」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-my-profile.sql`，刪除函式與 journal 列，不會變動任何資料。

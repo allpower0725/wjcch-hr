@@ -1,6 +1,6 @@
 import Image from "next/image"
 import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
-import { ChevronDown, UserRound, X } from "lucide-react"
+import { ArrowRight, ChevronDown, UserRound, X } from "lucide-react"
 import type { ReactNode } from "react"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { roleLabels, type Role } from "../lib/features"
@@ -45,6 +45,9 @@ function AccountInfo({ employee }: { employee: PortalEmployee }) {
           <div><dt>資料範圍</dt><dd>{employee.scope}</dd></div>
           <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
         </dl>
+        <PortalLink className="account-link" href="/profile" prefetch={false}>
+          <UserRound size={20} aria-hidden="true" /><span>我的資料</span><ArrowRight size={18} aria-hidden="true" />
+        </PortalLink>
       </PopoverContent>
     </Popover>
   )
