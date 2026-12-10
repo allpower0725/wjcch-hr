@@ -1,11 +1,13 @@
 import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
+import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
   punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
+import type { HomeAnnouncements } from "../lib/hospital-calendar"
 import { liffEntryPath } from "../lib/liff-entry"
 
 type PortalIdentity = { employee: PortalEmployee }
@@ -112,7 +114,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
 }
 
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch }: {
+  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch, announcements }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
@@ -121,12 +123,14 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   showEmployeeMaintenance?: boolean
   showAdminTools?: boolean
   identitySwitch?: IdentitySwitchView
+  announcements?: HomeAnnouncements
 }) {
   const { employee } = identity
   return (
     <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
+        <HomeAnnouncementBoard data={announcements} />
         {showRoster && (
           <section className="features" aria-labelledby="personal-title">
             <h2 id="personal-title">個人服務</h2>

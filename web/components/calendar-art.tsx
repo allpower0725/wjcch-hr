@@ -193,3 +193,23 @@ export function EmptyDayArt({ className }: { className?: string }) {
     </svg>
   )
 }
+
+/** The home page's announcements: a megaphone calling out over a notice board. */
+export function AnnouncementArt({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 120 84" aria-hidden="true" focusable="false" data-announcement-art>
+      <circle cx="64" cy="42" r="36" fill={pale} />
+      <rect x="18" y="20" width="44" height="50" rx="7" fill="#fff" stroke={sky} strokeWidth="2.5" />
+      <path d="M28 34h24M28 44h18M28 54h22" stroke={mist} strokeWidth="3" strokeLinecap="round" />
+      <circle cx="40" cy="20" r="4" fill={warm} />
+      <path d="M66 44l22-14v32L66 50z" fill={blue} stroke={ink} strokeWidth="2" strokeLinejoin="round" />
+      <rect x="58" y="42" width="10" height="10" rx="3" fill={ink} />
+      <path d="M70 52l3 12h6l-2-10" fill={sky} stroke={ink} strokeWidth="2" strokeLinejoin="round" />
+      <g data-art-float stroke={sky} strokeWidth="3" strokeLinecap="round" fill="none">
+        <path d="M95 36c3 3 3 9 0 12" />
+        <path d="M101 31c6 6 6 16 0 22" />
+      </g>
+      <path data-art-float d="M100 16c5-2 10 2 10 7-5 2-10-2-10-7z" fill={blush} stroke={warm} strokeWidth="1.5" />
+    </svg>
+  )
+}

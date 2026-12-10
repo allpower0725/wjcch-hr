@@ -364,6 +364,7 @@
 
 .details {
   container: calendar-day / inline-size;
+  scroll-margin-block-start: 0.75rem;
   display: grid;
   align-content: start;
   gap: 0.625rem;

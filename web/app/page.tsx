@@ -1,6 +1,7 @@
 import { headers } from "next/headers"
 import { Dashboard, HostedLiffLanding, LineEntry, PortalEntry } from "../components/portal"
 import { canOpenEmployeeMaintenance } from "../lib/employee-maintenance-db"
+import { readAnnouncements } from "../lib/hospital-calendar-db"
 import { currentLineTestIdentity, lineTestMode } from "../lib/line-test-db"
 import { currentIdentity, demoSubject } from "../lib/prototype-auth"
 import { isLocalPrototypeHost } from "../lib/prototype-host"
@@ -15,19 +16,21 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const identity = await currentLineTestIdentity(mode)
     const hosted = mode !== "local"
     const switchView = identity && isRosterMode(mode) ? await rosterSwitchView(mode) : undefined
-    const [access, showEmployeeMaintenance] = await Promise.all([
+    const [access, showEmployeeMaintenance, announcements] = await Promise.all([
       identity && canUseRosterDrafts(mode) && !switchView
         ? rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, identity.employee.employeeNo).catch(() => null)
         : null,
       // Feature access follows the actual sign-in, not the identity being switched to.
       identity && canUseRosterDrafts(mode) ? canOpenEmployeeMaintenance(mode) : false,
+      identity && isRosterMode(mode) ? readAnnouncements(mode) : undefined,
     ])
     const canReview = switchView ? "person" in switchView && switchView.person.canReview
       : access && "canOpen" in access && access.canOpen
     return identity
       ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
           identitySwitch={switchView} showAdminTools={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
-          showRosterApproval={Boolean(canReview)} showEmployeeMaintenance={showEmployeeMaintenance} />
+          showRosterApproval={Boolean(canReview)} showEmployeeMaintenance={showEmployeeMaintenance}
+          announcements={announcements} />
       : <PortalEntry database hosted={hosted} />
   }
   if (!isLocalPrototypeHost(host)) return <HostedLiffLanding showEntry />

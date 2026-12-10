@@ -1,0 +1,158 @@
+/* Announcements on the home page: the calendar's look, white cards on the site's pale blue. */
+.board {
+  container: home-announcements / inline-size;
+  display: grid;
+  gap: 0.625rem;
+  margin-block-end: 1rem;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--white);
+  box-shadow: 0 4px 16px #26496d0a;
+}
+
+.head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-block-size: 3.5rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.22rem;
+  line-height: 1.35;
+}
+
+.art {
+  inline-size: 5.5rem;
+  block-size: auto;
+  margin-block: -0.75rem -0.5rem;
+}
+
+.list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Cards side by side share the row height. */
+.list > li {
+  display: grid;
+}
+
+/* Icon, title, then the period and the first two lines of content; the title link covers the card. */
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.625rem;
+  row-gap: 0.125rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  background: #f5f9fe;
+}
+
+.icon {
+  grid-row: span 3;
+  margin-block-start: 0.1875rem;
+  color: var(--blue);
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cardLink {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.cardLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cardLink:focus-visible {
+  outline: none;
+}
+
+.card:has(.cardLink:hover) {
+  border-color: #7a94af;
+  background: var(--white);
+}
+
+.card:has(.cardLink:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.period,
+.content {
+  grid-column: 2;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.period {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The whole text stays in the calendar; here only its first two lines. */
+.content {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.375rem;
+  min-block-size: 3rem;
+  padding-inline: 0.25rem;
+  color: var(--blue-hover);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.more:hover span {
+  text-decoration: underline;
+}
+
+@container home-announcements (inline-size >= 44rem) {
+  .list {
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .card {
+    border-color: CanvasText;
+  }
+
+  .card:has(.cardLink:focus-visible) {
+    outline-color: Highlight;
+  }
+}
