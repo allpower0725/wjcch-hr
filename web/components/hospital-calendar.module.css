@@ -728,3 +728,64 @@
     grid-column: auto;
   }
 }
+
+/* Two related fields (start and end) stack on phones and sit side by side once the form has room. */
+.pair {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+@container calendar-form (inline-size >= 26rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.timeField {
+  align-content: start;
+}
+
+.textarea {
+  inline-size: 100%;
+  max-block-size: 14rem;
+}
+
+/* The 新增 menu sits in the top layer, outside the calendar, so it carries its own colours. */
+.addMenu[data-presentation="popover"] {
+  inline-size: max(var(--anchor-width, 12rem), 12rem);
+}
+
+.addMenu .addOption {
+  justify-content: flex-start;
+  gap: 0.75rem;
+  font-weight: 650;
+}
+
+.addMenu .addOption svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.addOption .itemIcon {
+  margin-block-start: 0;
+  color: var(--blue);
+}
+
+.addOption .itemIcon[data-kind="holiday"] {
+  color: #8f3b26;
+}
+
+@media (forced-colors: active) {
+  .addOption .itemIcon,
+  .addOption .itemIcon[data-kind="holiday"] {
+    color: CanvasText;
+  }
+}
+
+.timeField button[aria-invalid="true"] {
+  border-color: #a43d41;
+  background: #fff7f6;
+  box-shadow: 0 0 0 1px #a43d41;
+}

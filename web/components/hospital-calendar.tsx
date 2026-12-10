@@ -5,10 +5,12 @@ import gsap from "gsap"
 import { useId, useRef, useState, type Ref } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
-import { Calculator, CalendarPlus, ChevronLeft, ChevronRight, Megaphone, PartyPopper, Pencil, Plus, Trash2 } from "lucide-react"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu"
+import { Calculator, CalendarHeart, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Megaphone, PartyPopper, Pencil, Plus,
+  Trash2 } from "lucide-react"
 import { calendarDateLabel, calendarDayLabel, calendarFirstMonth, calendarLastMonth, calendarSeason, dateRangeLabel,
-  entriesOn, holidayTheme, monthAgenda, monthStats, type AgendaItem, type CalendarEntry, type CalendarHoliday,
-  type CalendarOverview } from "../lib/hospital-calendar"
+  dayHasMark, entriesOn, holidayTheme, monthAgenda, monthStats, type AgendaItem, type CalendarEntry, type CalendarHoliday,
+  type CalendarKind, type CalendarOverview } from "../lib/hospital-calendar"
 import { lunarCellText, lunarLabel, solarTerm } from "../lib/lunar"
 import { monthLabel } from "../lib/attendance"
 import { rosterTime } from "../lib/punch-roster"
@@ -83,9 +85,10 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
     return () => media.revert()
   }, { scope: root })
 
-  function openView(next: EditorView) {
-    // The dialog has no trigger part, so remember the button that opened it for focus on close.
-    invoker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  function openView(next: EditorView, from?: HTMLElement | null) {
+    // The dialog has no trigger part, so remember the button that opened it for focus on close. A menu item that
+    // opens it is gone once the menu closes, so the menu passes its own button.
+    invoker.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     setView(next)
     setOpen(true)
   }
@@ -126,9 +129,7 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
 
       {canEdit && (
         <div className={styles.maintenance}>
-          <Button className={buttons.basic} data-tone="primary" onClick={() => openView({ kind: "holiday", date: selected })}>
-            <Plus size={18} aria-hidden="true" /><span>新增節日</span>
-          </Button>
+          <AddMenu hasHoliday={byDate.has(selected)} onPick={(kind, from) => openView({ kind, date: selected }, from)} />
           <Button className={buttons.basic} data-tone="primary" onClick={() => openView({ kind: "import" })}>
             <CalendarPlus size={18} aria-hidden="true" /><span>帶入國定假日</span>
           </Button>
@@ -161,7 +162,7 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
                         <span className={styles.lunar} data-term={term ? "true" : undefined}
                           data-has-holiday={holiday ? "true" : undefined}>{lunarCellText(cell.date)}</span>
                         {holiday && <span className={styles.holidayName}>{holiday.title}</span>}
-                        <span className={styles.dot} data-shown={dayEntries.length ? "true" : undefined} />
+                        <span className={styles.dot} data-shown={dayHasMark(entries, cell.date) ? "true" : undefined} />
                       </span>
                     </CalendarDay>
                   )
@@ -173,15 +174,17 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
             <li><span className={styles.legendHoliday} aria-hidden="true" />節日（放假）</li>
             <li><span className={styles.legendWeekend} aria-hidden="true" />週六、週日</li>
             <li><span className={styles.legendToday} aria-hidden="true" />今天</li>
-            <li><span className={styles.legendDot} aria-hidden="true" />有活動或公告</li>
+            <li><span className={styles.legendDot} aria-hidden="true" />有活動或公告開始</li>
           </ul>
         </section>
 
         <DayDetails key={selected} ref={details} headingRef={detailsHeading} date={selected} holiday={byDate.get(selected)}
           entries={entriesOn(entries, selected)} canEdit={canEdit}
-          add={() => openView({ kind: "holiday", date: selected })}
+          add={(kind, from) => openView({ kind, date: selected }, from)}
           edit={(holiday) => openView({ kind: "holiday", holiday, date: holiday.date })}
-          remove={(holiday) => openView({ kind: "delete", holiday })} />
+          remove={(holiday) => openView({ kind: "delete", holiday })}
+          editEntry={(entry) => openView({ kind: entry.kind, entry, date: entry.startDate })}
+          removeEntry={(entry) => openView({ kind: "deleteEntry", entry })} />
       </div>
 
       <Agenda items={monthAgenda(overview)} month={month} />
@@ -214,6 +217,52 @@ function MonthLink({ month, enabled, label }: { month: string; enabled: boolean;
     : <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label} disabled>{content}</Button>
 }
 
+const addChoices = [
+  { kind: "holiday", label: "節日", Icon: CalendarHeart },
+  { kind: "event", label: "活動", Icon: PartyPopper },
+  { kind: "announcement", label: "公告", Icon: Megaphone },
+] as const
+
+/**
+ * 新增: choose a holiday, an event or an announcement; on small touch screens the choices come up as a sheet. Each
+ * choice opens a dialog, so the menu leaves focus to it instead of pulling it back to the button. A day has at most one
+ * holiday, so a day that already has one offers only events and announcements.
+ */
+function AddMenu({ label, hasHoliday, onPick }: {
+  label?: string
+  hasHoliday: boolean
+  onPick(kind: CalendarKind, from: HTMLElement | null): void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  return (
+    <Menu presentation="auto" onAction={(value) => {
+      const choice = addChoices.find((item) => item.kind === value)
+      if (choice) onPick(choice.kind, trigger.current)
+    }}>
+      <MenuTrigger ref={trigger} render={<Button />} className={buttons.basic} data-tone="primary">
+        <Plus size={18} aria-hidden="true" /><span>新增{label && <span className="sr-only">：{label}</span>}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent className={`${panel.options} ${styles.addMenu}`} sideOffset={6} collisionPadding={12}
+        finalFocus="none">
+        {addChoices.filter((choice) => !hasHoliday || choice.kind !== "holiday").map(({ kind, label: text, Icon }) => (
+          <MenuItem key={kind} value={kind} className={`${panel.option} ${styles.addOption}`}>
+            <Icon className={styles.itemIcon} data-kind={kind} size={20} aria-hidden="true" />{text}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  )
+}
+
+function LastChange({ item }: { item: CalendarHoliday | CalendarEntry }) {
+  return item.updatedAt ? (
+    <p className={styles.itemMeta}>
+      最後修改：{item.updatedBy ? `${item.updatedBy}・` : ""}<time dateTime={item.updatedAt}>{rosterTime(item.updatedAt)}</time>
+    </p>
+  ) : null
+}
+
 function EntryIcon({ entry, size = 20 }: { entry: CalendarEntry; size?: number }) {
   const Icon = entry.kind === "event" ? PartyPopper : Megaphone
   return <Icon className={styles.itemIcon} data-kind={entry.kind} size={size} aria-hidden="true" />
@@ -226,22 +275,24 @@ function entryTime(entry: CalendarEntry) {
 }
 
 /** The picked day: its holiday, events and announcements, with the maintenance actions for people who may edit. */
-function DayDetails({ ref, headingRef, date, holiday, entries, canEdit, add, edit, remove }: {
+function DayDetails({ ref, headingRef, date, holiday, entries, canEdit, add, edit, remove, editEntry, removeEntry }: {
   ref: Ref<HTMLElement>
   headingRef: Ref<HTMLHeadingElement>
   date: string
   holiday?: CalendarHoliday
   entries: CalendarEntry[]
   canEdit: boolean
-  add(): void
+  add(kind: CalendarKind, from: HTMLElement | null): void
   edit(holiday: CalendarHoliday): void
   remove(holiday: CalendarHoliday): void
+  editEntry(entry: CalendarEntry): void
+  removeEntry(entry: CalendarEntry): void
 }) {
   const id = useId()
   const lunar = [lunarLabel(date), solarTerm(date)].filter(Boolean).join("・")
   const empty = !holiday && !entries.length
   return (
-    <section ref={ref} className={`${panel.panel} ${styles.details}`} aria-labelledby={`${id}-title`}>
+    <section ref={ref} id="calendar-day" className={`${panel.panel} ${styles.details}`} aria-labelledby={`${id}-title`}>
       <header className={styles.detailsHead}>
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className={styles.sectionTitle}>{calendarDateLabel(date)}</h2>
         {lunar && <p className={styles.lunarLine}>{lunar}</p>}
@@ -259,11 +310,7 @@ function DayDetails({ ref, headingRef, date, holiday, entries, canEdit, add, edi
               <div className={styles.itemBody}>
                 <p className={styles.itemTitle}><span className={styles.tag} data-kind="holiday">節日</span>{holiday.title}</p>
                 <p className={styles.itemMeta}>放假一天，計入當月放假天數</p>
-                {canEdit && holiday.updatedAt && (
-                  <p className={styles.itemMeta}>
-                    最後修改：{holiday.updatedBy ? `${holiday.updatedBy}・` : ""}<time dateTime={holiday.updatedAt}>{rosterTime(holiday.updatedAt)}</time>
-                  </p>
-                )}
+                {canEdit && <LastChange item={holiday} />}
                 {canEdit && (
                   <div className={styles.itemActions}>
                     <Button className={buttons.basic} data-tone="primary" onClick={() => edit(holiday)}>
@@ -284,16 +331,25 @@ function DayDetails({ ref, headingRef, date, holiday, entries, canEdit, add, edi
                 <p className={styles.itemTitle}><span className={styles.tag} data-kind={entry.kind}>{kindLabels[entry.kind]}</span>{entry.title}</p>
                 <p className={styles.itemMeta}>{entryTime(entry)}{entry.location && `・${entry.location}`}</p>
                 {entry.content && <p className={styles.itemContent}>{entry.content}</p>}
+                {canEdit && <LastChange item={entry} />}
+                {canEdit && (
+                  <div className={styles.itemActions}>
+                    <Button className={buttons.basic} data-tone="primary" onClick={() => editEntry(entry)}>
+                      <Pencil size={18} aria-hidden="true" /><span>編輯<span className="sr-only">：{entry.title}</span></span>
+                    </Button>
+                    <Button className={buttons.basic} data-tone="danger" onClick={() => removeEntry(entry)}>
+                      <Trash2 size={18} aria-hidden="true" /><span>刪除<span className="sr-only">：{entry.title}</span></span>
+                    </Button>
+                  </div>
+                )}
               </div>
             </li>
           ))}
         </ul>
       )}
-      {canEdit && !holiday && (
+      {canEdit && (
         <div className={styles.detailsActions}>
-          <Button className={buttons.basic} data-tone="primary" onClick={add}>
-            <Plus size={18} aria-hidden="true" /><span>新增節日<span className="sr-only">：{calendarDateLabel(date)}</span></span>
-          </Button>
+          <AddMenu label={calendarDateLabel(date)} hasHoliday={Boolean(holiday)} onPick={add} />
         </div>
       )}
     </section>
