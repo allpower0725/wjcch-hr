@@ -1,0 +1,175 @@
+import { lunarRange } from "./lunar"
+
+/** The months the calendar opens and the dates entries may use: the built-in lunar range. */
+export const calendarFirstMonth = lunarRange.first.slice(0, 7)
+export const calendarLastMonth = lunarRange.last.slice(0, 7)
+export const calendarFirstYear = Number(calendarFirstMonth.slice(0, 4))
+export const calendarLastYear = Number(calendarLastMonth.slice(0, 4))
+export const holidayTitleLimit = 20
+export const hoursPerDay = 8
+
+export type CalendarKind = "holiday" | "event" | "announcement"
+
+/** Revision and last change come only to people who may edit; the change is null when made in the database directly. */
+type Edited = { revision?: number; updatedAt?: string; updatedBy?: string | null }
+
+export type CalendarHoliday = Edited & { id: number; date: string; title: string }
+export type CalendarEntry = Edited & {
+  id: number
+  kind: "event" | "announcement"
+  title: string
+  startDate: string
+  endDate: string
+  startTime: string | null
+  endTime: string | null
+  location: string | null
+  content: string | null
+}
+export type CalendarOverview = {
+  month: string
+  today: string
+  canEdit: boolean
+  holidays: CalendarHoliday[]
+  entries: CalendarEntry[]
+  result?: { added: number; skipped: number }
+}
+export type CalendarError = { status: number; error: string; field?: "title" | "startDate" }
+export type CalendarResult = CalendarOverview | CalendarError
+
+export type HolidayInput = { id: number | null; revision: number | null; kind: "holiday"; title: string; startDate: string }
+export type CalendarRequest =
+  | { action: "save"; month: string; entry: HolidayInput }
+  | { action: "delete"; month: string; id: number; revision: number }
+  | { action: "importHolidays"; month: string; year: number }
+
+export type MonthStats = { days: number; holidays: number; sundays: number; saturdays: number; off: number; hours: number }
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+
+const identifier = (value: unknown) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647 ? value : undefined
+
+const isoDate = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+export function validCalendarMonth(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= calendarFirstMonth && value <= calendarLastMonth
+}
+
+export function validCalendarDate(value: unknown): value is string {
+  return isoDate(value) && value >= lunarRange.first && value <= lunarRange.last
+}
+
+const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
+
+/** Days off and hours of a month as the hospital counts them: holidays on a weekend still count as a day each. */
+export function monthStats(month: string, holidayDates: string[]): MonthStats {
+  const year = Number(month.slice(0, 4))
+  const index = Number(month.slice(5, 7))
+  const days = new Date(Date.UTC(year, index, 0)).getUTCDate()
+  let sundays = 0
+  let saturdays = 0
+  for (let day = 1; day <= days; day++) {
+    const value = weekday(`${month}-${String(day).padStart(2, "0")}`)
+    if (value === 0) sundays++
+    if (value === 6) saturdays++
+  }
+  const holidays = new Set(holidayDates.filter((date) => date.startsWith(`${month}-`))).size
+  const off = holidays + sundays + saturdays
+  return { days, holidays, sundays, saturdays, off, hours: Math.max(days - off, 0) * hoursPerDay }
+}
+
+export function yearStats(year: number, holidayDates: string[]) {
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`
+    return { month, ...monthStats(month, holidayDates) }
+  })
+  const total = months.reduce<MonthStats>((sum, item) => ({
+    days: sum.days + item.days, holidays: sum.holidays + item.holidays, sundays: sum.sundays + item.sundays,
+    saturdays: sum.saturdays + item.saturdays, off: sum.off + item.off, hours: sum.hours + item.hours,
+  }), { days: 0, holidays: 0, sundays: 0, saturdays: 0, off: 0, hours: 0 })
+  return { months, total }
+}
+
+export type Season = "spring" | "summer" | "autumn" | "winter"
+
+export function calendarSeason(month: string): Season {
+  const index = Number(month.slice(5, 7))
+  if (index >= 2 && index <= 4) return "spring"
+  if (index >= 5 && index <= 7) return "summer"
+  if (index >= 8 && index <= 10) return "autumn"
+  return "winter"
+}
+
+const nextDate = (date: string) => {
+  const value = new Date(`${date}T00:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + 1)
+  return value.toISOString().slice(0, 10)
+}
+
+export type HolidayRun = { start: string; end: string; label: string; holidays: CalendarHoliday[] }
+
+/** Holidays on consecutive days as one run, such as 小年夜至春節初三. */
+export function holidayRuns(holidays: CalendarHoliday[]): HolidayRun[] {
+  const runs: HolidayRun[] = []
+  for (const holiday of [...holidays].sort((a, b) => a.date.localeCompare(b.date))) {
+    const last = runs.at(-1)
+    if (last && nextDate(last.end) === holiday.date) {
+      last.end = holiday.date
+      last.holidays.push(holiday)
+    } else {
+      runs.push({ start: holiday.date, end: holiday.date, label: "", holidays: [holiday] })
+    }
+  }
+  for (const run of runs) {
+    run.label = run.holidays.length === 1 ? run.holidays[0].title : `${run.holidays[0].title}至${run.holidays.at(-1)?.title}`
+  }
+  return runs
+}
+
+/** Matches the database: surrounding white space, including the ideographic space, is dropped. */
+export const trimText = (value: string) => value.trim()
+const textLength = (value: string) => Array.from(trimText(value)).length
+
+export const holidayMessages = {
+  title: `請填寫節日名稱，最多 ${holidayTitleLimit} 字。`,
+  date: "請選擇日期。",
+  range: `日期須在 ${calendarFirstYear} 至 ${calendarLastYear} 年之間。`,
+}
+
+export function holidayFieldErrors(input: { title: string; startDate: string }) {
+  const errors: Partial<Record<"title" | "startDate", string>> = {}
+  const length = textLength(input.title)
+  if (length < 1 || length > holidayTitleLimit) errors.title = holidayMessages.title
+  if (!isoDate(input.startDate)) errors.startDate = holidayMessages.date
+  else if (!validCalendarDate(input.startDate)) errors.startDate = holidayMessages.range
+  return errors
+}
+
+export function parseCalendarRequest(value: unknown): CalendarRequest | undefined {
+  if (!record(value) || !validCalendarMonth(value.month)) return
+  const month = value.month
+  if (value.action === "save") {
+    const entry = value.entry
+    if (!record(entry) || entry.kind !== "holiday" || typeof entry.title !== "string" || typeof entry.startDate !== "string") return
+    const id = entry.id === null ? null : identifier(entry.id)
+    const revision = entry.revision === null ? null : identifier(entry.revision)
+    if (id === undefined || revision === undefined || (id === null) !== (revision === null)) return
+    if (Object.keys(holidayFieldErrors({ title: entry.title, startDate: entry.startDate })).length) return
+    return { action: "save", month, entry: { id, revision, kind: "holiday", title: trimText(entry.title), startDate: entry.startDate } }
+  }
+  if (value.action === "delete") {
+    const id = identifier(value.id)
+    const revision = identifier(value.revision)
+    return id && revision ? { action: "delete", month, id, revision } : undefined
+  }
+  if (value.action === "importHolidays") {
+    const year = value.year
+    return typeof year === "number" && Number.isInteger(year) && year >= calendarFirstYear && year <= calendarLastYear
+      ? { action: "importHolidays", month, year } : undefined
+  }
+}
