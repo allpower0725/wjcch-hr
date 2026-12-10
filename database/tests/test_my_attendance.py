@@ -152,8 +152,9 @@ def test_pairs_punches_with_the_shift(isolated_db):
     assert ends(found[d[2]]) == (("late", at(d[2], 8, 12), 12), ("early", at(d[2], 16, 30), 30))
     assert ends(found[d[3]]) == (("ok", at(d[3], 7, 55), None), ("missing", None, None))
     assert ends(found[d[4]]) == (("missing", None, None), ("ok", at(d[4], 17, 20), None))
-    assert ends(found[d[5]]) == (("review", None, None), ("review", None, None))
-    assert roles(found[d[5]]) == [("review", at(d[5], 12, 30))]
+    # A single punch from the middle of the shift on (12:30) is the clock-out.
+    assert ends(found[d[5]]) == (("missing", None, None), ("early", at(d[5], 12, 30), 270))
+    assert roles(found[d[5]]) == [("out", at(d[5], 12, 30))]
     assert ends(found[d[6]]) == (("missing", None, None), ("missing", None, None))
     assert found[d[6]]["punches"] == []
     # Both devices count alike; a repeated punch is listed but used only once.
@@ -210,7 +211,7 @@ def test_open_shifts_and_pending_syncs(isolated_db):
     conn = isolated_db
     ward = Ward(conn)
     now = minute_now()
-    stale = ward.device("C", now - timedelta(hours=4))
+    stale = ward.device("C", now - timedelta(hours=4, minutes=45))
     first, last = (now - timedelta(days=2)).date(), (now + timedelta(days=1)).date()
 
     working = ward.person()
@@ -230,14 +231,14 @@ def test_open_shifts_and_pending_syncs(isolated_db):
     day = by_date(attendance(conn, coming, first, last))[start.date()]
     assert day["shift"]["phase"] == "upcoming" and ends(day) == (("pending", None, None), ("pending", None, None))
 
-    # The window closed three hours ago, but device C last reported four hours ago.
+    # The shift ended five hours ago and was judged half an hour later, but device C last reported before that.
     waiting = ward.person(devices=(ward.a, stale))
     start = now - timedelta(hours=12)
     ward.shift(waiting, start.date(), (start, now - timedelta(hours=5)))
     ward.punch(waiting, start - timedelta(minutes=5))
     result = attendance(conn, waiting, first, last)
     day = by_date(result)[start.date()]
-    assert when(result["syncedAt"]) == now - timedelta(hours=4)
+    assert when(result["syncedAt"]) == now - timedelta(hours=4, minutes=45)
     assert day["shift"]["phase"] == "syncing"
     assert ends(day) == (("ok", start - timedelta(minutes=5), None), ("syncing", None, None))
 
@@ -246,11 +247,74 @@ def test_open_shifts_and_pending_syncs(isolated_db):
     day = by_date(attendance(conn, settled, first, last))[start.date()]
     assert day["shift"]["phase"] == "closed" and ends(day) == (("missing", None, None), ("missing", None, None))
 
+    # Missing punches are judged from 30 minutes after the end; a clock-out within four hours of the end still counts.
+    ending = ward.person(devices=(ward.a,))
+    start = now - timedelta(hours=8, minutes=20)
+    ward.shift(ending, start.date(), (start, now - timedelta(minutes=20)))
+    ward.punch(ending, start)
+    day = by_date(attendance(conn, ending, first, last))[start.date()]
+    assert day["shift"]["phase"] == "open" and ends(day) == (("ok", start, None), ("pending", None, None))
+
+    ended = ward.person(devices=(ward.a,))
+    start = now - timedelta(hours=8, minutes=40)
+    ward.shift(ended, start.date(), (start, now - timedelta(minutes=40)))
+    ward.punch(ended, start)
+    day = by_date(attendance(conn, ended, first, last))[start.date()]
+    assert day["shift"]["phase"] == "closed" and ends(day) == (("ok", start, None), ("missing", None, None))
+
+    late_out = ward.person(devices=(ward.a,))
+    start = now - timedelta(hours=11, minutes=30)
+    ward.shift(late_out, start.date(), (start, now - timedelta(hours=3, minutes=30)))
+    ward.punch(late_out, now - timedelta(minutes=30))
+    day = by_date(attendance(conn, late_out, first, last))[start.date()]
+    assert day["shift"]["phase"] == "closed"
+    assert ends(day) == (("missing", None, None), ("ok", now - timedelta(minutes=30), None))
+
     unlinked = ward.person(account=False)
     ward.shift(unlinked, start.date(), (start, now - timedelta(hours=5)))
     result = attendance(conn, unlinked, first, last)
     assert result["hasAccount"] is False and result["syncedAt"] is None
     assert ends(by_date(result)[start.date()]) == (("no_account", None, None), ("no_account", None, None))
+
+
+def test_single_punches_and_the_four_hour_window(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    days = [PAST + timedelta(days=offset) for offset in range(3)]
+    for day in days:
+        ward.day_shift(person, day)
+    # Before the middle of the shift (12:30) a single punch is the clock-in.
+    ward.punch(person, at(days[0], 12, 29, 59))
+    # The window closes four hours after the end: 20:59 is the clock-out, 21:00 is not claimed.
+    ward.punch(person, at(days[1], 7, 50))
+    ward.punch(person, at(days[1], 20, 59))
+    ward.punch(person, at(days[2], 7, 50))
+    ward.punch(person, at(days[2], 21))
+
+    found = by_date(attendance(conn, person, days[0], days[-1]))
+    assert ends(found[days[0]]) == (("late", at(days[0], 12, 29, 59), 269), ("missing", None, None))
+    assert roles(found[days[0]]) == [("in", at(days[0], 12, 29, 59))]
+    assert ends(found[days[1]]) == (("ok", at(days[1], 7, 50), None), ("ok", at(days[1], 20, 59), None))
+    assert ends(found[days[2]]) == (("ok", at(days[2], 7, 50), None), ("missing", None, None))
+    assert roles(found[days[2]]) == [("in", at(days[2], 7, 50)), ("extra", at(days[2], 21))]
+
+
+def test_overlapping_windows_go_to_the_nearer_shift(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    evening, early = PAST, PAST + timedelta(days=1)
+    # Five hours apart: alone they would claim until 02:00 and from 01:00; that overlap is nearer the early shift.
+    ward.shift(person, evening, (at(evening, 14), at(evening, 22)))
+    ward.shift(person, early, (at(early, 3), at(early, 11)))
+    for moment in (at(evening, 13, 55), at(early, 0, 45), at(early, 1, 30), at(early, 11)):
+        ward.punch(person, moment)
+
+    found = by_date(attendance(conn, person, evening, early))
+    # 00:45 is nearer the early shift but outside its own window, so it stays with the evening shift.
+    assert ends(found[evening]) == (("ok", at(evening, 13, 55), None), ("ok", at(early, 0, 45), None))
+    assert ends(found[early]) == (("ok", at(early, 1, 30), None), ("ok", at(early, 11), None))
 
 
 def test_exempt_staff_and_employment_dates(isolated_db):

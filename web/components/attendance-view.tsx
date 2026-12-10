@@ -4,8 +4,8 @@ import { Fragment, useId, useRef, useState, type ComponentType, type Ref } from 
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { ArrowLeftRight, CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, CircleHelp, ClockAlert, Fingerprint,
-  RefreshCw, X, type LucideProps } from "lucide-react"
+import { ArrowLeftRight, CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
+  type LucideProps } from "lucide-react"
 import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
   initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, type AttendanceAction, type AttendanceDay,
   type AttendanceEndpoint, type CalendarMark, type MyAttendance } from "../lib/attendance"
@@ -26,15 +26,14 @@ const marks: Record<CalendarMark, { icon: Icon; label: string }> = {
   late: { icon: ClockAlert, label: "遲到" },
   early: { icon: ClockAlert, label: "早退" },
   missing: { icon: X, label: "缺卡" },
-  review: { icon: CircleHelp, label: "待查" },
   pending: { icon: Circle, label: "尚未打卡" },
   syncing: { icon: RefreshCw, label: "同步中" },
 }
 
-// Late and early share one sign, so the legend lists six.
+// Late and early share one sign, so the legend lists five.
 const legend: { mark: CalendarMark; label: string }[] = [
   { mark: "ok", label: "正常" }, { mark: "late", label: "遲到／早退" }, { mark: "missing", label: "缺卡" },
-  { mark: "review", label: "待查" }, { mark: "pending", label: "尚未打卡" }, { mark: "syncing", label: "同步中" },
+  { mark: "pending", label: "尚未打卡" }, { mark: "syncing", label: "同步中" },
 ]
 
 const actions: { action: AttendanceAction; label: string; icon: Icon }[] = [
@@ -84,7 +83,6 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
             <Count label="遲到" value={counts.late} />
             <Count label="早退" value={counts.early} />
             <Count label="缺卡" value={counts.missing} />
-            <Count label="待查" value={counts.review} />
           </dl>
         )}
         {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到您，請洽系統管理者。</p>}
@@ -98,10 +96,10 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
           <CollapsiblePanel hiddenUntilFound>
             <ul className={styles.rules}>
               <li>以已生效的班表比對，兩台卡機的打卡一起計算。跨午夜的班次歸在班表上的日期。</li>
-              <li>班次開始前 2 小時到結束後 2 小時內的打卡屬於該班。最早一筆是上班卡，晚於開始時間為遲到；最晚一筆是下班卡，早於結束時間為早退。時間以分鐘計，不計秒數。</li>
+              <li>班次開始前 2 小時到結束後 4 小時內的打卡屬於該班，前後兩班的範圍重疊時，歸給時間較近的班次。最早一筆是上班卡，晚於開始時間為遲到；最晚一筆是下班卡，早於結束時間為早退。時間以分鐘計，不計秒數。</li>
               <li>多段時段的班次只看第一段開始與最後一段結束，中間休息不必打卡。其餘打卡列為其他打卡。</li>
-              <li>只有一筆打卡且落在班次中間時，無法判定是上班或下班，列為待查。</li>
-              <li>班次結束 2 小時後才判定缺卡；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
+              <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。</li>
+              <li>班次結束 30 分鐘後才判定缺卡，之後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
             </ul>
           </CollapsiblePanel>
         </Collapsible>
@@ -193,7 +191,6 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
   const { shift, punches, date } = day
   const badges = dayBadges(day, exempt)
   const judged = Boolean(shift?.in && shift.out)
-  const review = shift?.in?.state === "review"
   const times = shift ? shiftTimes(shift, date) : []
   const blocked = dayActions(day, today, exempt, hasAccount)
   // Punches already shown as the clock-in or clock-out are not repeated.
@@ -213,17 +210,10 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
           <dt>班次</dt>
           <dd>{shift ? <>{shiftName(shift)}{times.map((time, index) => <Fragment key={index}>{index === 0 && " "}<span className={styles.segment}>{time}{index < times.length - 1 && "、"}</span></Fragment>)}</> : "尚未排班"}</dd>
         </div>
-        {judged && !review && shift?.in && shift.out && <>
+        {judged && shift?.in && shift.out && <>
           <div><dt>上班</dt><dd><Endpoint point={shift.in} date={date} /></dd></div>
           <div><dt>下班</dt><dd><Endpoint point={shift.out} date={date} /></dd></div>
         </>}
-        {review && (
-          <div>
-            <dt>待查</dt>
-            <dd>{punches.filter((punch) => punch.role === "review").map((punch) => clock(punch.at, date)).join("、")}
-              ，只有一筆打卡，無法判定是上班或下班</dd>
-          </div>
-        )}
         {(listed.length > 0 || !judged) && (
           <div>
             <dt>{judged ? "其他打卡" : "打卡"}</dt>

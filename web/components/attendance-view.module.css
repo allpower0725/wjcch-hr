@@ -142,10 +142,6 @@
   color: #a3313a;
 }
 
-.mark[data-mark="review"] {
-  color: #6a3fa0;
-}
-
 .mark:is([data-mark="pending"], [data-mark="syncing"]) {
   color: #5f6b78;
 }

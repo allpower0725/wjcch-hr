@@ -1,8 +1,8 @@
 /** What the database decided about one end of a shift. */
-export type EndpointState = "ok" | "late" | "early" | "pending" | "syncing" | "missing" | "no_account" | "review"
+export type EndpointState = "ok" | "late" | "early" | "pending" | "syncing" | "missing" | "no_account"
 export type AttendanceEndpoint = { state: EndpointState; at?: string; minutes?: number }
 
-/** upcoming: before the start; open: until two hours after the end; syncing: a device has not reported since. */
+/** upcoming: before the start; open: until 30 minutes after the end; syncing: a device has not reported since. */
 export type ShiftPhase = "upcoming" | "open" | "syncing" | "closed"
 
 export type AttendanceShift = {
@@ -17,7 +17,7 @@ export type AttendanceShift = {
   out?: AttendanceEndpoint
 }
 
-export type PunchRole = "in" | "out" | "review" | "extra"
+export type PunchRole = "in" | "out" | "extra"
 export type AttendancePunch = { at: string; role: PunchRole }
 export type AttendanceDay = { date: string; shift?: AttendanceShift; punches: AttendancePunch[] }
 
@@ -84,7 +84,7 @@ export function shiftName(shift: AttendanceShift) {
 
 const endpointText: Record<EndpointState, string> = {
   ok: "準時", late: "遲到", early: "早退", pending: "尚未打卡", syncing: "打卡資料同步中", missing: "缺卡",
-  no_account: "未設定打卡帳號", review: "待查",
+  no_account: "未設定打卡帳號",
 }
 
 /** 遲到 12 分鐘, 缺卡, 準時 … */
@@ -96,19 +96,18 @@ export function endpointLabel(endpoint: AttendanceEndpoint) {
 export function endpointTone(endpoint: AttendanceEndpoint): Tone {
   switch (endpoint.state) {
     case "ok": return "ok"
-    case "late": case "early": case "missing": case "review": return "issue"
+    case "late": case "early": case "missing": return "issue"
     case "syncing": case "no_account": return "notice"
     case "pending": return "neutral"
   }
 }
 
-export type DayIssue = "review" | "late" | "early" | "missing_in" | "missing_out"
+export type DayIssue = "late" | "early" | "missing_in" | "missing_out"
 
-/** Problems a day still has: late or early arrival, missing punches, or a single punch left for review. */
+/** Problems a day still has: late arrival, early leave or missing punches. */
 export function dayIssues(day: AttendanceDay): DayIssue[] {
   const shift = day.shift
   if (!shift?.in || !shift.out) return []
-  if (shift.in.state === "review") return ["review"]
   const issues: DayIssue[] = []
   if (shift.in.state === "late") issues.push("late")
   if (shift.in.state === "missing") issues.push("missing_in")
@@ -129,7 +128,7 @@ export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   const issues = dayIssues(day)
   if (issues.length) {
     const labels: Record<DayIssue, string> = {
-      review: "待查", late: `遲到 ${shift.in.minutes} 分鐘`, early: `早退 ${shift.out.minutes} 分鐘`,
+      late: `遲到 ${shift.in.minutes} 分鐘`, early: `早退 ${shift.out.minutes} 分鐘`,
       missing_in: "缺上班卡", missing_out: "缺下班卡",
     }
     return issues.map((issue) => ({ label: labels[issue], tone: "issue" }))
@@ -144,17 +143,17 @@ export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
 }
 
 /** How the calendar marks one end of a shift; an end without a mark shows nothing. */
-export type CalendarMark = "ok" | "late" | "early" | "missing" | "review" | "pending" | "syncing"
+export type CalendarMark = "ok" | "late" | "early" | "missing" | "pending" | "syncing"
 export type DayMarks = { kind: "none" } | { kind: "off" } | { kind: "code"; code: string }
   | { kind: "shift"; in?: CalendarMark; out?: CalendarMark }
 
 const markOf: Partial<Record<EndpointState, CalendarMark>> = {
-  ok: "ok", late: "late", early: "early", missing: "missing", review: "review", pending: "pending", syncing: "syncing",
+  ok: "ok", late: "late", early: "early", missing: "missing", pending: "pending", syncing: "syncing",
 }
 
 /**
  * What a calendar day shows: a mark for each end of a shift once it has started, otherwise its code (before it starts,
- * for staff who need not punch, or when it cannot be judged), 休 on a day off, and nothing without a roster.
+ * for staff who need not punch, or without a punch account), 休 on a day off, and nothing without a roster.
  */
 export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMarks {
   const shift = day?.shift
@@ -176,7 +175,6 @@ export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   if (exempt) return `${name}，免打卡`
   if (!shift.in || !shift.out) return `${name}，未設定時段`
   if (shift.phase === "upcoming") return `${name}，尚未開始`
-  if (shift.in.state === "review") return `${name}，待查`
   return `${name}，上班${endpointLabel(shift.in)}，下班${endpointLabel(shift.out)}`
 }
 
@@ -194,7 +192,7 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (exempt) return "您不需打卡，不需補打卡。"
     if (!shift.in || !shift.out) return "班次沒有時段，無法比對打卡。"
     if (!hasAccount || shift.in.state === "no_account") return "尚未設定打卡帳號，請洽系統管理者。"
-    if (shift.phase === "upcoming" || shift.phase === "open") return "班次結束 2 小時後才能申請。"
+    if (shift.phase === "upcoming" || shift.phase === "open") return "班次結束 30 分鐘後才能申請。"
     if (shift.phase === "syncing") return "打卡資料同步中，同步完成後才能申請。"
     return dayIssues(day).length ? null : "上下班打卡都正常，不需補打卡。"
   })()
@@ -217,7 +215,7 @@ export function initialAttendanceDate(month: string, today: string) {
 
 /** The month's counts: scheduled work shifts and each kind of problem. */
 export function summarize(days: AttendanceDay[]) {
-  const counts = { shifts: 0, late: 0, early: 0, missing: 0, review: 0 }
+  const counts = { shifts: 0, late: 0, early: 0, missing: 0 }
   for (const day of days) {
     if (day.shift?.kind === "work") counts.shifts += 1
     for (const issue of dayIssues(day)) {
