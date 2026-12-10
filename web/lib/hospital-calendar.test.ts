@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { calendarSeason, holidayFieldErrors, holidayRuns, monthStats, parseCalendarRequest, validCalendarDate,
-  validCalendarMonth, yearStats } from "./hospital-calendar"
+import { calendarDayLabel, calendarSeason, dateRangeLabel, holidayFieldErrors, holidayRuns, holidayTheme,
+  initialCalendarDate, monthAgenda, monthStats, parseCalendarRequest, validCalendarDate, validCalendarMonth, yearStats,
+  type CalendarEntry, type CalendarOverview } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
 
 const holidays2027 = nationalHolidays(2027).map((item) => item.date)
@@ -79,6 +80,7 @@ test("解析變更請求", () => {
     { action: "delete", month: "2027-02", id: 7, revision: 2 })
   assert.deepEqual(parseCalendarRequest({ action: "importHolidays", month: "2027-02", year: 2027 }),
     { action: "importHolidays", month: "2027-02", year: 2027 })
+  assert.deepEqual(parseCalendarRequest({ action: "read", month: "2028-01" }), { action: "read", month: "2028-01" })
 
   const rejected: unknown[] = [
     null, [], { action: "unknown", month: "2027-02" },
@@ -92,6 +94,56 @@ test("解析變更請求", () => {
     { action: "delete", month: "2027-02", id: 7, revision: 0 },
     { action: "importHolidays", month: "2027-02", year: 2051 },
     { action: "importHolidays", month: "2027-02", year: "2027" },
+    { action: "read", month: "2051-01" },
   ]
   for (const value of rejected) assert.equal(parseCalendarRequest(value), undefined, JSON.stringify(value))
+})
+
+const drill: CalendarEntry = {
+  id: 9, kind: "event", title: "消防演練", startDate: "2027-02-04", endDate: "2027-02-04", startTime: "14:00",
+  endTime: "16:00", location: "大禮堂", content: null,
+}
+const notice: CalendarEntry = {
+  id: 10, kind: "announcement", title: "春節門診公告", startDate: "2027-01-25", endDate: "2027-02-10", startTime: null,
+  endTime: null, location: null, content: "春節期間門診時間調整。",
+}
+
+test("預設選取的日期", () => {
+  assert.equal(initialCalendarDate("2027-02", "2027-02-14"), "2027-02-14")
+  assert.equal(initialCalendarDate("2027-02", "2026-12-10"), "2027-02-01")
+  assert.equal(initialCalendarDate("2027-02", "2026-12-10", "2027-02-28"), "2027-02-28")
+  assert.equal(initialCalendarDate("2027-02", "2027-02-14", "2027-03-01"), "2027-02-14")
+})
+
+test("日期的可讀名稱", () => {
+  assert.equal(calendarDayLabel("2027-02-04", { holiday: "小年夜", events: 1, announcements: 0 }),
+    "2 月 4 日 星期四，農曆十二月廿八，立春，節日小年夜，1 項活動")
+  assert.equal(calendarDayLabel("2027-02-09", { events: 0, announcements: 2 }), "2 月 9 日 星期二，農曆正月初四，2 則公告")
+  assert.equal(calendarDayLabel("2027-03-03", { events: 0, announcements: 0 }), "3 月 3 日 星期三，農曆正月廿六")
+})
+
+test("節日圖示", () => {
+  assert.deepEqual(["小年夜", "除夕", "春節初二", "端午節", "中秋節、教師節", "清明節", "兒童節", "教師節", "國慶日",
+    "開國紀念日", "和平紀念日", "院慶"].map(holidayTheme),
+  ["lantern", "lantern", "lantern", "boat", "moon", "willow", "pinwheel", "book", "fireworks", "fireworks", "general", "general"])
+})
+
+test("日期區間文字", () => {
+  assert.equal(dateRangeLabel("2027-02-28", "2027-02-28"), "2/28")
+  assert.equal(dateRangeLabel("2027-02-04", "2027-02-08"), "2/4–2/8")
+  assert.equal(dateRangeLabel("2027-12-30", "2028-01-02"), "2027/12/30–2028/1/2")
+})
+
+test("本月事項依日期排列，連續節日合併，跨月事項列入", () => {
+  const overview: CalendarOverview = {
+    month: "2027-02", today: "2026-12-10", canEdit: false, entries: [drill, notice],
+    holidays: nationalHolidays(2027).map((item, index) => ({ id: index + 1, ...item })),
+  }
+  assert.deepEqual(monthAgenda(overview).map((item) => [item.kind, item.start, item.end, item.label]), [
+    ["announcement", "2027-01-25", "2027-02-10", "春節門診公告"],
+    ["holiday", "2027-02-04", "2027-02-08", "小年夜至春節初三"],
+    ["event", "2027-02-04", "2027-02-04", "消防演練"],
+    ["holiday", "2027-02-28", "2027-02-28", "和平紀念日"],
+  ])
+  assert.deepEqual(monthAgenda({ ...overview, month: "2027-03", entries: [] }), [])
 })

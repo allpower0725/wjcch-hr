@@ -1,9 +1,9 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { attendanceFeature, canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
+import { attendanceFeature, calendarFeature, canOpenFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature,
   punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { liffEntryPath } from "../lib/liff-entry"
@@ -11,7 +11,7 @@ import { liffEntryPath } from "../lib/liff-entry"
 type PortalIdentity = { employee: PortalEmployee }
 
 const featureIcons = {
-  clock: Clock3, calendar: CalendarDays, clipboard: ClipboardList, user: UserRound,
+  clock: Clock3, calendar: CalendarDays, calendarHeart: CalendarHeart, clipboard: ClipboardList, user: UserRound,
   chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
   scan: ScanSearch,
 }
@@ -98,7 +98,7 @@ function FeatureCard({ feature }: { feature: Feature }) {
   const Icon = featureIcons[feature.icon]
   return (
     <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === attendanceFeature || feature === rosterFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
+      prefetch={feature === attendanceFeature || feature === rosterFeature || feature === calendarFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
         feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
         feature === featureAccessFeature || feature === employeeMaintenanceFeature || feature === punchRosterFeature ? false : undefined} data-reveal>
       <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
@@ -133,6 +133,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             <div className="feature-grid">
               <FeatureCard feature={attendanceFeature} />
               <FeatureCard feature={rosterFeature} />
+              <FeatureCard feature={calendarFeature} />
             </div>
           </section>
         )}

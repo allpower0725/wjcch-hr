@@ -28,7 +28,8 @@ export async function readCalendar(mode: RosterMode, month: string): Promise<Cal
 }
 
 /** Saves, deletes or imports holidays; the database checks the sign-in and the right to edit again. */
-export async function changeCalendar(mode: RosterMode, request: CalendarRequest): Promise<CalendarResult> {
+export async function changeCalendar(mode: RosterMode, request: Exclude<CalendarRequest, { action: "read" }>):
+  Promise<CalendarResult> {
   const hash = await rosterSessionHash(mode)
   if (!hash) return signedOut
   const body = request.action === "importHolidays" ? { ...request, items: nationalHolidays(request.year) } : request

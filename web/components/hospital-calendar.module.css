@@ -1,0 +1,730 @@
+.layout {
+  --holiday-bg: #fcefe9;
+  --holiday-ink: #8f3b26;
+  --holiday-mark: #c9714f;
+  --dot: #386da7;
+
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+/* Month heading: the two figures people look for first, and the season's picture beside them. */
+.hero {
+  container: calendar-hero / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, #eaf3ff 0 38%, transparent 39%),
+    var(--white);
+}
+
+.hero[data-season="spring"] { background: radial-gradient(circle at 100% 0%, #fdf1ec 0 38%, transparent 39%), var(--white); }
+.hero[data-season="autumn"] { background: radial-gradient(circle at 100% 0%, #f4f7fc 0 38%, transparent 39%), var(--white); }
+
+.heroText {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.month {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+
+.stats > div {
+  display: grid;
+  gap: 0;
+}
+
+.stats dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.big {
+  color: var(--blue-hover);
+  font-size: 2.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.breakdown {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.art {
+  inline-size: clamp(5.5rem, 28cqi, 9rem);
+  block-size: auto;
+}
+
+/* With large text the heading and figures take the whole width and the picture moves under them. */
+@container calendar-hero (inline-size < 16rem) {
+  .heroText {
+    grid-column: 1 / -1;
+  }
+
+  .art {
+    grid-column: 1 / -1;
+    justify-self: end;
+    inline-size: 6rem;
+  }
+}
+
+/* Previous month, the year's hours, next month: one row that keeps its touch size, with icon-only arrows when narrow. */
+.toolbar {
+  container: calendar-toolbar / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.hoursButton {
+  justify-self: center;
+}
+
+.navButton {
+  min-inline-size: 48px;
+}
+
+@container calendar-toolbar (inline-size < 22rem) {
+  .navText {
+    display: none;
+  }
+}
+
+/* With large text the year's hours takes a row of its own under the month arrows. */
+@container calendar-toolbar (inline-size < 15em) {
+  .toolbar > * {
+    grid-row: 1;
+  }
+
+  .toolbar > :first-child {
+    justify-self: start;
+  }
+
+  .toolbar > :last-child {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  .toolbar > .hoursButton {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+}
+
+.maintenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.maintenance > button {
+  flex: 1 1 10rem;
+}
+
+/* The calendar and the picked day stack, and sit side by side once the workspace is wide. */
+.board {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+@container roster (inline-size >= 52rem) {
+  .board {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+.calendarPanel {
+  container: hospital-calendar / inline-size;
+  display: grid;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.slide {
+  min-inline-size: 0;
+}
+
+/* The grid takes the panel's whole width, so two lunar characters fit a day at 320 CSS px. */
+.slide > [data-slot="calendar"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+@container hospital-calendar (inline-size < 22rem) {
+  .calendar {
+    border-spacing: 2px;
+  }
+}
+
+/* With large text in a narrow calendar, two-digit dates and two-character lunar days would spill into the next day: the
+   grid caps its text at what a day cell holds. At ordinary sizes the cap is above the page text, so nothing changes. */
+.calendarPanel :is(th, [data-slot="calendar-day"]) {
+  font-size: min(1em, 9cqi);
+}
+
+.day {
+  position: relative;
+  overflow: hidden;
+}
+
+.dayContent {
+  gap: 0;
+  min-block-size: 3.5rem;
+  padding-block: 0.25rem 0.375rem;
+}
+
+.lunar {
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lunar[data-term="true"] {
+  color: var(--blue-hover);
+  font-weight: 650;
+}
+
+.holidayName {
+  display: none;
+}
+
+/* Two lunar characters no longer fit a day once text is enlarged this far; the day's name and the details panel still
+   give the lunar date. Units here follow the calendar's own text size. */
+@container hospital-calendar (inline-size < 15em) {
+  .lunar {
+    display: none;
+  }
+}
+
+/* A holiday is told apart by its folded corner and the name or date colour, not by the background alone. */
+.day[data-holiday="true"] {
+  background: var(--holiday-bg);
+}
+
+.day[data-holiday="true"]::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background: linear-gradient(225deg, var(--holiday-mark) 50%, transparent 50%);
+  content: "";
+}
+
+.day[data-holiday="true"] > span > span:first-child {
+  color: var(--holiday-ink);
+  font-weight: 750;
+}
+
+.day[data-holiday="true"][data-selected] {
+  background: var(--blue-pale);
+}
+
+.dot {
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  margin-block-start: 0.125rem;
+  border-radius: 50%;
+}
+
+.dot[data-shown="true"] {
+  background: var(--dot);
+}
+
+/* Wide calendars have room for the holiday's name in place of the lunar day. */
+@container hospital-calendar (inline-size >= 34rem) {
+  .lunar[data-has-holiday="true"] {
+    display: none;
+  }
+
+  .holidayName {
+    display: -webkit-box;
+    max-inline-size: 100%;
+    overflow: hidden;
+    color: var(--holiday-ink);
+    font-weight: 650;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .dayContent {
+    min-block-size: 4.25rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .day[data-holiday="true"]::before {
+    background: linear-gradient(225deg, CanvasText 50%, transparent 50%);
+  }
+
+  .dot[data-shown="true"] {
+    background: CanvasText;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.legendHoliday,
+.legendWeekend,
+.legendToday {
+  position: relative;
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 0.25rem;
+}
+
+.legendHoliday {
+  overflow: hidden;
+  background: var(--holiday-bg);
+  box-shadow: inset 0 0 0 1px #e7c3b4;
+}
+
+.legendHoliday::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  background: linear-gradient(225deg, var(--holiday-mark) 50%, transparent 50%);
+  content: "";
+}
+
+.legendWeekend {
+  background: #f2f2fa;
+  box-shadow: inset 0 0 0 1px #d9d9ea;
+}
+
+.legendToday {
+  border: 1px solid var(--blue);
+  border-radius: 50%;
+  background: rgb(56 109 167 / 23%);
+}
+
+.legendDot {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--dot);
+}
+
+.details {
+  container: calendar-day / inline-size;
+  display: grid;
+  align-content: start;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.detailsHead {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.sectionTitle:focus-visible {
+  outline-offset: 2px;
+}
+
+.lunarLine,
+.muted,
+.source {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding-block: 0.5rem;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.emptyArt {
+  inline-size: 7.5rem;
+  block-size: auto;
+}
+
+.items {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+  align-items: start;
+  padding: 0.625rem;
+  border-radius: 0.75rem;
+  background: #f5f9fe;
+}
+
+.item[data-kind="holiday"] {
+  background: var(--holiday-bg);
+}
+
+.itemIcon {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--blue);
+}
+
+.item[data-kind="holiday"] .itemIcon,
+.agendaItem[data-kind="holiday"] .itemIcon {
+  color: var(--holiday-ink);
+}
+
+.itemBody {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.itemTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.5rem;
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  padding: 0 0.5rem;
+  border-radius: 1rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tag[data-kind="holiday"] {
+  background: #f6dcd1;
+  color: var(--holiday-ink);
+}
+
+.itemMeta,
+.itemContent {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.itemContent {
+  color: var(--ink);
+  white-space: pre-line;
+}
+
+.itemActions,
+.detailsActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.375rem;
+}
+
+.detailsActions > button {
+  flex: 1 1 10rem;
+}
+
+.agenda {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.agendaList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agendaItem {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, max-content) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.agendaItem:last-child {
+  border-block-end: 0;
+}
+
+.agendaDate {
+  color: var(--muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agendaLabel {
+  min-inline-size: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* In a narrow list, or with large text, the date sits above the item. */
+@container roster (inline-size < 20rem) {
+  .agendaItem {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .agendaDate {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Dialogs */
+.wideDialog {
+  inline-size: min(36rem, calc(100% - 2rem));
+}
+
+.dialogStack {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.dialogStack:has(> [data-slot="dialog-description"]) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.result {
+  margin-block: 0.5rem 0.75rem;
+  font-size: 1rem;
+}
+
+.actions {
+  margin-block-start: 0.5rem;
+}
+
+.hoursBody {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 0.625rem;
+  scrollbar-gutter: stable;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-block-start: 0.5rem;
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.hoursTable {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.hoursTable :is(th, td) {
+  padding: 0.375rem 0.25rem;
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.hoursTable :is(thead th, tbody th, tfoot th) {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.hoursTable :is(th:first-child, td:first-child) {
+  text-align: start;
+}
+
+.hoursTable tbody tr[aria-current="true"] {
+  background: var(--blue-pale);
+}
+
+.hoursTable tfoot :is(th, td) {
+  border-block-end: 0;
+  color: var(--ink);
+  font-weight: 750;
+}
+
+.formula {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.form {
+  margin-block-start: 0.5rem;
+}
+
+.fields {
+  container: calendar-form / inline-size;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-block-size: 0;
+}
+
+.date {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.375rem 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.date[data-invalid] {
+  border-color: #a43d41;
+  background: #fff7f6;
+  box-shadow: 0 0 0 1px #a43d41;
+}
+
+.input {
+  padding: 0.375rem 0.625rem;
+}
+
+.yearRow {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.yearTrigger {
+  inline-size: 100%;
+}
+
+.previewNote {
+  margin: 0;
+  font-weight: 650;
+}
+
+.previewList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.previewList li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.5rem;
+  padding-block: 0.375rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.previewList li:last-child {
+  border-block-end: 0;
+}
+
+.previewIcon {
+  grid-row: span 3;
+  margin-block-start: 0.125rem;
+  color: var(--holiday-ink);
+}
+
+.previewDate {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.previewTitle {
+  grid-column: 2;
+  font-weight: 650;
+}
+
+.previewState {
+  grid-column: 2;
+  color: var(--blue-hover);
+  font-weight: 650;
+}
+
+.previewList li[data-skip="true"] .previewState {
+  color: var(--muted);
+}
+
+@container calendar-form (inline-size >= 26rem) {
+  .previewList li {
+    grid-template-columns: auto minmax(8.5rem, max-content) minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+
+  .previewIcon {
+    grid-row: auto;
+    align-self: center;
+  }
+
+  .previewTitle,
+  .previewState {
+    grid-column: auto;
+  }
+}

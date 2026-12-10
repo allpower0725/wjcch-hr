@@ -1,4 +1,4 @@
-import { lunarRange } from "./lunar"
+import { lunarLabel, lunarRange, solarTerm } from "./lunar"
 
 /** The months the calendar opens and the dates entries may use: the built-in lunar range. */
 export const calendarFirstMonth = lunarRange.first.slice(0, 7)
@@ -38,6 +38,7 @@ export type CalendarResult = CalendarOverview | CalendarError
 
 export type HolidayInput = { id: number | null; revision: number | null; kind: "holiday"; title: string; startDate: string }
 export type CalendarRequest =
+  | { action: "read"; month: string }
   | { action: "save"; month: string; entry: HolidayInput }
   | { action: "delete"; month: string; id: number; revision: number }
   | { action: "importHolidays"; month: string; year: number }
@@ -153,6 +154,7 @@ export function holidayFieldErrors(input: { title: string; startDate: string }) 
 export function parseCalendarRequest(value: unknown): CalendarRequest | undefined {
   if (!record(value) || !validCalendarMonth(value.month)) return
   const month = value.month
+  if (value.action === "read") return { action: "read", month }
   if (value.action === "save") {
     const entry = value.entry
     if (!record(entry) || entry.kind !== "holiday" || typeof entry.title !== "string" || typeof entry.startDate !== "string") return
@@ -172,4 +174,75 @@ export function parseCalendarRequest(value: unknown): CalendarRequest | undefine
     return typeof year === "number" && Number.isInteger(year) && year >= calendarFirstYear && year <= calendarLastYear
       ? { action: "importHolidays", month, year } : undefined
   }
+}
+
+const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"]
+
+/** The day the page opens on: the requested day when it is in the month, else today when it is, else the 1st. */
+export function initialCalendarDate(month: string, today: string, requested?: string) {
+  if (requested?.startsWith(`${month}-`)) return requested
+  return today.startsWith(`${month}-`) ? today : `${month}-01`
+}
+
+/** 2 月 4 日（四） */
+export function calendarDateLabel(date: string) {
+  return `${Number(date.slice(5, 7))} 月 ${Number(date.slice(8))} 日（${weekdayNames[weekday(date)]}）`
+}
+
+/** What a screen reader hears for a day: 2 月 4 日 星期四，農曆十二月廿八，立春，節日小年夜，1 項活動 */
+export function calendarDayLabel(date: string, day: { holiday?: string; events: number; announcements: number }) {
+  return [
+    `${Number(date.slice(5, 7))} 月 ${Number(date.slice(8))} 日 星期${weekdayNames[weekday(date)]}`,
+    lunarLabel(date), solarTerm(date),
+    day.holiday && `節日${day.holiday}`,
+    day.events > 0 && `${day.events} 項活動`,
+    day.announcements > 0 && `${day.announcements} 則公告`,
+  ].filter(Boolean).join("，")
+}
+
+export type HolidayTheme = "lantern" | "boat" | "moon" | "willow" | "pinwheel" | "book" | "fireworks" | "general"
+
+const themes: [RegExp, HolidayTheme][] = [
+  [/小年夜|除夕|春節/, "lantern"], [/端午/, "boat"], [/中秋/, "moon"], [/清明/, "willow"], [/兒童/, "pinwheel"],
+  [/教師/, "book"], [/國慶|開國/, "fireworks"],
+]
+
+export function holidayTheme(title: string): HolidayTheme {
+  return themes.find(([pattern]) => pattern.test(title))?.[1] ?? "general"
+}
+
+const shortDate = (date: string, year: boolean) =>
+  `${year ? `${date.slice(0, 4)}/` : ""}${Number(date.slice(5, 7))}/${Number(date.slice(8))}`
+
+/** 2/28, 2/4–2/8, or with years when the range crosses into another year. */
+export function dateRangeLabel(start: string, end: string) {
+  const years = start.slice(0, 4) !== end.slice(0, 4)
+  return start === end ? shortDate(start, false) : `${shortDate(start, years)}–${shortDate(end, years)}`
+}
+
+export function entriesOn(entries: CalendarEntry[], date: string) {
+  return entries.filter((entry) => entry.startDate <= date && entry.endDate >= date)
+}
+
+export type AgendaItem = {
+  key: string
+  kind: CalendarKind
+  start: string
+  end: string
+  label: string
+  entry?: CalendarEntry
+}
+
+/** The month's holidays, events and announcements by date; consecutive holidays are one item. */
+export function monthAgenda(overview: CalendarOverview): AgendaItem[] {
+  const first = `${overview.month}-01`
+  const last = `${overview.month}-31`
+  const holidays = holidayRuns(overview.holidays)
+    .filter((run) => run.start <= last && run.end >= first)
+    .map((run) => ({ key: `holiday-${run.start}`, kind: "holiday" as const, start: run.start, end: run.end, label: run.label }))
+  const entries = overview.entries.map((entry) => ({
+    key: `entry-${entry.id}`, kind: entry.kind, start: entry.startDate, end: entry.endDate, label: entry.title, entry,
+  }))
+  const order: Record<CalendarKind, number> = { announcement: 0, holiday: 1, event: 2 }
+  return [...holidays, ...entries].sort((a, b) => a.start.localeCompare(b.start) || order[a.kind] - order[b.kind])
 }

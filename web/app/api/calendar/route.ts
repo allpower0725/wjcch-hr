@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { parseCalendarRequest } from "../../../lib/hospital-calendar"
-import { changeCalendar } from "../../../lib/hospital-calendar-db"
+import { changeCalendar, readCalendar } from "../../../lib/hospital-calendar-db"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { isRosterMode } from "../../../lib/roster-db"
 
@@ -23,6 +23,6 @@ export async function POST(request: NextRequest) {
   if (!input) return NextResponse.json({ error: "無法辨識要儲存的內容，請重新載入。" }, { status: 400, headers })
 
   // The database checks the sign-in and the right to edit again before writing anything.
-  const result = await changeCalendar(mode, input)
+  const result = input.action === "read" ? await readCalendar(mode, input.month) : await changeCalendar(mode, input)
   return NextResponse.json(result, { status: "status" in result ? result.status : 200, headers })
 }
