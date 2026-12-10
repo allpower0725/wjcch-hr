@@ -120,21 +120,20 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
 
       <nav className={styles.toolbar} aria-label="月份">
         <MonthLink month={previous} enabled={previous >= calendarFirstMonth} label="上個月" />
-        <Button className={`${buttons.basic} ${styles.hoursButton}`} data-tone="neutral"
-          onClick={() => openView({ kind: "hours", year })}>
-          <Calculator size={18} aria-hidden="true" /><span>全年工時</span>
-        </Button>
+        <div className={styles.toolbarActions}>
+          <Button className={`${buttons.basic} ${styles.hoursButton}`} data-tone="neutral"
+            onClick={() => openView({ kind: "hours", year })}>
+            <Calculator size={18} aria-hidden="true" /><span>全年工時</span>
+          </Button>
+          {canEdit && (
+            <Button className={`${buttons.basic} ${styles.importButton}`} data-tone="primary"
+              onClick={() => openView({ kind: "import" })}>
+              <CalendarPlus size={18} aria-hidden="true" /><span>帶入國定假日</span>
+            </Button>
+          )}
+        </div>
         <MonthLink month={next} enabled={next <= calendarLastMonth} label="下個月" />
       </nav>
-
-      {canEdit && (
-        <div className={styles.maintenance}>
-          <AddMenu hasHoliday={byDate.has(selected)} onPick={(kind, from) => openView({ kind, date: selected }, from)} />
-          <Button className={buttons.basic} data-tone="primary" onClick={() => openView({ kind: "import" })}>
-            <CalendarPlus size={18} aria-hidden="true" /><span>帶入國定假日</span>
-          </Button>
-        </div>
-      )}
 
       <div className={styles.board}>
         <section className={`${panel.panel} ${styles.calendarPanel}`} aria-label="全院月曆">
@@ -229,7 +228,7 @@ const addChoices = [
  * holiday, so a day that already has one offers only events and announcements.
  */
 function AddMenu({ label, hasHoliday, onPick }: {
-  label?: string
+  label: string
   hasHoliday: boolean
   onPick(kind: CalendarKind, from: HTMLElement | null): void
 }) {
@@ -240,7 +239,7 @@ function AddMenu({ label, hasHoliday, onPick }: {
       if (choice) onPick(choice.kind, trigger.current)
     }}>
       <MenuTrigger ref={trigger} render={<Button />} className={buttons.basic} data-tone="primary">
-        <Plus size={18} aria-hidden="true" /><span>新增{label && <span className="sr-only">：{label}</span>}</span>
+        <Plus size={18} aria-hidden="true" /><span>新增<span className="sr-only">：{label}</span></span>
         <ChevronDown size={16} aria-hidden="true" />
       </MenuTrigger>
       <MenuContent className={`${panel.options} ${styles.addMenu}`} sideOffset={6} collisionPadding={12}
