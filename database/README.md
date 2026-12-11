@@ -355,3 +355,30 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 - 權限：函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` EXECUTE。
 
 資料庫測試為 `database/tests/test_org_chart.py`，使用合成資料。回復時先切回不含組織架構的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-org-chart.sql`：刪除函式、功能清單列與 journal 列。若已有個別指定紀錄，腳本會停止，須先列出確認並刪除後再執行。
+
+## 請假
+
+`20261211200000_add_leave_requests` migration 在共用簽核案件加入請假，並新增特休起始餘額，不修改既有資料，也不寫入任何資料。
+
+- 案件類型限制改為 `punch_correction`、`profile_change` 與 `leave`。
+- 資料表（皆啟用 RLS）：
+  - `hr.leave_request`：請假內容，以案件為主鍵，含員工、假別（`personal` 事假、`sick` 病假、`marriage` 婚假、`funeral` 喪假、`maternity` 產假、`official` 公假、`annual` 特休）、開始與結束（整分鐘，結束晚於開始）、時數（分鐘，大於 0）、送出當時受影響班次的快照、請假說明與補申請原因（各 1–200 字）。半小時一格在送出時檢查，班次本身不在格線上的上下班時間仍可使用。代班人欄位留給調班，目前必須為空。索引依員工與開始時間。
+  - `hr.annual_leave_opening`：每位員工一列的特休起始餘額（分鐘，0 以上且為 30 的倍數）、設定時間與設定人。重新設定即重新起算。
+- 內部函式（不開放給網頁角色）：
+  - `hr.annual_leave_grants(員工, 起日, 迄日)`：起日之後到迄日的週年發放。到職滿 6 個月 3 天，滿 N 年依序為 7、10、14、14 天，5 至 9 年 15 天，10 年起每年加 1 天、最多 30 天，1 天以 480 分鐘計。日期以 `date + interval` 計算，沒有對應日期時落在月底；離職日之後與沒有到職日時不發放。
+  - `hr.annual_leave_balance(員工)`：起始餘額加上設定日之後到今天的發放，減去設定後核准生效（`closed_at`）的特休；另回傳簽核中的特休、可再申請的時數、下次發放與到職日。沒有起始餘額時沒有餘額，不能請特休。
+  - `hr.leave_quote(員工, 開始, 結束)`：請假與已生效上班班次（每天取最新生效版本，與我的打卡紀錄相同）各時段重疊的分鐘、是否涵蓋整班，以及請假期間沒有已生效班表的日期。班次歸屬開始的那天。
+  - `hr.leave_request_request`、`hr.leave_request_detail`、`hr.leave_request_card`：申請人的月份清單、試算、路徑預覽、送出（含退回後重新送出）、取回與明細，以及「主管簽核」的案件卡片。送出以 `pg_advisory_xact_lock(7101, 員工)` 與補打卡共用排隊，檢查假別、半小時格線、7 天期限、補申請原因、已生效班表、時數至少 30 分鐘、同時段沒有簽核中或已核准的請假、整班請假的班次沒有補打卡申請，特休另檢查可用時數。
+- 網頁入口：`hr.my_leave_requests(bytea, jsonb)` 與 `hr.employee_annual_leave_save(bytea, jsonb)`，`SECURITY DEFINER`，依實際登入判斷員工，未登入回傳 401。「主管簽核」沿用 `hr.my_approval_cases`。
+  - `hr.employee_annual_leave_save`：「員工資料維護」設定特休起始餘額，依序檢查登入（401）、功能使用權（403）、請求格式（400）、資料範圍（404）、非系統管理者設定自己（403）、時數為 0 到 144000 分鐘且為 30 的倍數（422）與備註最多 200 字（422）。通過後寫入 `hr.annual_leave_opening`，並以 `hr.employee_change_add` 記為一筆異動，欄位 `annualLeaveOpening` 的前後值為「X 小時」（未設定過為空），有備註時一併記錄；不修改員工主檔。
+- 取代的函式：
+  - `hr.attendance_shifts`：每班另回傳 `leave`。`approved` 為已核准的分鐘、是否整班與假別，`pending` 為簽核中的案件，以及加上簽核中的請假是否涵蓋整班。已核准的請假從班次時段扣除後判定上下班，整班已核准的請假不判定，當天的打卡列為其他打卡。
+  - `hr.punch_correction_state`、`hr.punch_correction_request`：整班請假（簽核中或已核准）的班次沒有可補打卡的一端，送出時回傳「這班已請假，不需補打卡。」。
+  - `hr.approval_case_request`：加入請假的卡片、明細與核准。特休在最後一關核准後若使餘額為負，復原這次核准並回傳 409「特休餘額不足，請退回申請人。」，案件維持簽核中。
+  - `hr.admin_identity_switch_request`：身分切換也開啟「請假/調班」，以驗收對象送出與取回並記錄切換。
+  - `hr.employee_maintenance_record`：另回傳 `annualLeave`（`hr.annual_leave_balance`）。
+- 權限：兩張表與八個新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` 兩個入口的 EXECUTE。
+
+資料庫測試為 `database/tests/test_leave_requests.py`，使用合成資料。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不呼叫新函式，不受影響。上線後由人事在「員工資料維護」補上缺少的到職日，並輸入每位員工的特休起始餘額。
+
+回復時先切回不含「請假/調班」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-requests.sql`：重建 `approval_case_request`（`20261211090000`）、`attendance_shifts`、`punch_correction_state`、`punch_correction_request`、`admin_identity_switch_request`（`20261210220000`）與 `employee_maintenance_record`（`20261209110000`）的原函式，刪除新函式與兩張資料表，刪除請假案件與其關卡、處理紀錄，恢復類型限制，並刪除 journal 列。請假申請與特休起始餘額會一併刪除，需要保存時先匯出；員工異動紀錄中的特休起始餘額紀錄保留。

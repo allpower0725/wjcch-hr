@@ -456,7 +456,7 @@ def test_inbox_lists_my_waiting_notices_and_recent(isolated_db):
     assert decide(conn, org.head, case, "approve", "first") == {"status": 400, "error": "請檢查簽核關卡。"}
     assert decide(conn, org.head, "999999999", "approve", 1) == {"status": 404, "error": "找不到這件補打卡申請。"}
     assert check(conn, "hr.approval_case_request(%s, %s, NULL)", org.head,
-                 Jsonb({"action": "approvalInbox", "type": "leave"})) == {"status": 400, "error": "請檢查簽核類型。"}
+                 Jsonb({"action": "approvalInbox", "type": "shift_swap"})) == {"status": 400, "error": "請檢查簽核類型。"}
     assert decide(conn, org.head, case, "approve", 1)["status"] == 409
 
 

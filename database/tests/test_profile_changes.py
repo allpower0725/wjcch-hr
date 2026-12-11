@@ -483,4 +483,4 @@ def test_table_and_functions_are_private(isolated_db):
     """, (list(WEB_ROLES),)).fetchone() == (True, "hr", [])
     assert conn.execute("""
         SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'approval_case_case_type_check'
-    """).fetchone() == ("CHECK ((case_type = ANY (ARRAY['punch_correction'::text, 'profile_change'::text])))",)
+    """).fetchone() == ("CHECK ((case_type = ANY (ARRAY['punch_correction'::text, 'profile_change'::text, 'leave'::text])))",)
