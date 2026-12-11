@@ -329,3 +329,15 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 - 權限：新表與新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` `hr.my_profile_change` 的 EXECUTE。
 
 資料庫測試為 `database/tests/test_profile_changes.py`，使用合成資料。回復時先切回不含個人資料申請的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-profile-changes.sql`：重建前一版的 `hr.my_profile` 與 `hr.approval_case_request`，刪除新函式、`hr.profile_change` 與個人資料案件（含關卡與處理紀錄），恢復類型限制，並刪除 journal 列。已核准寫入員工資料的修改不會還原，需要保存申請紀錄時先匯出。
+
+## 首頁排序
+
+`20261211140000_add_home_layout` migration 讓員工調整工作台首頁「個人服務」「管理服務」的卡片順序並自動儲存。除 journal 列外不寫入任何資料。
+
+- 資料表 `hr.home_layout`（啟用 RLS）：每位員工每區一列，主鍵為 (`employee_id`, `section`)。`section` 限 `personal`、`management`，`slugs` 為功能代碼陣列（1–30 個，不含空值），另記 `updated_at`。員工列刪除時一併刪除。
+- `hr.my_home_layout(登入雜湊)`：`STABLE`、`SECURITY DEFINER`，依實際登入判斷員工（不隨身分切換），回傳 `{ layout: { personal?, management? } }`，未登入回傳 401。
+- `hr.my_home_layout_save(登入雜湊, 區塊, 代碼陣列)`：`SECURITY DEFINER`，只寫入登入者本人的順序。代碼須為 1–30 個不重複、各 64 字內、由小寫英數以 `/` 或 `-` 連接；格式不符回傳 422，未登入回傳 401。順序相同時不寫入。
+- 網頁只用儲存的順序排列使用者可見的卡片：已不顯示的代碼略過，新開放的卡片排在該區最後。
+- 權限：資料表與兩個函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` 兩個函式的 EXECUTE。
+
+資料庫測試為 `database/tests/test_home_layout.py`，使用合成資料。回復時先切回不含首頁排序的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-home-layout.sql`：刪除兩個函式、`hr.home_layout` 與 journal 列。儲存的順序只是顯示偏好，需要保存時先匯出；回復後首頁回到預設順序。

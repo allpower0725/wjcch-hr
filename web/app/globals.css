@@ -492,6 +492,26 @@ p { text-wrap: pretty; }
 .feature-card h3 { font-size: 1.0625rem; }
 .feature-card p { margin-top: 4px; color: var(--muted); font-size: var(--text-small); line-height: 1.4; }
 .feature-arrow { color: var(--blue); }
+/* 首頁排序: the grid keeps its columns at every width; only a card being moved looks different. The lifted card stays
+   in place, since the arrow keys find the rows from where the cards stand. */
+.feature-grid .feature-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.feature-card:is([data-held], [data-grabbed]) {
+  position: relative;
+  z-index: 1;
+  border-color: #7a94af;
+  background: var(--white);
+  box-shadow: 0 10px 24px rgb(32 46 60 / 0.16);
+}
+.feature-card[data-dragging] { border-style: dashed; border-color: #7a94af; background: var(--blue-pale); box-shadow: none; }
+.feature-card[data-dragging] > * { opacity: 0.35; }
+.feature-card[data-drag-preview] {
+  border-style: solid;
+  border-color: #7a94af;
+  background: var(--white);
+  box-shadow: 0 14px 32px rgb(32 46 60 / 0.22);
+  cursor: grabbing;
+}
+.feature-card[data-drag-preview] > * { opacity: 1; }
 .entry-notice { width: fit-content; }
 .feature-panel { max-width: 690px; }
 .feature-panel .binding-details { margin-top: 18px; }
@@ -499,10 +519,13 @@ p { text-wrap: pretty; }
 
 @media (prefers-reduced-motion: no-preference) {
   .button, .logout, .feature-card { transition: background-color 150ms ease, border-color 150ms ease; }
+  .feature-grid .feature-card { transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease; }
 }
 @media (forced-colors: active) {
   .features { border-color: CanvasText; }
   .feature-card { border-color: LinkText; }
+  .feature-card:is([data-held], [data-grabbed], [data-drag-preview]) { outline: 2px solid Highlight; }
+  .feature-card[data-dragging] { border-color: Highlight; }
 }
 @media (max-width: 960px) {
   .site-width { width: calc(100% - 48px); }

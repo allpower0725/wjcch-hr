@@ -1,22 +1,19 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, ClipboardList, Clock3, Database, Fingerprint, IdCard, Link2, MessageCircle, ScanSearch, ShieldCheck, UserRound, Users } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronRight, IdCard, MessageCircle, ShieldCheck, UserRound } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
+import { featureIcons } from "./feature-icons"
+import { HomeServices } from "./home-services"
 import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, lineBindingFeature, profileFeature,
   punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
+import type { HomeLayout } from "../lib/home-layout"
 import type { HomeAnnouncements } from "../lib/hospital-calendar"
 import { liffEntryPath } from "../lib/liff-entry"
 
 type PortalIdentity = { employee: PortalEmployee }
-
-const featureIcons = {
-  clock: Clock3, calendar: CalendarDays, calendarHeart: CalendarHeart, clipboard: ClipboardList, user: UserRound,
-  chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
-  scan: ScanSearch, fingerprint: Fingerprint,
-}
 
 export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }) {
   return (
@@ -96,25 +93,8 @@ export function LineEntry({ scenario, feature, database = false }: { scenario: s
   )
 }
 
-function FeatureCard({ feature }: { feature: Feature }) {
-  const Icon = featureIcons[feature.icon]
-  return (
-    <PortalLink className="feature-card" href={`/${feature.slug}`}
-      prefetch={feature === profileFeature || feature === attendanceFeature || feature === correctionFeature || feature === rosterFeature || feature === calendarFeature || feature === rosterApprovalFeature || feature === identitySwitchFeature ||
-        feature === dataInitializationFeature || feature === shiftTypeSettingsFeature || feature === lineBindingFeature ||
-        feature === featureAccessFeature || feature === employeeMaintenanceFeature || feature === punchRosterFeature ? false : undefined} data-reveal>
-      <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
-      <div>
-        <h3>{feature.title}</h3>
-        <p>{feature.description}</p>
-      </div>
-      <ArrowRight size={18} className="feature-arrow" aria-hidden="true" />
-    </PortalLink>
-  )
-}
-
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch, announcements }: {
+  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch, announcements, homeLayout = {} }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
@@ -124,8 +104,15 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   showAdminTools?: boolean
   identitySwitch?: IdentitySwitchView
   announcements?: HomeAnnouncements
+  homeLayout?: HomeLayout
 }) {
   const { employee } = identity
+  const management = [
+    ...(showRosterApproval ? [rosterApprovalFeature] : []),
+    ...(showEmployeeMaintenance ? [employeeMaintenanceFeature] : []),
+    ...(showAdminTools ? [identitySwitchFeature, dataInitializationFeature, shiftTypeSettingsFeature, lineBindingFeature, featureAccessFeature,
+      punchRosterFeature] : []),
+  ]
   return (
     <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className="site-width workspace" scene="dashboard">
@@ -134,29 +121,15 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
         {showRoster && (
           <section className="features" aria-labelledby="personal-title">
             <h2 id="personal-title">個人服務</h2>
-            <div className="feature-grid">
-              <FeatureCard feature={profileFeature} />
-              <FeatureCard feature={attendanceFeature} />
-              <FeatureCard feature={correctionFeature} />
-              <FeatureCard feature={rosterFeature} />
-              <FeatureCard feature={calendarFeature} />
-            </div>
+            <HomeServices section="personal" saved={homeLayout.personal}
+              features={[profileFeature, attendanceFeature, correctionFeature, rosterFeature, calendarFeature]} />
           </section>
         )}
-        {(showRosterApproval || showEmployeeMaintenance || showAdminTools) && (
+        {management.length > 0 && (
           <section className="features" aria-labelledby="management-title">
             <h2 id="management-title">管理服務</h2>
             {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
-            <div className="feature-grid">
-              {showRosterApproval && <FeatureCard feature={rosterApprovalFeature} />}
-              {showEmployeeMaintenance && <FeatureCard feature={employeeMaintenanceFeature} />}
-              {showAdminTools && <FeatureCard feature={identitySwitchFeature} />}
-              {showAdminTools && <FeatureCard feature={dataInitializationFeature} />}
-              {showAdminTools && <FeatureCard feature={shiftTypeSettingsFeature} />}
-              {showAdminTools && <FeatureCard feature={lineBindingFeature} />}
-              {showAdminTools && <FeatureCard feature={featureAccessFeature} />}
-              {showAdminTools && <FeatureCard feature={punchRosterFeature} />}
-            </div>
+            <HomeServices section="management" features={management} saved={homeLayout.management} />
           </section>
         )}
       </AnimatedMain>
