@@ -75,7 +75,7 @@ test("the month counts shifts and each kind of problem", () => {
     day({ kind: "off", code: "R" }),
     day(),
   ]
-  assert.deepEqual(summarize(days), { shifts: 4, late: 1, early: 1, missing: 2 })
+  assert.deepEqual(summarize(days), { shifts: 4, late: 1, early: 1, missing: 2, leaveMinutes: 0 })
   assert.deepEqual(days.filter(hasIssue).length, 3)
 })
 
@@ -119,7 +119,7 @@ test("requests open only where they make sense", () => {
   const today = "2026-12-10"
   const blocked = (target: AttendanceDay, exempt = false, account = true) => dayActions(target, today, exempt, account)
   const missing = day(work({ out: { state: "missing" } }))
-  assert.deepEqual(blocked(missing), { correction: null, change: "只能調整明天以後的班次。", leave: null })
+  assert.deepEqual(blocked(missing), { correction: null, leave: null })
   assert.equal(blocked(day(work())).correction, "上下班打卡都正常，不需補打卡。")
   assert.equal(blocked(day(work({ in: { state: "late", at: "x", minutes: 5 } }))).correction, null)
   assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction,
@@ -129,11 +129,11 @@ test("requests open only where they make sense", () => {
   assert.equal(blocked(missing, true).correction, "您不需打卡，不需補打卡。")
   assert.equal(blocked(missing, false, false).correction, "尚未設定打卡帳號，請洽系統管理者。")
   const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }), "2026-12-11")
-  assert.deepEqual(blocked(ahead), { correction: "班次結束 30 分鐘後才能申請。", change: null, leave: null })
+  assert.deepEqual(blocked(ahead), { correction: "班次結束 30 分鐘後才能申請。", leave: null })
   assert.deepEqual(blocked(day({ kind: "off" }, "2026-12-12")),
-    { correction: "這天沒有上班班次，不需補打卡。", change: null, leave: "這天是休假，不需請假。" })
+    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天是休假，不需請假。" })
   assert.deepEqual(blocked({ date: "2026-12-12", punches: [] }),
-    { correction: "這天沒有上班班次，不需補打卡。", change: "這天沒有已生效的班表。", leave: "這天沒有已生效的班表。" })
+    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天沒有已生效的班表。" })
 })
 
 test("punch corrections open within the period, for a late clock-in at once and for pending cases", () => {
@@ -163,4 +163,51 @@ test("a month opens on today, its last day when past, or its first day when ahea
   assert.equal(initialAttendanceDate("2026-12", "2026-12-10"), "2026-12-10")
   assert.equal(initialAttendanceDate("2026-11", "2026-12-10"), "2026-11-30")
   assert.equal(initialAttendanceDate("2027-01", "2026-12-10"), "2027-01-01")
+})
+
+const wholeLeave = { approved: { minutes: 480, whole: true, types: ["annual" as const] } }
+const onLeave = (changes: Partial<AttendanceShift> = {}) => work({ in: undefined, out: undefined, leave: wholeLeave, ...changes })
+const partLeave = { approved: { minutes: 120, whole: false, types: ["personal" as const] } }
+const askedLeave = { pending: { caseIds: ["9"], whole: true } }
+
+test("leave opens on work days from 7 days back on", () => {
+  const today = "2026-12-10"
+  const leave = (target: AttendanceDay) => dayActions(target, today, false, true).leave
+  assert.equal(leave(day(work(), "2026-12-02")), "只能補申請 7 天內的請假。")
+  assert.equal(leave(day(work(), "2026-12-03")), null)
+  assert.equal(leave(day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }), "2026-12-11")), null)
+  assert.equal(leave(day({ kind: "off" }, "2026-12-02")), "這天是休假，不需請假。")
+  assert.equal(leave({ date: "2026-12-11", punches: [] }), "這天沒有已生效的班表。")
+})
+
+test("a shift on leave throughout needs no punch correction and has no problems", () => {
+  const today = "2026-12-10"
+  const correction = (target: AttendanceDay) => dayActions(target, today, false, true).correction
+  const asked = day(work({ in: { state: "late", at: "x", minutes: 9 }, out: { state: "missing" }, leave: askedLeave }))
+  assert.equal(correction(asked), "這班已請假，不需補打卡。")
+  assert.deepEqual(dayIssues(asked), [])
+  assert.equal(correction(day(onLeave())), "這班已請假，不需補打卡。")
+  assert.deepEqual(dayIssues(day(onLeave())), [])
+  assert.equal(correction(day(work({ in: { state: "late", at: "x", minutes: 9 }, leave: partLeave }))), null)
+})
+
+test("leave shows in the day's words, badges and marks", () => {
+  assert.equal(daySummary(day(onLeave({ name: "日班" })), false), "日班，請假（特休）8 小時")
+  assert.equal(daySummary(day(onLeave()), true), "A 班，請假（特休）8 小時")
+  assert.equal(daySummary(day(work({ leave: partLeave })), false), "A 班，上班準時，下班準時，請假 2 小時")
+  assert.equal(daySummary(day(work({ in: { state: "pending" }, out: { state: "pending" }, phase: "upcoming", leave: askedLeave })), false),
+    "A 班，請假簽核中")
+  assert.deepEqual(dayBadges(day(onLeave()), false), [{ label: "請假（特休）", tone: "neutral" }])
+  assert.deepEqual(dayBadges(day(work({ leave: askedLeave, out: { state: "missing" } })), false),
+    [{ label: "請假簽核中", tone: "notice" }])
+  assert.deepEqual(dayBadges(day(work({ leave: partLeave })), false),
+    [{ label: "正常", tone: "ok" }, { label: "請假 2 小時", tone: "neutral" }])
+  assert.deepEqual(dayMarks(day(onLeave()), false), { kind: "leave" })
+  assert.deepEqual(dayMarks(day(work({ leave: askedLeave })), false), { kind: "leave" })
+  assert.deepEqual(dayMarks(day(work({ leave: partLeave })), false), { kind: "shift", in: "ok", out: "ok" })
+})
+
+test("the month counts leave in hours and leaves shifts on leave throughout out of the shifts", () => {
+  assert.deepEqual(summarize([day(onLeave()), day(work())]), { shifts: 1, late: 0, early: 0, missing: 0, leaveMinutes: 480 })
+  assert.equal(summarize([day(work({ leave: partLeave }))]).leaveMinutes, 120)
 })

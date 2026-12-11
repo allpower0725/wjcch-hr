@@ -4,11 +4,12 @@ import { Fragment, useId, useRef, useState, type ComponentType, type Ref } from 
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { ArrowLeftRight, CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
+import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
   type LucideProps } from "lucide-react"
 import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
   initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, type AttendanceAction, type AttendanceDay,
-  type AttendanceEndpoint, type CalendarMark, type MyAttendance } from "../lib/attendance"
+  type AttendanceEndpoint, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
+import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
 import { rosterTime } from "../lib/punch-roster"
 import { dateWeekday, offsetMonth } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
@@ -36,10 +37,9 @@ const legend: { mark: CalendarMark; label: string }[] = [
   { mark: "pending", label: "尚未打卡" }, { mark: "syncing", label: "同步中" },
 ]
 
-const actions: { action: AttendanceAction; label: string; icon: Icon }[] = [
-  { action: "correction", label: "補打卡", icon: Fingerprint },
-  { action: "change", label: "調班", icon: ArrowLeftRight },
-  { action: "leave", label: "請假", icon: CalendarMinus },
+const actions: { action: AttendanceAction; label: string; icon: Icon; page: string }[] = [
+  { action: "correction", label: "補打卡", icon: Fingerprint, page: "/corrections" },
+  { action: "leave", label: "請假/調班", icon: CalendarMinus, page: "/leave" },
 ]
 
 /**
@@ -83,6 +83,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
             <Count label="遲到" value={counts.late} />
             <Count label="早退" value={counts.early} />
             <Count label="缺卡" value={counts.missing} />
+            <div><dt>請假</dt><dd>{formatLeaveHours(counts.leaveMinutes)}</dd></div>
           </dl>
         )}
         {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到您，請洽系統管理者。</p>}
@@ -101,6 +102,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
               <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。</li>
               <li>班次結束 30 分鐘後才判定缺卡，之後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
               <li>補打卡核准後，該端以補打卡時間判定，原本判為該端的打卡改列其他打卡。</li>
+              <li>請假核准後，以班次中沒有請假的時段判定上下班；整班請假或整班的請假還在簽核時，不判定這班。</li>
             </ul>
           </CollapsiblePanel>
         </Collapsible>
@@ -140,6 +142,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
                 })}
                 <li><span className={styles.code} aria-hidden="true">A</span>尚未開始的班別</li>
                 <li><span className={styles.off} aria-hidden="true">休</span>休假</li>
+                <li><span className={styles.leave} aria-hidden="true">假</span>請假</li>
               </ul>
             </div>
           )}
@@ -155,6 +158,7 @@ function DayMarks({ day, exempt }: { day?: AttendanceDay; exempt: boolean }) {
   const shown = dayMarks(day, exempt)
   if (shown.kind === "none") return null
   if (shown.kind === "off") return <span className={styles.off} aria-hidden="true">休</span>
+  if (shown.kind === "leave") return <span className={styles.leave} aria-hidden="true">假</span>
   if (shown.kind === "code") return <span className={styles.code} aria-hidden="true">{shown.code}</span>
   return (
     <span className={styles.marks} aria-hidden="true">
@@ -187,7 +191,6 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
   exempt: boolean
   hasAccount: boolean
 }) {
-  const [notice, setNotice] = useState("")
   const id = useId()
   const { shift, punches, date } = day
   const badges = dayBadges(day, exempt)
@@ -215,6 +218,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
           <div><dt>上班</dt><dd><Endpoint point={shift.in} date={date} /></dd></div>
           <div><dt>下班</dt><dd><Endpoint point={shift.out} date={date} /></dd></div>
         </>}
+        {shift?.leave && <div><dt>請假</dt><dd><LeaveFact leave={shift.leave} /></dd></div>}
         {(listed.length > 0 || !judged) && (
           <div>
             <dt>{judged ? "其他打卡" : "打卡"}</dt>
@@ -224,18 +228,17 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
       </dl>
       <div className={styles.requests}>
         <ul className={styles.actions} aria-label="申請">
-          {actions.map(({ action, label, icon: Sign }) => {
+          {actions.map(({ action, label, icon: Sign, page }) => {
             const reason = blocked[action]
             const content = <><Sign size={18} aria-hidden="true" /><span>{label}</span></>
             return (
               <li key={action}>
-                {action === "correction" && !reason
-                  ? <Button className={buttons.basic} data-tone="primary" render={<PortalLink href={`/corrections?date=${date}`} />}>
+                {reason
+                  ? <Button className={buttons.basic} data-tone="primary" disabled focusableWhenDisabled
+                    aria-describedby={`${id}-${action}`}>
                     {content}
                   </Button>
-                  : <Button className={buttons.basic} data-tone="primary" disabled={Boolean(reason)} focusableWhenDisabled
-                    aria-describedby={reason ? `${id}-${action}` : undefined}
-                    onClick={() => setNotice(`${label}功能開發中，完成後即可從這裡申請。`)}>
+                  : <Button className={buttons.basic} data-tone="primary" render={<PortalLink href={`${page}?date=${date}`} />}>
                     {content}
                   </Button>}
                 {reason && <p id={`${id}-${action}`} className={styles.reason}>{reason}</p>}
@@ -243,9 +246,24 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
             )
           })}
         </ul>
-        <p role="status" className={notice ? `notice info ${styles.status}` : styles.status}>{notice}</p>
       </div>
     </section>
+  )
+}
+
+/** Approved leave in the shift, with its types, and each leave being approved, linked to its case. */
+function LeaveFact({ leave }: { leave: ShiftLeave }) {
+  const { approved, pending } = leave
+  return (
+    <span className={styles.endpoint}>
+      {approved && <span>{approved.whole && "整班 "}{formatLeaveHours(approved.minutes)}
+        （{approved.types.map((type) => leaveTypeLabels[type] ?? type).join("、")}）</span>}
+      {pending?.caseIds.map((caseId, index) => (
+        <PortalLink key={caseId} className={styles.state} data-tone="notice" href={`/leave?case=${caseId}`}>
+          請假簽核中{pending.caseIds.length > 1 && ` ${index + 1}`}
+        </PortalLink>
+      ))}
+    </span>
   )
 }
 

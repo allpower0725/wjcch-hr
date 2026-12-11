@@ -15,6 +15,8 @@ import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels
   unitLabels, type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
   type EmployeeRecord, type EmployeeSaveError, type EmployeeSaveRequest, type EmployeeSaveResult, type EmployeeSummary,
   type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
+import { formatLeaveHours, type AnnualLeaveBalance } from "../lib/leave-request"
+import { AnnualOpeningForm } from "./annual-leave-opening"
 import { EmployeeForm } from "./employee-form"
 import { LoadingFeedback } from "./loading-state"
 import buttons from "./action-button.module.css"
@@ -26,17 +28,20 @@ import styles from "./employee-maintenance.module.css"
 type Person = Pick<EmployeeSummary, "employeeId" | "employeeNo" | "name" | "avatarUrl">
 /** The dialog shows a record, or the form that adds an employee or edits the record it came from. */
 type View =
-  | { kind: "detail"; person: Person; result: EmployeeDetailResult; notice?: string; focus?: "notice" | "edit" }
+  | { kind: "detail"; person: Person; result: EmployeeDetailResult; notice?: string; focus?: "notice" | "edit" | "annual" }
   | { kind: "form"; key: number; record?: EmployeeRecord }
+  | { kind: "annual"; key: number; record: EmployeeRecord }
 
 const unavailable = { status: 503, error: "暫時無法讀取這位員工的資料，請稍後再試。" }
 const unsaved = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
+const annualUnsaved = { status: 503, error: "無法確認特休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 const unsavedChanges = "有未儲存的變更。請儲存，或使用「放棄變更」。"
 const allUnits = "all"
 
-async function post<T extends object>(body: object, fallback: { status: number; error: string }): Promise<T | EmployeeSaveError> {
+async function post<T extends object>(body: object, fallback: { status: number; error: string },
+  url = "/api/employees"): Promise<T | EmployeeSaveError> {
   try {
-    const response = await fetch("/api/employees", {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -56,6 +61,8 @@ async function post<T extends object>(body: object, fallback: { status: number; 
 const readDetail = (employeeId: number) =>
   post<{ employee: EmployeeRecord }>({ action: "detail", employeeId }, unavailable) as Promise<EmployeeDetailResult>
 const sendSave = (request: EmployeeSaveRequest) => post<{ employee: EmployeeRecord }>(request, unsaved) as Promise<EmployeeSaveResult>
+const sendAnnual = (request: { employeeId: number; minutes: number; note?: string }) =>
+  post<{ employee: EmployeeRecord }>(request, annualUnsaved, "/api/employees/annual-leave") as Promise<EmployeeSaveResult>
 
 /** Where a link opens the list: an employee's record, or a search across every status. */
 type Start = { employeeId?: number; query?: string }
@@ -79,7 +86,7 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
   const formKey = useRef(0)
   const started = useRef(false)
   const busy = pending !== undefined
-  const editing = view?.kind === "form"
+  const editing = view?.kind === "form" || view?.kind === "annual"
 
   const visible = filterEmployees(employees, units, { query, unitId, status })
   const counts = statusCounts(employees, units, { query, unitId })
@@ -122,10 +129,27 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
     setOpen(true)
   }
 
-  function leaveForm(record: EmployeeRecord) {
+  function leaveForm(record: EmployeeRecord, focus: "edit" | "annual" = "edit") {
     setDirty(false)
     setDismissMessage("")
-    setView({ kind: "detail", person: record, result: { employee: record }, focus: "edit" })
+    setView({ kind: "detail", person: record, result: { employee: record }, focus })
+  }
+
+  function openAnnual(record: EmployeeRecord) {
+    formKey.current += 1
+    setDirty(false)
+    setDismissMessage("")
+    setView({ kind: "annual", key: formKey.current, record })
+  }
+
+  async function saveAnnual(record: EmployeeRecord, request: { minutes: number; note?: string }) {
+    setPending("正在儲存特休起始餘額…")
+    const result = await sendAnnual({ employeeId: record.employeeId, ...request })
+    setPending(undefined)
+    if ("error" in result) return result
+    setDirty(false)
+    setDismissMessage("")
+    setView({ kind: "detail", person: result.employee, result, notice: "已儲存特休起始餘額。", focus: "notice" })
   }
 
   async function save(record: EmployeeRecord | undefined, employee: EmployeeInput) {
@@ -177,7 +201,11 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
         <DialogContent className={`${draft.dialog} ${styles.dialog}`} finalFocus={() =>
           (invoker.current?.isConnected ? invoker.current : null) ?? addButton.current}>
           {view?.kind === "detail" && <DetailView key={view.person.employeeId} view={view} busy={busy}
-            edit={(record) => openForm(record)} />}
+            edit={(record) => openForm(record)}
+            setAnnual={view.person.employeeId !== viewerId || canEditIdentity ? openAnnual : undefined} />}
+          {view?.kind === "annual" && <AnnualOpeningForm key={view.key} record={view.record} saving={busy}
+            dismissMessage={dismissMessage} edit={clearDismiss} dirtyChange={setDirty}
+            cancel={() => leaveForm(view.record, "annual")} save={(request) => saveAnnual(view.record, request)} />}
           {view?.kind === "form" && <EmployeeForm key={view.key} record={view.record} options={options}
             canEditIdentity={canEditIdentity} self={view.record?.employeeId === viewerId} saving={busy}
             dismissMessage={dismissMessage} edit={clearDismiss} dirtyChange={setDirty}
@@ -294,18 +322,22 @@ function EmployeeRow({ person, busy, view }: { person: EmployeeSummary; busy: bo
   )
 }
 
-function DetailView({ view, busy, edit }: {
+function DetailView({ view, busy, edit, setAnnual }: {
   view: Extract<View, { kind: "detail" }>
   busy: boolean
   edit(record: EmployeeRecord): void
+  /** Nothing when the viewer may not set this employee's 特休: their own, unless they are a system administrator. */
+  setAnnual?(record: EmployeeRecord): void
 }) {
   const { person, result, notice, focus } = view
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const editRef = useRef<HTMLButtonElement>(null)
+  const annualRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     // Leaving the form removes the focused control, so focus goes to what replaced it.
-    const target = focus === "notice" ? noticeRef.current : focus === "edit" ? editRef.current : null
+    const target = focus === "notice" ? noticeRef.current : focus === "edit" ? editRef.current
+      : focus === "annual" ? annualRef.current : null
     const frame = requestAnimationFrame(() => target?.focus())
     return () => cancelAnimationFrame(frame)
   }, [focus])
@@ -342,7 +374,12 @@ function DetailView({ view, busy, edit }: {
       {notice && <p ref={noticeRef} tabIndex={-1} className={`notice info ${styles.error}`} role="status">
         <CircleCheck size={18} aria-hidden="true" />{notice}
       </p>}
-      <RecordSections record={record} />
+      <RecordSections record={record} annual={<AnnualLeave annual={record.annualLeave}>
+        {setAnnual && <Button ref={annualRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
+          onClick={() => setAnnual(record)}>
+          <Pencil size={18} aria-hidden="true" /><span>設定起始餘額</span>
+        </Button>}
+      </AnnualLeave>} />
       <History items={record.history} total={record.historyTotal} />
       <DetailFooter>
         <Button ref={editRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
@@ -371,7 +408,7 @@ function DetailFooter({ children }: { children?: ReactNode }) {
  * Two columns once the dialog is wide: the person and their post on one side, how to reach them, attendance and
  * qualifications on the other. One column keeps the same order.
  */
-function RecordSections({ record }: { record: EmployeeRecord }) {
+function RecordSections({ record, annual }: { record: EmployeeRecord; annual: ReactNode }) {
   const address = [record.addressCity, record.addressDistrict, record.addressDetail].filter(Boolean).join("")
   const note = record.note?.trim()
   return (
@@ -403,6 +440,7 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
             {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
           </Fact>
         </Section>
+        {annual}
       </div>
       <div className={styles.column}>
         <Section title="聯絡">
@@ -435,6 +473,34 @@ function RecordSections({ record }: { record: EmployeeRecord }) {
       </div>
       {note && <Section title="備註" list={false} wide><p className={styles.note}>{note}</p></Section>}
     </div>
+  )
+}
+
+/**
+ * 特休 as 請假/調班 counts it: the opening balance and when it was set, what is left now, what is being approved and
+ * the next anniversary grant. Grants follow the hire date, so without one nothing is granted.
+ */
+function AnnualLeave({ annual, children }: { annual: AnnualLeaveBalance; children?: ReactNode }) {
+  const nextGrant = annual.nextGrant
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>特休</h3>
+      <dl className={styles.facts}>
+        <Fact label="起始餘額" required empty="未設定">
+          {annual.set && annual.openingMinutes !== null ? <>
+            {formatLeaveHours(annual.openingMinutes)}
+            {annual.setAt && <span className={styles.muted}>（{employeeTime(annual.setAt)} 設定）</span>}
+          </> : undefined}
+        </Fact>
+        {annual.set && annual.balanceMinutes !== null && <Fact label="目前餘額">{formatLeaveHours(annual.balanceMinutes)}</Fact>}
+        {annual.set && <Fact label="簽核中">{formatLeaveHours(annual.pendingMinutes)}</Fact>}
+        <Fact label="下次發放" required empty="未設定到職日，無法發放特休">
+          {annual.hireDate === null ? undefined
+            : nextGrant ? `${employeeDate(nextGrant.date)} 發放 ${formatLeaveHours(nextGrant.minutes)}` : "不再發放"}
+        </Fact>
+      </dl>
+      {children && <div className={styles.sectionAction}>{children}</div>}
+    </section>
   )
 }
 

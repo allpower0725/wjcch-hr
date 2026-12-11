@@ -1,3 +1,5 @@
+import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
+
 /** What the database decided about one end of a shift. */
 export type EndpointState = "ok" | "late" | "early" | "pending" | "syncing" | "missing" | "no_account"
 /**
@@ -26,6 +28,25 @@ export type AttendanceShift = {
   phase?: ShiftPhase
   in?: AttendanceEndpoint
   out?: AttendanceEndpoint
+  leave?: ShiftLeave
+}
+
+/**
+ * 請假 meeting the shift's work segments. approved: the minutes taken, their types, and whether they cover the shift (then
+ * neither end is judged). pending: the cases being approved, and whether they and the approved leave cover the shift.
+ */
+export type ShiftLeave = {
+  approved?: { minutes: number; whole: boolean; types: LeaveType[] }
+  pending?: { caseIds: string[]; whole: boolean }
+}
+
+/** Leave approved, or approved and being approved, covers the whole shift. */
+export const onLeaveThroughout = (shift: AttendanceShift | undefined) =>
+  Boolean(shift?.leave?.approved?.whole || shift?.leave?.pending?.whole)
+
+/** 請假（特休、事假）: approved leave throughout, named by its types. */
+function leaveName(leave: NonNullable<ShiftLeave["approved"]>) {
+  return `請假（${leave.types.map((type) => leaveTypeLabels[type] ?? type).join("、")}）`
 }
 
 export type PunchRole = "in" | "out" | "extra"
@@ -115,10 +136,10 @@ export function endpointTone(endpoint: AttendanceEndpoint): Tone {
 
 export type DayIssue = "late" | "early" | "missing_in" | "missing_out"
 
-/** Problems a day still has: late arrival, early leave or missing punches. */
+/** Problems a day still has: late arrival, early leave or missing punches. A shift on leave throughout has none. */
 export function dayIssues(day: AttendanceDay): DayIssue[] {
   const shift = day.shift
-  if (!shift?.in || !shift.out) return []
+  if (!shift?.in || !shift.out || onLeaveThroughout(shift)) return []
   const issues: DayIssue[] = []
   if (shift.in.state === "late") issues.push("late")
   if (shift.in.state === "missing") issues.push("missing_in")
@@ -129,11 +150,24 @@ export function dayIssues(day: AttendanceDay): DayIssue[] {
 
 export const hasIssue = (day: AttendanceDay) => dayIssues(day).length > 0
 
-/** The badges shown beside a day: its problems, otherwise where the shift stands. */
+/**
+ * The badges shown beside a day: leave throughout, or its problems, otherwise where the shift stands, then any leave
+ * taken from part of it and leave being approved.
+ */
 export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   const shift = day.shift
   if (!shift) return [{ label: "尚未排班", tone: "neutral" }]
   if (shift.kind === "off") return [{ label: "休假", tone: "neutral" }]
+  const { approved, pending } = shift.leave ?? {}
+  if (approved?.whole) return [{ label: leaveName(approved), tone: "neutral" }]
+  const asked: DayBadge[] = pending ? [{ label: "請假簽核中", tone: "notice" }] : []
+  if (pending?.whole) return asked
+  const taken: DayBadge[] = [...(approved ? [{ label: `請假 ${formatLeaveHours(approved.minutes)}`, tone: "neutral" } as const] : []), ...asked]
+  return [...shiftBadges(day, exempt), ...taken]
+}
+
+function shiftBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
+  const shift = day.shift!
   if (exempt) return [{ label: "免打卡", tone: "neutral" }]
   if (!shift.in || !shift.out) return [{ label: "未設定時段", tone: "neutral" }]
   const issues = dayIssues(day)
@@ -155,7 +189,7 @@ export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
 
 /** How the calendar marks one end of a shift; an end without a mark shows nothing. */
 export type CalendarMark = "ok" | "late" | "early" | "missing" | "pending" | "syncing"
-export type DayMarks = { kind: "none" } | { kind: "off" } | { kind: "code"; code: string }
+export type DayMarks = { kind: "none" } | { kind: "off" } | { kind: "leave" } | { kind: "code"; code: string }
   | { kind: "shift"; in?: CalendarMark; out?: CalendarMark }
 
 const markOf: Partial<Record<EndpointState, CalendarMark>> = {
@@ -164,25 +198,38 @@ const markOf: Partial<Record<EndpointState, CalendarMark>> = {
 
 /**
  * What a calendar day shows: a mark for each end of a shift once it has started, otherwise its code (before it starts,
- * for staff who need not punch, or without a punch account), 休 on a day off, and nothing without a roster.
+ * for staff who need not punch, or without a punch account), 休 on a day off, 假 for a shift on leave throughout
+ * (approved or being approved), and nothing without a roster.
  */
 export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMarks {
   const shift = day?.shift
   if (!shift) return { kind: "none" }
   if (shift.kind === "off") return { kind: "off" }
+  if (onLeaveThroughout(shift)) return { kind: "leave" }
   const code = { kind: "code", code: shift.code ?? "班" } as const
   if (exempt || shift.phase === "upcoming" || !shift.in || !shift.out) return code
   const marks = { in: markOf[shift.in.state], out: markOf[shift.out.state] }
   return marks.in || marks.out ? { kind: "shift", ...marks } : code
 }
 
-/** A day in words, for its calendar cell: A 班，上班準時，下班早退 30 分鐘. */
+/**
+ * A day in words, for its calendar cell: A 班，上班準時，下班早退 30 分鐘, with 請假 2 小時 after it when leave takes part
+ * of the shift, or 日班，請假（特休）8 小時 when it takes all of it.
+ */
 export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   const shift = day?.shift
   const punches = day?.punches.length ?? 0
   if (!shift) return punches ? `尚未排班，打卡 ${punches} 筆` : "尚未排班"
   const name = shiftName(shift)
   if (shift.kind === "off") return name === "休假" ? name : `${name}，休假`
+  const { approved, pending } = shift.leave ?? {}
+  if (approved?.whole) return `${name}，${leaveName(approved)}${formatLeaveHours(approved.minutes)}`
+  if (pending?.whole) return `${name}，請假簽核中`
+  const taken = (approved ? `，請假 ${formatLeaveHours(approved.minutes)}` : "") + (pending ? "，請假簽核中" : "")
+  return shiftSummary(shift, name, exempt) + taken
+}
+
+function shiftSummary(shift: AttendanceShift, name: string, exempt: boolean) {
   if (exempt) return `${name}，免打卡`
   if (!shift.in || !shift.out) return `${name}，未設定時段`
   if (shift.phase === "upcoming") return `${name}，尚未開始`
@@ -190,7 +237,7 @@ export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   return `${name}，上班${said(shift.in)}，下班${said(shift.out)}`
 }
 
-export type AttendanceAction = "correction" | "change" | "leave"
+export type AttendanceAction = "correction" | "leave"
 
 /** The first day 補打卡 accepts: the first of last month. */
 function correctionStart(today: string) {
@@ -198,11 +245,18 @@ function correctionStart(today: string) {
   return month.toISOString().slice(0, 10)
 }
 
+/** The first day 請假 accepts: 7 days before today. */
+function leaveStart(today: string) {
+  const day = new Date(`${today}T00:00:00Z`)
+  day.setUTCDate(day.getUTCDate() - 7)
+  return day.toISOString().slice(0, 10)
+}
+
 /**
  * Why each request cannot be made for a day, or null when it can. A punch correction: within this and last month, for a
  * late clock-in as soon as it shows, for other problems once the shift has closed and synced, and for a day with a
- * correction being approved, where the 補打卡 page shows the case and the other end. A shift change from tomorrow on, and
- * leave on any work day, past ones included.
+ * correction being approved, where the 補打卡 page shows the case and the other end; never for a shift on leave
+ * throughout. Leave on a work day of an effective roster from 7 days back on.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean):
   Record<AttendanceAction, string | null> {
@@ -210,6 +264,8 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
   const correction = (() => {
     if (!shift || shift.kind === "off") return "這天沒有上班班次，不需補打卡。"
     if (exempt) return "您不需打卡，不需補打卡。"
+    // Approved leave throughout leaves neither end judged, so this comes before the check for them.
+    if (onLeaveThroughout(shift)) return "這班已請假，不需補打卡。"
     if (!shift.in || !shift.out) return "班次沒有時段，無法比對打卡。"
     if (!hasAccount || shift.in.state === "no_account") return "尚未設定打卡帳號，請洽系統管理者。"
     if (day.date < correctionStart(today)) return "只能申請本月與上個月的補打卡。"
@@ -222,9 +278,9 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (!clockOut.corrected && (clockOut.state === "early" || clockOut.state === "missing")) return null
     return clockIn.corrected || clockOut.corrected ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
   })()
-  const change = day.date <= today ? "只能調整明天以後的班次。" : shift ? null : "這天沒有已生效的班表。"
-  const leave = !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。" : null
-  return { correction, change, leave }
+  const leave = !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
+    : day.date < leaveStart(today) ? "只能補申請 7 天內的請假。" : null
+  return { correction, leave }
 }
 
 /** The last day of a month: 2026-02 → 2026-02-28. */
@@ -239,11 +295,13 @@ export function initialAttendanceDate(month: string, today: string) {
   return month > today.slice(0, 7) ? `${month}-01` : monthEnd(month)
 }
 
-/** The month's counts: scheduled work shifts and each kind of problem. */
+/** The month's counts: work shifts not taken off by approved leave, each kind of problem, and the approved leave. */
 export function summarize(days: AttendanceDay[]) {
-  const counts = { shifts: 0, late: 0, early: 0, missing: 0 }
+  const counts = { shifts: 0, late: 0, early: 0, missing: 0, leaveMinutes: 0 }
   for (const day of days) {
-    if (day.shift?.kind === "work") counts.shifts += 1
+    const approved = day.shift?.leave?.approved
+    counts.leaveMinutes += approved?.minutes ?? 0
+    if (day.shift?.kind === "work" && !approved?.whole) counts.shifts += 1
     for (const issue of dayIssues(day)) {
       if (issue === "missing_in" || issue === "missing_out") counts.missing += 1
       else counts[issue] += 1

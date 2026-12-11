@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { correctionFeature, featureForPath, identitySwitchFeature, rosterApprovalFeature } from "./features"
+import { correctionFeature, featureForPath, features, identitySwitchFeature, leaveFeature, rosterApprovalFeature } from "./features"
 
 test("the approvals feature answers its new and old paths", () => {
   assert.equal(featureForPath("/approvals"), rosterApprovalFeature)
@@ -13,4 +13,10 @@ test("the approvals feature answers its new and old paths", () => {
 test("補打卡 is a personal service at /corrections", () => {
   assert.equal(featureForPath("/corrections"), correctionFeature)
   assert.deepEqual([correctionFeature.title, correctionFeature.icon, correctionFeature.group], ["補打卡", "fingerprint", "personal"])
+})
+
+test("請假/調班 is a personal service at /leave", () => {
+  assert.equal(featureForPath("/leave"), leaveFeature)
+  assert.deepEqual([leaveFeature.title, leaveFeature.icon, leaveFeature.group], ["請假/調班", "calendarMinus", "personal"])
+  assert.equal(features.findIndex((feature) => feature.slug === "leave"), features.findIndex((feature) => feature.slug === "corrections") + 1)
 })

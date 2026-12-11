@@ -2,13 +2,14 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
-import type { EmployeeDetailResult, EmployeeListResult, EmployeeSaveRequest, EmployeeSaveResult } from "./employee-maintenance"
+import type { AnnualOpeningRequest, EmployeeDetailResult, EmployeeListResult, EmployeeSaveRequest, EmployeeSaveResult } from "./employee-maintenance"
 
 type Row<T> = { body: T }
 const signedOut = { status: 401, error: "請重新登入。" }
 const unavailableList = { status: 503, error: "暫時無法讀取員工資料，請稍後重新載入。" }
 const unavailableDetail = { status: 503, error: "暫時無法讀取這位員工的資料，請稍後再試。" }
 const unavailableSave = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
+const unavailableAnnual = { status: 503, error: "無法確認特休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 
 // Both read with the actual sign-in, so the identity switch never widens what the page shows.
 async function read<T extends object>(mode: RosterMode, sql: string, params: unknown[], unavailable: T) {
@@ -32,14 +33,22 @@ export function readEmployeeDetail(mode: RosterMode, employeeId: number): Promis
 }
 
 /** Creates or saves an employee as the actual sign-in; the database checks access and every field again. */
-export async function saveEmployee(mode: RosterMode, request: EmployeeSaveRequest): Promise<EmployeeSaveResult> {
+export function saveEmployee(mode: RosterMode, request: EmployeeSaveRequest): Promise<EmployeeSaveResult> {
+  const { employeeId, updatedAt, employee } = request
+  return write(mode, "SELECT hr.employee_maintenance_save($1, $2::jsonb) AS body", { employeeId, updatedAt, employee }, unavailableSave)
+}
+
+/** Sets an employee's opening 特休 as the actual sign-in; the database checks access, scope and the hours again. */
+export function saveAnnualOpening(mode: RosterMode, request: AnnualOpeningRequest): Promise<EmployeeSaveResult> {
+  return write(mode, "SELECT hr.employee_annual_leave_save($1, $2::jsonb) AS body", request, unavailableAnnual)
+}
+
+async function write(mode: RosterMode, sql: string, payload: object, unavailable: EmployeeSaveResult): Promise<EmployeeSaveResult> {
   const hash = await rosterSessionHash(mode)
   if (!hash) return signedOut
-  const sql = "SELECT hr.employee_maintenance_save($1, $2::jsonb) AS body"
-  const { employeeId, updatedAt, employee } = request
-  const params = [hash, JSON.stringify({ employeeId, updatedAt, employee })]
+  const params = [hash, JSON.stringify(payload)]
   try {
-    if (mode === "cloud-pilot") return (await queryCloudPilot<Row<EmployeeSaveResult>>(sql, params))?.body ?? unavailableSave
+    if (mode === "cloud-pilot") return (await queryCloudPilot<Row<EmployeeSaveResult>>(sql, params))?.body ?? unavailable
 
     // The local pool opens read-only sessions, so the save asks for a read-write transaction.
     const client = await rosterPool(mode).connect()
@@ -55,7 +64,7 @@ export async function saveEmployee(mode: RosterMode, request: EmployeeSaveReques
       client.release()
     }
   } catch {
-    return unavailableSave
+    return unavailable
   }
 }
 

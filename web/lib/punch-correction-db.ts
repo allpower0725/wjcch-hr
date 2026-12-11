@@ -5,7 +5,7 @@ import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, t
 import type { ApprovalCaseRequest, CorrectionFailure, CorrectionRequest } from "./punch-correction"
 
 const signedOut = { status: 401, error: "請重新登入。" }
-const writes = new Set(["correctionSubmit", "correctionWithdraw", "approvalReview"])
+const writes = new Set(["correctionSubmit", "correctionWithdraw", "approvalReview", "leaveSubmit", "leaveWithdraw"])
 
 /**
  * The 補打卡 page's requests, for the signed-in employee or the person a system administrator has switched to. Writes
@@ -20,7 +20,8 @@ export function approvalCases<T>(mode: RosterMode, request: ApprovalCaseRequest,
   return caseRequest<T>(mode, "hr.my_approval_cases", request, switchId)
 }
 
-async function caseRequest<T>(mode: RosterMode, entry: "hr.my_punch_corrections" | "hr.my_approval_cases",
+/** One request to an approval-case entry of the database: 補打卡, 請假/調班 or 主管簽核. */
+export async function caseRequest<T>(mode: RosterMode, entry: "hr.my_punch_corrections" | "hr.my_leave_requests" | "hr.my_approval_cases",
   request: { action: string; [key: string]: unknown }, switchId?: string): Promise<T | CorrectionFailure> {
   const write = writes.has(request.action)
   const switchHash = await rosterSwitchHash(mode)

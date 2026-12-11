@@ -1,0 +1,144 @@
+import type { Metadata } from "next"
+import type { ReactNode } from "react"
+import { headers } from "next/headers"
+import { notFound } from "next/navigation"
+import { Button } from "@ui-sdk/react/button"
+import { ArrowLeft } from "lucide-react"
+import FeatureRoute from "../[feature]/page"
+import { AnimatedMain } from "../../components/animated-main"
+import { ApprovalEvents } from "../../components/approval-events"
+import { LeaveCaseActions, LeaveContent, LeaveRequests } from "../../components/leave-requests"
+import { PortalLink } from "../../components/loading-state"
+import { PortalEntry } from "../../components/portal"
+import { ApprovalSteps } from "../../components/roster-approval-actions"
+import { AppShell } from "../../components/shell"
+import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
+import { leaveFeature } from "../../lib/features"
+import { leaveStatusLabels, leaveStatusTones, taipeiStamp, type LeaveCase, type LeaveFailure, type LeaveRequest, type LeaveRoute,
+  type MyLeaves } from "../../lib/leave-request"
+import { leaveRequests } from "../../lib/leave-request-db"
+import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
+import { approvalCaseId } from "../../lib/roster-approval"
+import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
+import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
+import panel from "../../components/roster-workspace.module.css"
+import approval from "../../components/roster-approval.module.css"
+import styles from "../../components/punch-corrections.module.css"
+
+export const metadata: Metadata = { title: leaveFeature.title }
+
+const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
+const unavailable: LeaveFailure = { status: 503, error: "暫時無法讀取請假紀錄，請稍後再試。" }
+
+async function read<T>(mode: RosterMode, request: LeaveRequest): Promise<T | LeaveFailure> {
+  try {
+    return await leaveRequests<T>(mode, request)
+  } catch {
+    return unavailable
+  }
+}
+
+/**
+ * 請假/調班: a month of leave requests with 特休 at a glance, or one request with ?case=. ?date= (from 我的打卡紀錄)
+ * opens a new application for that day's shift, or says why that day cannot take leave.
+ */
+export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
+  const mode = lineTestMode(await headers())
+  // Without the database the page stays the generic feature preview.
+  if (!isRosterMode(mode)) return FeatureRoute({ params: Promise.resolve({ feature: leaveFeature.slug }), searchParams })
+
+  const hosted = mode !== "local"
+  const identity = await currentLineTestIdentity(mode)
+  if (!identity) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
+
+  const { month: requestedMonth, date, case: caseId } = await searchParams
+  if (requestedMonth !== undefined && !validAttendanceMonth(requestedMonth)) notFound()
+  if (date !== undefined && !validRosterDate(date)) notFound()
+  if (caseId !== undefined && !approvalCaseId(caseId)) notFound()
+  const thisMonth = taipeiDate().slice(0, 7)
+
+  const identitySwitch = await rosterSwitchView(mode)
+  const shell = (back: string, backLabel: string, children: ReactNode) => (
+    <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
+      <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
+        <div className={panel.workspace} data-reveal>
+          <header className={panel.pageHeader}>
+            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={backLabel}>
+              <ArrowLeft size={22} aria-hidden="true" />
+            </Button>
+            <h1 className={panel.title}>{leaveFeature.title}</h1>
+          </header>
+          {children}
+        </div>
+      </AnimatedMain>
+    </AppShell>
+  )
+
+  if (caseId) {
+    const detail = await read<LeaveCase>(mode, { action: "leaveCase", caseId })
+    if ("error" in detail && detail.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
+    if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
+    if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
+
+    const month = taipeiStamp(detail.leave.startsAt).slice(0, 7)
+    // Sending a returned request again checks 特休 and the route as they stand now.
+    const [list, route] = detail.canResubmit
+      ? await Promise.all([
+        read<MyLeaves>(mode, { action: "leaves", month: thisMonth }),
+        read<LeaveRoute>(mode, { action: "leaveRoute" }),
+      ])
+      : [undefined, undefined]
+    const current = list && !("error" in list) ? list : undefined
+    return shell(`/leave?month=${month}`, `返回${leaveFeature.title}`, <LeaveDetail detail={detail} annual={current?.annual}
+      today={current?.today} route={route ?? unavailable} listError={list && "error" in list ? list.error : undefined} />)
+  }
+
+  const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
+  const [data, route] = await Promise.all([
+    read<MyLeaves>(mode, { action: "leaves", month, ...(date && { date }) }),
+    read<LeaveRoute>(mode, { action: "leaveRoute" }),
+  ])
+  if ("error" in data && data.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
+  if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
+  if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
+
+  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} />)
+}
+
+function LeaveDetail({ detail, annual, today, route, listError }: {
+  detail: LeaveCase
+  annual?: MyLeaves["annual"]
+  today?: string
+  route: LeaveRoute | LeaveFailure
+  listError?: string
+}) {
+  const { leave } = detail
+  return <>
+    <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-case-title">
+      <div className={styles.heading}>
+        <h2 className={styles.title} id="leave-case-title">{dayLabel(taipeiStamp(leave.startsAt).slice(0, 10))}的請假申請</h2>
+        <span className={styles.badge} data-tone={leaveStatusTones[detail.status]}>{leaveStatusLabels[detail.status]}</span>
+      </div>
+      <p className={styles.note}>送出 <time dateTime={detail.submittedAt}>{timestamp.format(new Date(detail.submittedAt))}</time>
+        {detail.status === "submitted" && detail.assignee && ` · 目前簽核人 ${detail.assignee}`}
+        {detail.closedAt && detail.status !== "submitted" &&
+          <> · {leaveStatusLabels[detail.status]} <time dateTime={detail.closedAt}>{timestamp.format(new Date(detail.closedAt))}</time></>}</p>
+      {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
+      {detail.previousCaseId && <p><PortalLink href={`/leave?case=${detail.previousCaseId}`}>查看退回的前一件申請</PortalLink></p>}
+      {listError && detail.canResubmit && <p className="notice error">{listError}</p>}
+      <LeaveCaseActions detail={detail} annual={annual} today={today} route={route} />
+    </section>
+    <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-content-title">
+      <h2 className={styles.title} id="leave-content-title">申請內容</h2>
+      <LeaveContent leave={leave} />
+    </section>
+    <section className={`${panel.panel} ${approval.stack}`} aria-labelledby="leave-steps-title">
+      <h2 className={styles.title} id="leave-steps-title">簽核關卡</h2>
+      <ApprovalSteps steps={detail.steps} />
+    </section>
+    <section className={`${panel.panel} ${approval.stack}`} aria-labelledby="leave-events-title">
+      <h2 className={styles.title} id="leave-events-title">處理紀錄</h2>
+      <ApprovalEvents events={detail.events} />
+    </section>
+  </>
+}

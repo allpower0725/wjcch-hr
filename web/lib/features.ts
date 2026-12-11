@@ -16,6 +16,10 @@ export const correctionFeature = {
   slug: "corrections", title: "補打卡", description: "列出需補打卡的班次，申請與查看簽核進度", icon: "fingerprint", group: "personal",
 } as const
 
+export const leaveFeature = {
+  slug: "leave", title: "請假/調班", description: "申請請假、查看特休餘額與簽核進度", icon: "calendarMinus", group: "personal",
+} as const
+
 export const rosterFeature = {
   slug: "roster", title: "我的班表", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
 } as const
@@ -67,6 +71,7 @@ export const employeeMaintenanceFeature = {
 export const features = [
   attendanceFeature,
   correctionFeature,
+  leaveFeature,
   rosterFeature,
   { slug: "requests", title: "我的申請", description: "查看補簽、請假與調班進度", icon: "clipboard", group: "personal" },
   profileFeature,

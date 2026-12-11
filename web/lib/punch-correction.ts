@@ -104,7 +104,7 @@ export type CorrectionRequest = CorrectionPost
 export type ApprovalInbox = { waiting: CorrectionCard[]; notices: CorrectionCard[]; recent: CorrectionCard[] }
 
 export type ApprovalCaseRequest =
-  | { action: "approvalInbox"; type: "punch_correction" | "profile_change" }
+  | { action: "approvalInbox"; type: "punch_correction" | "profile_change" | "leave" }
   | { action: "approvalCase"; caseId: string }
   | { action: "approvalReview"; caseId: string; decision: "approve" | "return" | "reject"; position: number; reason: string;
       hospitalAction?: HospitalAction }

@@ -8,6 +8,7 @@ import { AnimatedMain } from "../../components/animated-main"
 import { ApprovalEvents } from "../../components/approval-events"
 import { ApprovalTypeTabs } from "../../components/approval-type-tabs"
 import { CorrectionApprovals, CorrectionReviewCase } from "../../components/correction-approvals"
+import { LeaveApprovals, LeaveReviewCase, type LeaveInbox } from "../../components/leave-approvals"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { ProfileApprovals, ProfileReviewCase } from "../../components/profile-approvals"
@@ -16,6 +17,7 @@ import { RosterReviewOverview } from "../../components/roster-review-overview"
 import { RosterUnitSelect } from "../../components/roster-unit-select"
 import { AppShell } from "../../components/shell"
 import { rosterApprovalFeature } from "../../lib/features"
+import type { LeaveCase } from "../../lib/leave-request"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import type { ProfileCase, ProfileInbox } from "../../lib/profile-change"
 import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure } from "../../lib/punch-correction"
@@ -36,7 +38,11 @@ const noticeLabel = "院級知會"
 const inboxTitle = "班表簽核與知會"
 const correctionsUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取補打卡簽核。" }
 const profileUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取個人資料審核。" }
-type SharedCase = CorrectionCase | ProfileCase
+const leaveUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取請假簽核。" }
+type SharedCase = CorrectionCase | ProfileCase | LeaveCase
+type SharedType = "corrections" | "leave" | "profile"
+const sharedCaseTypes = { corrections: "punch_correction", leave: "leave", profile: "profile_change" } as const
+const sharedUnavailable = { corrections: correctionsUnavailable, leave: leaveUnavailable, profile: profileUnavailable }
 
 /** What waits on the viewer in a month of rosters: units ready to send and cases at their step, not notices. */
 const rosterWaiting = (index: ReviewIndex) =>
@@ -56,7 +62,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
   const { case: caseId, month: requestedMonth, unit, date, from, type } = await searchParams
-  if (type !== undefined && type !== "roster" && type !== "corrections" && type !== "profile") notFound()
+  if (type !== undefined && type !== "roster" && type !== "corrections" && type !== "leave" && type !== "profile") notFound()
   const fromInbox = approvalCaseId(caseId) && from === "inbox"
   const title = fromInbox ? inboxTitle : rosterApprovalFeature.title
   const identitySwitch = await rosterSwitchView(mode)
@@ -89,36 +95,39 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     </AppShell>
   )
 
-  // A case a manager opened from the 補打卡 or 個人資料 tab; the database decides who may see it, and each tab opens only
-  // its own kind.
-  if ((type === "corrections" || type === "profile") && caseId) {
-    const corrections = type === "corrections"
+  // A case a manager opened from the 補打卡, 請假/調班 or 個人資料 tab; the database decides who may see it, and each tab
+  // opens only its own kind.
+  if ((type === "corrections" || type === "leave" || type === "profile") && caseId) {
     const shared = await approvalCases<SharedCase>(mode, { action: "approvalCase", caseId })
-      .catch(() => corrections ? correctionsUnavailable : profileUnavailable)
+      .catch(() => sharedUnavailable[type as SharedType])
     if ("error" in shared && shared.status === 401) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
     if ("error" in shared && shared.status !== 503) notFound()
-    if (!("error" in shared) && shared.type !== (corrections ? "punch_correction" : "profile_change")) notFound()
+    if (!("error" in shared) && shared.type !== sharedCaseTypes[type as SharedType]) notFound()
     return shell(`/approvals?type=${type}`, `返回${rosterApprovalFeature.title}`, "error" in shared
       ? <p className="notice error" role="alert">{shared.error}</p>
-      : shared.type === "punch_correction" ? <CorrectionReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
+      : shared.type === "punch_correction" ? <CorrectionReviewCase detail={shared} />
+        : shared.type === "leave" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
   }
 
-  // Without a choice, the page opens on the first kind with work waiting, in the order 班表, 補打卡, 個人資料.
+  // Without a choice, the page opens on the first kind with work waiting, in the order 班表, 補打卡, 請假/調班, 個人資料.
   const plain = !caseId && requestedMonth === undefined && unit === undefined && date === undefined
-  const [indexFirst, inbox, profileInbox] = type === "corrections" || type === "profile" || (type === undefined && plain)
-    ? await Promise.all([
-      readIndex(),
-      approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => correctionsUnavailable),
-      approvalCases<ProfileInbox>(mode, { action: "approvalInbox", type: "profile_change" }).catch(() => profileUnavailable),
-    ])
-    : [undefined, undefined, undefined]
+  const [indexFirst, inbox, leaveInbox, profileInbox] =
+    type === "corrections" || type === "leave" || type === "profile" || (type === undefined && plain)
+      ? await Promise.all([
+        readIndex(),
+        approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => correctionsUnavailable),
+        approvalCases<LeaveInbox>(mode, { action: "approvalInbox", type: "leave" }).catch(() => leaveUnavailable),
+        approvalCases<ProfileInbox>(mode, { action: "approvalInbox", type: "profile_change" }).catch(() => profileUnavailable),
+      ])
+      : [undefined, undefined, undefined, undefined]
   if (indexFirst && ("error" in indexFirst ? indexFirst.status === 403 || indexFirst.status === 404 : !indexFirst.canOpen)) notFound()
-  if ([inbox, profileInbox].some((result) => result && "error" in result && result.status === 401)) {
+  if ([inbox, leaveInbox, profileInbox].some((result) => result && "error" in result && result.status === 401)) {
     return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   }
   const counts = {
     roster: indexFirst && !("error" in indexFirst) ? rosterWaiting(indexFirst) : 0,
     corrections: inbox && !("error" in inbox) ? inbox.waiting.length : 0,
+    leave: leaveInbox && !("error" in leaveInbox) ? leaveInbox.waiting.length : 0,
     profile: profileInbox && !("error" in profileInbox) ? profileInbox.waiting.length : 0,
   }
   const fallback = type === undefined && plain && counts.roster === 0
@@ -127,6 +136,13 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       <ApprovalTypeTabs current="corrections" counts={counts} />
       {inbox && "error" in inbox ? <p className="notice error" role="alert">{inbox.error}</p>
         : inbox && <CorrectionApprovals inbox={inbox} />}
+    </>)
+  }
+  if (type === "leave" || (fallback && counts.leave > 0)) {
+    return shell("/", "返回工作台", <>
+      <ApprovalTypeTabs current="leave" counts={counts} />
+      {leaveInbox && "error" in leaveInbox ? <p className="notice error" role="alert">{leaveInbox.error}</p>
+        : leaveInbox && <LeaveApprovals inbox={leaveInbox} />}
     </>)
   }
   if (type === "profile" || (fallback && counts.profile > 0)) {
@@ -141,10 +157,11 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId }, employeeNo).catch(() => unavailable)
     : null
   const readHomeWorkspace = () => readRosterWorkspace(mode, employeeNo, null).catch(() => undefined)
-  const [list, initialWorkspace, correctionsWaiting, profileWaiting] = await Promise.all([
+  const [list, initialWorkspace, correctionsWaiting, leaveWaiting, profileWaiting] = await Promise.all([
     caseId ? null : indexFirst ?? readIndex(),
     !caseId && unit === undefined ? readHomeWorkspace() : undefined,
     caseId ? 0 : inbox ? counts.corrections : waitingCount(mode, "punch_correction"),
+    caseId ? 0 : leaveInbox ? counts.leave : waitingCount(mode, "leave"),
     caseId ? 0 : profileInbox ? counts.profile : waitingCount(mode, "profile_change"),
   ])
   if ((list && ("error" in list ? list.status === 403 || list.status === 404 : !list.canOpen)) ||
@@ -188,6 +205,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
           {!caseId && <ApprovalTypeTabs current="roster" counts={{
             roster: index ? rosterWaiting(index) : 0,
             corrections: correctionsWaiting,
+            leave: leaveWaiting,
             profile: profileWaiting,
           }} />}
           {!fromInbox && (selected || !caseId) && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="班表簽核篩選">
@@ -208,7 +226,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
 }
 
 /** How many cases of a kind wait on the viewer, for its tab; none when they cannot be read. */
-async function waitingCount(mode: RosterMode, type: "punch_correction" | "profile_change") {
+async function waitingCount(mode: RosterMode, type: "punch_correction" | "leave" | "profile_change") {
   const inbox = await approvalCases<{ waiting: unknown[] }>(mode, { action: "approvalInbox", type }).catch(() => null)
   return inbox && !("error" in inbox) ? inbox.waiting.length : 0
 }

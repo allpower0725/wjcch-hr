@@ -148,7 +148,8 @@
 
 /* A shift not judged (yet) shows its code, a day off 休. */
 .code,
-.off {
+.off,
+.leave {
   max-inline-size: 100%;
   overflow-wrap: anywhere;
   color: var(--muted);
@@ -347,4 +348,9 @@
 
 .state[data-tone="neutral"] {
   color: var(--muted);
+}
+
+/* A shift on leave throughout: 假 in the blue of approved requests, so it stands apart from 休. */
+.leave {
+  color: var(--blue-hover);
 }

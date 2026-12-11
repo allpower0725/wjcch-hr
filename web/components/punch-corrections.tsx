@@ -280,7 +280,7 @@ export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone 
   )
 }
 
-function Done({ title, text }: { title: string; text: string }) {
+export function Done({ title, text }: { title: string; text: string }) {
   const close = useRef<HTMLButtonElement>(null)
   const message = useId()
   // The form that had focus is gone; move focus to the way out, which also reads the result.
@@ -457,13 +457,13 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
 
 /** 資訊組 組長 王○○ → 院部 副院長 李○○（簽核或知會由前一關決定） */
 function routeStepText(step: ApprovalStep) {
-  const person = [step.units.join("、"), step.title, step.employee ?? "待分派"].filter(Boolean).join(" ")
+  const person = [(step.units ?? []).join("、"), step.title, step.employee ?? "待分派"].filter(Boolean).join(" ")
   if (step.action === "decide") return `${person}（簽核或知會由前一關決定）`
   if (step.action === "notify") return `${person}（知會）`
   return person
 }
 
-function RoutePreview({ route }: { route: CorrectionRoute | CorrectionFailure }) {
+export function RoutePreview({ route }: { route: CorrectionRoute | CorrectionFailure }) {
   return (
     <div className={styles.route}>
       <strong className={panel.label}>簽核路徑</strong>

@@ -1,0 +1,247 @@
+import { clock, dayLabel, type Tone } from "./attendance"
+import type { CorrectionCase, CorrectionFailure, CorrectionRoute, CorrectionStatus } from "./punch-correction"
+import { approvalCaseId } from "./roster-approval"
+import { validRosterDate } from "./roster-draft"
+
+/** The leave types in the order the form lists them. */
+export const leaveTypes = [
+  { key: "personal", label: "事假" },
+  { key: "sick", label: "病假" },
+  { key: "marriage", label: "婚假" },
+  { key: "funeral", label: "喪假" },
+  { key: "maternity", label: "產假" },
+  { key: "official", label: "公假" },
+  { key: "annual", label: "特休" },
+] as const
+
+export type LeaveType = (typeof leaveTypes)[number]["key"]
+export type LeaveStatus = CorrectionStatus
+export type LeaveFailure = CorrectionFailure
+export type LeaveRoute = CorrectionRoute
+
+export const leaveTypeLabels = Object.fromEntries(leaveTypes.map((item) => [item.key, item.label])) as Record<LeaveType, string>
+
+export const isLeaveType = (value: unknown): value is LeaveType => leaveTypes.some((item) => item.key === value)
+
+export const leaveStatusLabels: Record<LeaveStatus, string> = {
+  submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回",
+}
+
+export const leaveStatusTones: Record<LeaveStatus, Tone> = {
+  submitted: "notice", approved: "ok", returned: "issue", rejected: "issue", withdrawn: "neutral",
+}
+
+export const leaveTextLimit = 200
+
+/** 特休 as the database counts it; without an opening balance there is none, and 特休 cannot be requested. */
+export type AnnualLeaveBalance = {
+  set: boolean
+  openingMinutes: number | null
+  setAt: string | null
+  balanceMinutes: number | null
+  pendingMinutes: number
+  availableMinutes: number | null
+  nextGrant: { date: string; minutes: number } | null
+  hireDate: string | null
+}
+
+/** One effective work shift a leave meets, with the minutes it takes from that shift's work segments. */
+export type LeaveShift = {
+  date: string
+  code?: string
+  name?: string
+  start: string
+  end: string
+  minutes: number
+  whole: boolean
+}
+
+export type LeaveQuote = { minutes: number; shifts: LeaveShift[]; missingDates: string[]; late: boolean }
+
+/** One of the employee's leave requests starting in the month, latest start first. */
+export type LeaveApplication = {
+  caseId: string
+  type: LeaveType
+  startsAt: string
+  endsAt: string
+  minutes: number
+  status: LeaveStatus
+  assignee: string | null
+  submittedAt: string
+  late: boolean
+  blockReason: string | null
+}
+
+/** The shift 我的打卡紀錄 asked to take leave from, or why that day cannot take leave. */
+export type LeavePrefill = { date: string; start: string; end: string } | { date: string; problem: string }
+
+export type MyLeaves = {
+  month: string
+  today: string
+  firstMonth: string
+  lastMonth: string
+  annual: AnnualLeaveBalance
+  monthMinutes: number
+  applications: LeaveApplication[]
+  prefill?: LeavePrefill
+}
+
+/** What was asked: the type, the time, the shifts it took hours from when it was sent and why. */
+export type LeaveRequestBody = {
+  type: LeaveType
+  startsAt: string
+  endsAt: string
+  minutes: number
+  shifts: LeaveShift[]
+  reason: string | null
+  lateReason: string | null
+  annual: (AnnualLeaveBalance & { afterMinutes: number | null }) | null
+}
+
+/** One leave request as the viewer may see it, from the applicant or from someone on its route. */
+export type LeaveCase = Omit<CorrectionCase, "type" | "correction"> & { type: "leave"; leave: LeaveRequestBody }
+
+/** A leave request as a card in 主管簽核. */
+export type LeaveCard = {
+  caseId: string
+  applicant: string
+  employeeNo: string
+  unit: string
+  type: LeaveType
+  startsAt: string
+  endsAt: string
+  minutes: number
+  late: boolean
+  submittedAt: string
+  closedAt: string | null
+  status: LeaveStatus
+  blockReason: string | null
+}
+
+export type LeavePost =
+  | { action: "leaveSubmit"; type: LeaveType; startsAt: string; endsAt: string; reason?: string; lateReason?: string;
+      previousCaseId?: string }
+  | { action: "leaveWithdraw"; caseId: string }
+  | { action: "leaveQuote"; startsAt: string; endsAt: string }
+
+export type LeaveRequest = LeavePost
+  | { action: "leaves"; month: string; date?: string }
+  | { action: "leaveRoute" }
+  | { action: "leaveCase"; caseId: string }
+
+const taipeiOffset = 8 * 3_600_000
+const stamp = /^(\d{4}-\d{2}-\d{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
+
+/** 8 小時, 3.5 小時: minutes as hours. */
+export function formatLeaveHours(minutes: number) {
+  return `${Number((minutes / 60).toFixed(2))} 小時`
+}
+
+/** A Taipei date and time as YYYY-MM-DDTHH:MM on a real day. */
+export const leaveStamp = (value: unknown): value is string => {
+  if (typeof value !== "string") return false
+  const date = stamp.exec(value)?.[1]
+  return date !== undefined && validRosterDate(date)
+}
+
+/** A moment as the YYYY-MM-DDTHH:MM it shows in Taipei. */
+export const taipeiStamp = (value: string) => new Date(Date.parse(value) + taipeiOffset).toISOString().slice(0, 16)
+
+/** 12 月 14 日（一）08:00–12:00, or both days when the leave crosses midnight. */
+export function leaveRangeLabel(startsAt: string, endsAt: string) {
+  const start = taipeiStamp(startsAt)
+  const end = taipeiStamp(endsAt)
+  const [startDate, startTime] = start.split("T")
+  const [endDate, endTime] = end.split("T")
+  return startDate === endDate ? `${dayLabel(startDate)}${startTime}–${endTime}`
+    : `${dayLabel(startDate)}${startTime} – ${dayLabel(endDate)}${endTime}`
+}
+
+/** 12 月 14 日（一）白班 08:00–17:00: a shift a leave meets, with its scheduled times. */
+export function leaveShiftLabel(shift: LeaveShift) {
+  return `${dayLabel(shift.date)}${shift.name ?? shift.code ?? "班次"} ${clock(shift.start, shift.date)}–${clock(shift.end, shift.date)}`
+}
+
+/** Why 特休 cannot be asked for these minutes: no opening balance yet, or not enough left after what is being approved. */
+export function annualProblem(annual: AnnualLeaveBalance, minutes: number) {
+  if (!annual.set) return "尚未設定特休起始餘額，請洽人事。"
+  if (minutes > (annual.availableMinutes ?? 0)) return "特休餘額不足。"
+  return undefined
+}
+
+const stampTime = (value: string) => Date.parse(`${value}:00+08:00`)
+
+/** Leave whose start is already past is a late request and needs a reason. */
+export function isLateLeave(startsAt: string, now: Date) {
+  return stampTime(startsAt) < now.getTime()
+}
+
+/** The text as the database keeps it: spaces, tabs, line breaks and full-width spaces trimmed from both ends. */
+export const trimLeaveText = (value: string) => value.replace(/^[ \t\r\n　]+|[ \t\r\n　]+$/g, "")
+
+const length = (value: string) => Array.from(value).length
+
+const addDays = (date: string, days: number) => new Date(Date.parse(date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10)
+
+export type LeaveForm = { type: string; startsAt: string; endsAt: string; reason: string; lateReason: string }
+export type LeaveProblems = Partial<Record<keyof LeaveForm, string>>
+
+/**
+ * What is wrong with the leave form as filled so far, by field; the database checks everything again. Times sit on the
+ * half hour unless they are in allowed, the start or end of a shift that is off the grid.
+ */
+export function leaveProblems(form: LeaveForm, now: Date, today: string, allowed: string[] = []): LeaveProblems {
+  const problems: LeaveProblems = {}
+  const onGrid = (value: string) => leaveStamp(value) && (["00", "30"].includes(value.slice(14)) || allowed.includes(value))
+  if (!isLeaveType(form.type)) problems.type = "請選擇假別。"
+  if (!form.startsAt) problems.startsAt = "請選擇開始時間。"
+  else if (!onGrid(form.startsAt)) problems.startsAt = "請以半小時為單位選擇時間。"
+  else if (form.startsAt.slice(0, 10) < addDays(today, -7)) problems.startsAt = "只能補申請 7 天內的請假。"
+  if (!form.endsAt) problems.endsAt = "請選擇結束時間。"
+  else if (!onGrid(form.endsAt)) problems.endsAt = "請以半小時為單位選擇時間。"
+  else if (leaveStamp(form.startsAt) && stampTime(form.endsAt) <= stampTime(form.startsAt)) problems.endsAt = "結束時間要晚於開始時間。"
+  if (length(trimLeaveText(form.reason)) > leaveTextLimit) problems.reason = `請假說明最多 ${leaveTextLimit} 字。`
+  if (leaveStamp(form.startsAt) && isLateLeave(form.startsAt, now)) {
+    const late = trimLeaveText(form.lateReason)
+    if (!late) problems.lateReason = "請填寫補申請原因。"
+    else if (length(late) > leaveTextLimit) problems.lateReason = `補申請原因最多 ${leaveTextLimit} 字。`
+  }
+  return problems
+}
+
+const allowedKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every((key) => keys.includes(key))
+
+/** Optional text trimmed, or undefined when empty; null when it is not text or too long. */
+function optionalText(value: unknown): string | undefined | null {
+  if (value === undefined) return undefined
+  if (typeof value !== "string") return null
+  const trimmed = trimLeaveText(value)
+  if (length(trimmed) > leaveTextLimit) return null
+  return trimmed || undefined
+}
+
+/** A request from the 請假/調班 page, or null when it is not one the API sends on. */
+export function parseLeavePost(value: unknown): LeavePost | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null
+  const body = value as Record<string, unknown>
+  if (body.action === "leaveWithdraw") {
+    return allowedKeys(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "leaveWithdraw", caseId: body.caseId } : null
+  }
+  if (body.action === "leaveQuote") {
+    return allowedKeys(body, ["action", "startsAt", "endsAt"]) && leaveStamp(body.startsAt) && leaveStamp(body.endsAt)
+      ? { action: "leaveQuote", startsAt: body.startsAt, endsAt: body.endsAt } : null
+  }
+  if (body.action !== "leaveSubmit" || !allowedKeys(body, ["action", "type", "startsAt", "endsAt", "reason", "lateReason", "previousCaseId"])) {
+    return null
+  }
+  const { type, startsAt, endsAt, previousCaseId } = body
+  const reason = optionalText(body.reason)
+  const lateReason = optionalText(body.lateReason)
+  if (!isLeaveType(type) || !leaveStamp(startsAt) || !leaveStamp(endsAt) || reason === null || lateReason === null) return null
+  if (previousCaseId !== undefined && !approvalCaseId(previousCaseId)) return null
+  return {
+    action: "leaveSubmit", type, startsAt, endsAt,
+    ...(reason && { reason }), ...(lateReason && { lateReason }),
+    ...(previousCaseId !== undefined && { previousCaseId }),
+  }
+}

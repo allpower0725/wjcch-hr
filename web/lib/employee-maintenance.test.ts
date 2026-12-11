@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { avatarSource, blankEmployee, changeLines, employeeDate, employeeInput, employeeIssues, filterEmployees, issueKey,
-  licensePeriod, managerTerm, missingIdentity, nationalIdValid, normalizeEmployee, parseEmployeeRequest, phoneText,
+import { annualOpeningProblems, avatarSource, blankEmployee, changeFieldLabels, changeLines, employeeDate, employeeInput, employeeIssues, filterEmployees, issueKey,
+  licensePeriod, managerTerm, missingIdentity, nationalIdValid, normalizeEmployee, parseAnnualOpeningPost, parseEmployeeRequest, phoneText,
   punchAccountLines, punchAccountNotes, statusCounts, taipeiToday, unitLabels, unitScope, type EducationInput,
   type EmployeeAdminOptions, type EmployeeInput, type EmployeeRecord, type EmployeeSummary, type EmployeeUnit,
   type IssueKey, type LicenseInput, type ManagerInput } from "./employee-maintenance"
@@ -278,6 +278,8 @@ test("a record turns into the form's values", () => {
     licenses: [{ id: 9, licenseTypeId: 5, name: "護理師", certificateNo: "A-1", validFrom: "2020-01-01", validTo: null,
       noExpiry: true, status: "valid" }],
     punchAccounts: [], history: [], historyTotal: 0,
+    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, availableMinutes: null,
+      nextGrant: null, hireDate: null },
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored), values)
 })
@@ -421,6 +423,8 @@ test("an administrator's form starts from the record's assignments and accounts"
     lineBoundAt: null, createdAt: "2026-12-08T10:00:00+08:00", updatedAt: "2026-12-08T10:00:00+08:00",
     managerRoles: [{ id: 4, unitId: 3, unitPath: "護理部", role: "head", start: null, end: "2027-01-31", inPolicy: true }],
     licenses: [], punchAccounts: [], punchAccount: "9262", history: [], historyTotal: 0,
+    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, availableMinutes: null,
+      nextGrant: null, hireDate: null },
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored, true), managed({
     managerRoles: [{ id: 4, unitId: 3, role: "head", start: null, end: "2027-01-31" }], punchAccount: "9262",
@@ -439,4 +443,36 @@ test("manager and punch account changes read like rows", () => {
     "刪除打卡帳號：9239", "新增打卡帳號：9264"])
   assert.equal(issueKey({ field: "managerRoles", index: 1, part: "start" }), "managerRoles.1.start")
   assert.equal(issueKey({ field: "managerRoles" }), undefined)
+})
+
+test("特休起始餘額 changes read as hours, with their note under them", () => {
+  const actor = { employeeId: 1, employeeNo: "P001", name: "院長" }
+  assert.equal(changeFieldLabels.annualLeaveOpening, "特休起始餘額")
+  assert.deepEqual(changeLines({ at: "2026-12-11T10:00:00+08:00", action: "updated", actor, changes: [
+    { field: "annualLeaveOpening", before: null, after: "16 小時", note: "上線前結餘" },
+    { field: "annualLeaveOpening", before: "16 小時", after: "16.5 小時" },
+  ] }), ["特休起始餘額：未設定 → 16 小時", "特休起始餘額備註：上線前結餘", "特休起始餘額：16 小時 → 16.5 小時"])
+})
+
+test("the opening 特休 is whole half hours up to 2400 hours with a short note", () => {
+  const hours = "請輸入 0 到 2400 小時、以 0.5 小時為單位的時數。"
+  assert.deepEqual(annualOpeningProblems(16.5, ""), {})
+  assert.deepEqual(annualOpeningProblems(0, "上線前結餘"), {})
+  assert.deepEqual(annualOpeningProblems(null, ""), { hours: "請輸入時數。" })
+  assert.deepEqual(annualOpeningProblems(1.25, ""), { hours })
+  assert.deepEqual(annualOpeningProblems(2400.5, ""), { hours })
+  assert.deepEqual(annualOpeningProblems(-0.5, ""), { hours })
+  assert.deepEqual(annualOpeningProblems(8, "說".repeat(201)), { note: "備註最多 200 字。" })
+})
+
+test("only a complete opening 特休 request passes", () => {
+  assert.deepEqual(parseAnnualOpeningPost({ employeeId: 7, minutes: 960 }), { employeeId: 7, minutes: 960 })
+  assert.deepEqual(parseAnnualOpeningPost({ employeeId: 7, minutes: 990, note: " 上線前結餘 " }),
+    { employeeId: 7, minutes: 990, note: "上線前結餘" })
+  assert.deepEqual(parseAnnualOpeningPost({ employeeId: 7, minutes: 0, note: "  " }), { employeeId: 7, minutes: 0 })
+  for (const body of [null, [], { employeeId: 7 }, { employeeId: "7", minutes: 960 }, { employeeId: 7, minutes: "960" },
+    { employeeId: 0, minutes: 960 }, { employeeId: 7, minutes: 960, extra: 1 }, { employeeId: 7, minutes: 960, note: 3 },
+    { employeeId: 7, minutes: 960, note: "說".repeat(201) }]) {
+    assert.equal(parseAnnualOpeningPost(body), null)
+  }
 })

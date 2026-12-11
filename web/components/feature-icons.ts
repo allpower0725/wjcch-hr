@@ -1,8 +1,8 @@
-import { CalendarDays, CalendarHeart, ChartNoAxesColumnIncreasing, ClipboardList, Clock3, Database, Fingerprint, IdCard, Link2, Network, ScanSearch,
+import { CalendarDays, CalendarHeart, CalendarMinus, ChartNoAxesColumnIncreasing, ClipboardList, Clock3, Database, Fingerprint, IdCard, Link2, Network, ScanSearch,
   ShieldCheck, UserRound, Users } from "lucide-react"
 
 export const featureIcons = {
-  clock: Clock3, calendar: CalendarDays, calendarHeart: CalendarHeart, clipboard: ClipboardList, user: UserRound,
+  clock: Clock3, calendar: CalendarDays, calendarHeart: CalendarHeart, calendarMinus: CalendarMinus, clipboard: ClipboardList, user: UserRound,
   chart: ChartNoAxesColumnIncreasing, users: Users, link: Link2, database: Database, shield: ShieldCheck, card: IdCard,
   scan: ScanSearch, fingerprint: Fingerprint, network: Network,
 }

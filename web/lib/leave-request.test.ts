@@ -1,0 +1,92 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+
+import { annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, parseLeavePost, taipeiStamp, type AnnualLeaveBalance,
+  type LeaveForm } from "./leave-request"
+
+const now = new Date("2026-12-11T09:00:00+08:00")
+const today = "2026-12-11"
+const form = (changes: Partial<LeaveForm> = {}): LeaveForm => ({
+  type: "personal", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00", reason: "", lateReason: "", ...changes,
+})
+
+test("the seven leave types keep their order and names", () => {
+  assert.deepEqual(leaveTypes.map((item) => item.label), ["事假", "病假", "婚假", "喪假", "產假", "公假", "特休"])
+  assert.deepEqual(leaveTypes.map((item) => item.key), ["personal", "sick", "marriage", "funeral", "maternity", "official", "annual"])
+})
+
+test("leave minutes read as hours by the half hour", () => {
+  assert.equal(formatLeaveHours(480), "8 小時")
+  assert.equal(formatLeaveHours(210), "3.5 小時")
+  assert.equal(formatLeaveHours(0), "0 小時")
+})
+
+test("only the three leave posts pass, with their text trimmed", () => {
+  const submit = { action: "leaveSubmit", type: "sick", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00" }
+  assert.equal(parseLeavePost({ ...submit, extra: 1 }), null)
+  assert.equal(parseLeavePost({ ...submit, startsAt: "2026-12-11 08:00" }), null)
+  assert.equal(parseLeavePost({ ...submit, startsAt: "2026-02-30T08:00" }), null)
+  assert.equal(parseLeavePost({ ...submit, type: "nap" }), null)
+  assert.equal(parseLeavePost({ ...submit, reason: "說".repeat(201) }), null)
+  assert.equal(parseLeavePost({ ...submit, previousCaseId: "x1" }), null)
+  assert.deepEqual(parseLeavePost({ ...submit, reason: "  ", lateReason: "　" }), submit)
+  assert.deepEqual(parseLeavePost({ ...submit, reason: " 看醫生 ", lateReason: "忘了", previousCaseId: "12" }),
+    { ...submit, reason: "看醫生", lateReason: "忘了", previousCaseId: "12" })
+  assert.deepEqual(parseLeavePost({ action: "leaveWithdraw", caseId: "12" }), { action: "leaveWithdraw", caseId: "12" })
+  assert.equal(parseLeavePost({ action: "leaveWithdraw", caseId: "12", type: "sick" }), null)
+  assert.deepEqual(parseLeavePost({ action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00" }),
+    { action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00" })
+  assert.equal(parseLeavePost({ action: "leaves", month: "2026-12" }), null)
+  assert.equal(parseLeavePost(null), null)
+})
+
+test("the leave form says what is wrong with each field", () => {
+  assert.deepEqual(leaveProblems(form(), now, today), {})
+  assert.deepEqual(leaveProblems(form({ type: "" }), now, today), { type: "請選擇假別。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-14T08:15" }), now, today), { startsAt: "請以半小時為單位選擇時間。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-14T08:15" }), now, today, ["2026-12-14T08:15"]), {})
+  assert.deepEqual(leaveProblems(form({ endsAt: "2026-12-14T08:00" }), now, today), { endsAt: "結束時間要晚於開始時間。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "", endsAt: "" }), now, today),
+    { startsAt: "請選擇開始時間。", endsAt: "請選擇結束時間。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-03T08:00", endsAt: "2026-12-03T12:00", lateReason: "忘了" }), now, today),
+    { startsAt: "只能補申請 7 天內的請假。" })
+  assert.deepEqual(leaveProblems(form({ reason: "說".repeat(201) }), now, today), { reason: "請假說明最多 200 字。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-11T08:00", endsAt: "2026-12-11T12:00" }), now, today),
+    { lateReason: "請填寫補申請原因。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-11T08:00", endsAt: "2026-12-11T12:00", lateReason: "遲".repeat(201) }),
+    now, today), { lateReason: "補申請原因最多 200 字。" })
+  assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-04T08:00", endsAt: "2026-12-04T12:00", lateReason: "忘了" }), now, today), {})
+})
+
+test("leave that has already begun is a late request", () => {
+  assert.equal(isLateLeave("2026-12-11T08:59", now), true)
+  assert.equal(isLateLeave("2026-12-11T09:00", now), false)
+  assert.equal(isLateLeave("2026-12-11T09:01", now), false)
+})
+
+test("a leave reads as its day and times, with both days when it crosses midnight", () => {
+  assert.equal(leaveRangeLabel("2026-12-14T08:00:00+08:00", "2026-12-14T12:00:00+08:00"), "12 月 14 日（一）08:00–12:00")
+  assert.equal(leaveRangeLabel("2026-12-14T14:00:00Z", "2026-12-14T22:00:00Z"), "12 月 14 日（一）22:00 – 12 月 15 日（二）06:00")
+})
+
+test("a moment shows as the Taipei date and time the form uses", () => {
+  assert.equal(taipeiStamp("2026-12-14T00:30:00Z"), "2026-12-14T08:30")
+  assert.equal(taipeiStamp("2026-12-14T23:10:00+08:00"), "2026-12-14T23:10")
+})
+
+test("特休 needs an opening balance and enough hours left", () => {
+  const annual = (changes: Partial<AnnualLeaveBalance>): AnnualLeaveBalance => ({
+    set: true, openingMinutes: 960, setAt: "2026-12-01T09:00:00+08:00", balanceMinutes: 960, pendingMinutes: 480,
+    availableMinutes: 480, nextGrant: null, hireDate: "2020-01-02", ...changes,
+  })
+  assert.equal(annualProblem(annual({ set: false, availableMinutes: null }), 60), "尚未設定特休起始餘額，請洽人事。")
+  assert.equal(annualProblem(annual({}), 510), "特休餘額不足。")
+  assert.equal(annualProblem(annual({}), 480), undefined)
+})
+
+test("a shift a leave meets reads as its day, name and times", () => {
+  assert.equal(leaveShiftLabel({ date: "2026-12-14", code: "A", name: "白班", start: "2026-12-14T08:00:00+08:00",
+    end: "2026-12-14T17:00:00+08:00", minutes: 480, whole: true }), "12 月 14 日（一）白班 08:00–17:00")
+  assert.equal(leaveShiftLabel({ date: "2026-12-14", code: "N", start: "2026-12-14T22:00:00+08:00", end: "2026-12-15T06:00:00+08:00",
+    minutes: 120, whole: false }), "12 月 14 日（一）N 22:00–次日 06:00")
+})
