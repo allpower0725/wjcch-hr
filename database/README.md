@@ -341,3 +341,17 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 - 權限：資料表與兩個函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` 兩個函式的 EXECUTE。
 
 資料庫測試為 `database/tests/test_home_layout.py`，使用合成資料。回復時先切回不含首頁排序的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-home-layout.sql`：刪除兩個函式、`hr.home_layout` 與 journal 列。儲存的順序只是顯示偏好，需要保存時先匯出；回復後首頁回到預設順序。
+
+## 組織架構
+
+`20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。
+
+- `hr.org_chart(登入雜湊)`：`STABLE`、`SECURITY DEFINER`，依實際登入判斷員工（不隨身分切換），在職與留職停薪可用，未登入回傳 401。回傳 `{ today, canExport, units, managers, people }`。
+  - `units`：啟用中的單位，依樹狀順序（上層在前、同層依 `sort_order`），每筆 `id`、`parentId`、`name`、`depth`（院級為 0）。
+  - `managers`：上述單位今日有效的主管指派（`head`、`deputy`、`acting`），只含在職與留職停薪的員工，依單位與 head、deputy、acting 排列。
+  - `people`：在職與留職停薪的員工，每筆 `id`、`name`、`unitId`、`title`（職稱）、`duty`（職務）、`ext`（院內分機，去前後空白，空白回傳 null）、`onLeave`；依單位排列，所屬單位的主管在前（院級單位不提前，依職稱順序），其餘依職稱順序與員編。不含員編、身分證號、出生日期、手機、電子郵件與地址。
+  - `canExport`：登入者可否使用「組織架構輸出」，依 `hr.access_feature_allowed`。
+- 功能清單新增 `org_chart_export`（組織架構輸出）：預設開放 `executive`、`department` 與 `admin`，可個別指定，`sort_order` 30。
+- 權限：函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` EXECUTE。
+
+資料庫測試為 `database/tests/test_org_chart.py`，使用合成資料。回復時先切回不含組織架構的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-org-chart.sql`：刪除函式、功能清單列與 journal 列。若已有個別指定紀錄，腳本會停止，須先列出確認並刪除後再執行。

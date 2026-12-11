@@ -1,0 +1,931 @@
+.layout {
+  container: org-layout / inline-size;
+  --warm-bg: #f6ddd2;
+  --warm-ink: #8f3b26;
+  --warm-line: #c9714f;
+  --tree-line: #9dbbe0;
+  --tree-tick: 1.25rem;
+  --row-middle: 1.5rem;
+
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+/* Summary: the number of people first, what the hospital is made of beside it, and the picture in the corner. */
+.hero {
+  container: org-hero / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "text action" "text art";
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, #eaf3ff 0 38%, transparent 39%),
+    var(--white);
+}
+
+.heroText {
+  grid-area: text;
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.stats {
+  margin: 0;
+}
+
+.stats dt {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.big {
+  color: var(--blue-hover);
+  font-size: 2.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.breakdown,
+.date {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.exportButton {
+  grid-area: action;
+  justify-self: end;
+  align-self: start;
+}
+
+.art {
+  grid-area: art;
+  justify-self: end;
+  inline-size: clamp(5.5rem, 28cqi, 9.5rem);
+  block-size: auto;
+}
+
+.hero:not(:has(.exportButton)) .art {
+  grid-row: 1 / -1;
+}
+
+/*
+ * Narrow or with large text: the picture stays beside the figures and the export button takes its own row. The hero is
+ * as wide as the layout, which is the container here since the hero cannot query itself.
+ */
+@container org-layout (inline-size < 24rem) {
+  .hero {
+    grid-template-areas: "text art" "action action";
+  }
+
+  .exportButton {
+    justify-self: stretch;
+  }
+
+  .art {
+    align-self: start;
+    inline-size: 5.5rem;
+  }
+}
+
+@container org-layout (inline-size < 16rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "text" "art" "action";
+  }
+}
+
+/* Search beside 全部展開 and 全部收合; on a narrow row the two buttons keep their icons and touch size. */
+.toolbar {
+  container: org-toolbar / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+.searchInput {
+  padding-inline: 0.625rem;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+}
+
+@container org-toolbar (inline-size < 30rem) {
+  .actionText {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.resultCount:empty {
+  display: none;
+}
+
+.resultCount {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+/* Search results: units as chips, people as cards with their unit and extension. */
+.results {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.unitHits,
+.personHits {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unitHits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+}
+
+.personHits {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+
+.unitHit,
+.personHit {
+  display: grid;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  block-size: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.unitHit {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.personHit {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.unitHit:hover,
+.personHit:hover {
+  border-color: #7a94af;
+  background: #f7fbff;
+}
+
+.unitHit:focus-visible,
+.personHit:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.hitText {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.hitName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 700;
+}
+
+.hitMeta {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.more {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty,
+.emptyPanel {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty p,
+.emptyPanel p {
+  margin: 0;
+}
+
+.emptyArt {
+  inline-size: 7.5rem;
+  block-size: auto;
+}
+
+/* The chart: a dotted board behind the tree, like the home page's service area. */
+.chartPanel {
+  container: org-chart / inline-size;
+  display: grid;
+  gap: 1rem;
+  padding: clamp(0.75rem, 2.4cqi, 1.5rem);
+  border-color: #c3d9f0;
+  background:
+    radial-gradient(circle, #8aafd85c 1px, transparent 1.4px) 0 0 / 18px 18px,
+    linear-gradient(160deg, #f8fbff, #e6f1fd);
+}
+
+/* The UI SDK theme sizes a tree for a sidebar; here it takes the board and its rows grow with their content. */
+.tree {
+  display: grid;
+  gap: 0;
+  width: auto;
+  max-width: none;
+  min-inline-size: 0;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  outline: none;
+}
+
+/* Focus stays on the item, which also holds its children, so the ring goes around its own card. */
+.item:focus-visible > .card {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  height: auto;
+  min-block-size: 3rem;
+  padding: 0.5rem 0.625rem 0.5rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--white);
+  box-shadow: 0 2px 8px #26496d12;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.card:hover {
+  border-color: #7a94af;
+}
+
+.card[data-selected] {
+  border-color: var(--blue);
+  background: #f3f8ff;
+  box-shadow: 0 0 0 1px var(--blue), 0 6px 18px #26496d1f;
+}
+
+.card[data-kind="root"] {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.375rem 0.75rem;
+  padding: 0.75rem 1rem;
+  border-color: #a9c7ea;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(circle at 0% 0%, #dcebfc 0 30%, transparent 31%),
+    linear-gradient(135deg, #ffffff, #eef5ff);
+}
+
+.card[data-kind="department"] {
+  border-block-start: 4px solid var(--blue);
+}
+
+/* The arrow keeps a full touch size without making the row taller, and does not grow past it with large text. */
+.indicator {
+  display: inline-grid;
+  place-items: center;
+  inline-size: max(48px, 2rem);
+  block-size: max(48px, 2rem);
+  margin-block: -0.5rem;
+  border-radius: 50%;
+  color: var(--blue-hover);
+  cursor: pointer;
+}
+
+.indicator:hover {
+  background: var(--blue-pale);
+}
+
+.indicatorSpace {
+  inline-size: 0.5rem;
+}
+
+.unitIcon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+}
+
+.unitIcon[data-kind="department"] {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--blue);
+  color: var(--white);
+}
+
+.rootIcon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 3.25rem;
+  block-size: 3.25rem;
+  border-radius: 50%;
+  background: var(--blue-hover);
+  color: var(--white);
+  box-shadow: 0 0 0 5px #d4e5f8;
+}
+
+.unitText,
+.rootText {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+/* The name and head count share a row; the count drops under the name when the card is narrow. */
+.unitHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  min-inline-size: 0;
+}
+
+.unitName {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.card[data-kind="department"] .unitName {
+  font-size: 1.1875rem;
+}
+
+.rootName {
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.managers,
+.leaders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  color: var(--muted);
+}
+
+.manager,
+.leader {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  min-inline-size: 0;
+}
+
+.leaderTitle {
+  color: var(--blue-hover);
+  font-weight: 700;
+}
+
+.leaderName {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 0.4375rem;
+  border-radius: 999px;
+  background: var(--warm-bg);
+  color: var(--warm-ink);
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Acting and deputy managers keep the warm tone but differ in shape, so colour is not the only cue. */
+.badge[data-role="acting"] {
+  border-radius: 0.375rem;
+  background: var(--white);
+  box-shadow: inset 0 0 0 1.5px var(--warm-line);
+}
+
+.badge[data-role="deputy"] {
+  border-radius: 0.375rem;
+  background: #fcefe9;
+}
+
+.count {
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: #f1f6fc;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.count b {
+  color: var(--blue-hover);
+}
+
+.ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--blue-hover);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ext[data-empty] {
+  color: var(--muted);
+}
+
+.ext:not([data-compact]) {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--blue-pale);
+}
+
+.ext[data-empty]:not([data-compact]) {
+  background: #f2f4f7;
+}
+
+/*
+ * Below the hospital every group is a vertical tree: a line down the left of the group and a tick into the middle of
+ * each card. The last item's line stops at its own tick.
+ */
+.group {
+  position: relative;
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+  margin-inline-start: calc(1.75rem - 1px);
+  padding-inline-start: var(--tree-tick);
+}
+
+/* Groups that open and close clip while they animate; the padding keeps focus rings and lines inside the clip. */
+.group:not([data-kind="root"]) {
+  box-sizing: border-box;
+  overflow: hidden;
+  margin-block: 0 -0.5rem;
+  margin-inline-end: -0.5rem;
+  padding-block: 0.5rem;
+  padding-inline-end: 0.5rem;
+}
+
+.group[hidden] {
+  margin: 0;
+  padding: 0;
+}
+
+.group[hidden]:not([hidden="until-found"]) {
+  display: none;
+}
+
+.group > .item::before,
+.group > .item > .card::before,
+.group > .item:last-child > .card::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+
+.group > .item::before {
+  inset-block: -0.5rem 0;
+  inset-inline-start: calc(var(--tree-tick) * -1);
+  border-inline-start: 2px solid var(--tree-line);
+}
+
+.group > .item:last-child::before {
+  display: none;
+}
+
+.group > .item > .card::before {
+  inset-block-start: calc(50% - 1px);
+  inset-inline-start: calc(var(--tree-tick) * -1 - 1px);
+  inline-size: calc(var(--tree-tick) - 0.125rem);
+  border-block-start: 2px solid var(--tree-line);
+}
+
+.group > .item:last-child > .card::after {
+  inset-block-start: calc(-0.5rem - 1px);
+  inset-inline-start: calc(var(--tree-tick) * -1 - 1px);
+  block-size: calc(50% + 0.5rem + 1px);
+  border-inline-start: 2px solid var(--tree-line);
+}
+
+.group > .item:last-child > .card[data-kind="department"]::after {
+  inset-block-start: calc(-0.5rem - 4px);
+  block-size: calc(50% + 0.5rem + 4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A group opens and closes by the height the tree measures. */
+  .group:not([data-kind="root"]) {
+    height: var(--tree-group-height, auto);
+    transition: height 0.24s ease-out, padding-block 0.24s ease-out, margin-block 0.24s ease-out;
+  }
+
+  .group:not([data-kind="root"]):is([data-starting-style], [data-ending-style]) {
+    height: 0;
+    margin-block: 0;
+    padding-block: 0;
+  }
+
+  .card {
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  /* The theme turns the arrow to the side while a branch is closed. */
+  .indicator {
+    transition: rotate 0.2s ease, background-color 0.15s ease;
+  }
+}
+
+/*
+ * Wide enough for the departments side by side: the hospital stays on top, a line drops to a rail across the
+ * departments, and each department heads a column with its own vertical tree.
+ */
+@container org-chart (inline-size >= 52rem) {
+  .card[data-kind="root"] {
+    justify-self: center;
+    inline-size: min(100%, 36rem);
+  }
+
+  .group[data-kind="root"] {
+    --gap: 1rem;
+    --draw: 1;
+
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--gap);
+    margin: 0;
+    padding: 2.5rem 0 0;
+  }
+
+  /* The trunk from the hospital down to the rail. */
+  .group[data-kind="root"]::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(50% - 1px);
+    block-size: 1.25rem;
+    border-inline-start: 2px solid var(--tree-line);
+    transform: scaleY(var(--draw));
+    transform-origin: top;
+  }
+
+  /* Each department draws its part of the rail and the line down to its card. */
+  .group[data-kind="root"] > .item::before,
+  .group[data-kind="root"] > .item:last-child::before {
+    display: block;
+    inset-block: -1.25rem auto;
+    inset-inline: calc(var(--gap) / -2);
+    block-size: 0;
+    border-inline-start: 0;
+    border-block-start: 2px solid var(--tree-line);
+    transform: scaleX(var(--draw));
+  }
+
+  .group[data-kind="root"] > .item:first-child::before {
+    inset-inline-start: 50%;
+    transform-origin: left;
+  }
+
+  .group[data-kind="root"] > .item:last-child::before {
+    inset-inline-end: 50%;
+    transform-origin: right;
+  }
+
+  .group[data-kind="root"] > .item:only-child::before {
+    display: none;
+  }
+
+  .group[data-kind="root"] > .item::after {
+    content: "";
+    position: absolute;
+    inset-block-start: -1.25rem;
+    inset-inline-start: calc(50% - 1px);
+    block-size: 1.25rem;
+    border-inline-start: 2px solid var(--tree-line);
+    transform: scaleY(var(--draw));
+    transform-origin: top;
+    pointer-events: none;
+  }
+
+  .group[data-kind="root"] > .item > .card::before,
+  .group[data-kind="root"] > .item > .card::after {
+    display: none;
+  }
+
+  .group[data-kind="root"] > .item > .card {
+    min-block-size: 4.5rem;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  margin: 0;
+  padding: 0.625rem 0 0;
+  border-block-start: 1px solid #c3d9f0;
+  color: var(--muted);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.legendIcon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 0.5rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+}
+
+.legendIcon[data-kind="root"] {
+  border-radius: 50%;
+  background: var(--blue-hover);
+  color: var(--white);
+}
+
+.legendIcon[data-kind="department"] {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.source {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Member panel */
+.dialog {
+  inline-size: min(40rem, calc(100% - 2rem));
+}
+
+.dialogStack {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.memberBody {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 0.875rem;
+  min-block-size: 0;
+  margin-block-start: 0.625rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.memberGroup {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.groupTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.groupCount {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.people {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.25rem;
+  border-block-end: 1px solid #e1ebf4;
+  border-radius: 0.5rem;
+}
+
+.person:last-child {
+  border-block-end: 0;
+}
+
+.person[data-highlight] {
+  background: #fff7f3;
+  box-shadow: inset 3px 0 0 var(--warm-line);
+}
+
+.personText {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.personName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  font-weight: 700;
+}
+
+.personMeta {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.leave {
+  padding: 0 0.375rem;
+  border: 1px dashed #71879e;
+  border-radius: 0.375rem;
+  color: var(--muted);
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-weight: 750;
+}
+
+.avatar[data-leave] {
+  background: #f2f4f7;
+  color: var(--muted);
+}
+
+.avatarFallback {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.dialogActions {
+  margin-block-start: 0.625rem;
+}
+
+/* Narrow rows move the extension under the name, so names and titles keep their width. */
+@container org-chart (inline-size < 26rem) {
+  .tree {
+    --tree-tick: 1rem;
+  }
+
+  .group {
+    margin-inline-start: 0.75rem;
+  }
+}
+
+/* Very narrow, as with large text on a phone: the pictures step aside so names and counts keep their room. */
+@container org-chart (inline-size < 16rem) {
+  .tree {
+    --tree-tick: 0.75rem;
+  }
+
+  .group {
+    margin-inline-start: 0.25rem;
+  }
+
+  .unitIcon,
+  .rootIcon {
+    display: none;
+  }
+
+  .card {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-inline-end: 0.375rem;
+  }
+
+  .card[data-kind="root"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .count,
+  .ext {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 30rem) {
+  .person,
+  .personHit {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .person > .ext,
+  .personHit > .ext {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+@media (forced-colors: active) {
+  .card[data-selected] {
+    outline: 2px solid Highlight;
+  }
+
+  .item:focus-visible > .card {
+    outline-color: Highlight;
+  }
+
+  .group > .item::before,
+  .group > .item::after,
+  .group[data-kind="root"]::before {
+    border-color: CanvasText;
+  }
+
+  .badge,
+  .leave {
+    border: 1px solid CanvasText;
+  }
+}

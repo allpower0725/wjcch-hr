@@ -28,6 +28,10 @@ export const calendarFeature = {
   slug: "calendar", title: "全院行事曆", description: "查看節日、工時、院內活動與公告", icon: "calendarHeart", group: "personal",
 } as const
 
+export const orgChartFeature = {
+  slug: "org-chart", title: "組織架構", description: "查看全院單位、主管與同仁分機", icon: "network", group: "personal",
+} as const
+
 export const rosterApprovalFeature = {
   slug: "approvals", title: "主管簽核", description: "簽核班表與補打卡、查看知會", icon: "clipboard", group: "management",
 } as const
@@ -70,12 +74,13 @@ export const features = [
   { slug: "directory", title: "人員查詢", description: "查詢授權範圍內的人員資料", icon: "users", group: "management" },
 ] as const
 
-export type Feature = (typeof features)[number] | typeof calendarFeature | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
+export type Feature = (typeof features)[number] | typeof calendarFeature | typeof orgChartFeature | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
   | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature | typeof employeeMaintenanceFeature
   | typeof punchRosterFeature
 
 export function featureForPath(path: string) {
   if (path === "/calendar") return calendarFeature
+  if (path === "/org-chart") return orgChartFeature
   if (path === "/approvals" || path === "/roster/approvals") return rosterApprovalFeature
   if (path === "/employees") return employeeMaintenanceFeature
   if (path === "/admin/identity") return identitySwitchFeature
