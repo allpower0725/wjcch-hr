@@ -387,6 +387,20 @@ p { text-wrap: pretty; }
 .account-trigger:hover, .account-trigger[data-open], .account-close:hover { background: #e4effd; }
 .account-trigger:focus-visible, .logout:focus-visible { outline-offset: 1px; }
 .account-trigger svg { flex: none; }
+.line-trigger {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 0.625rem;
+  background: transparent;
+}
+.line-trigger:hover, .line-trigger[data-open] { background: #e4effd; }
+.line-trigger:focus-visible { outline-offset: 1px; }
+.line-trigger-mark { inline-size: 28px; block-size: 28px; }
 .account-trigger-details {
   display: grid;
   max-inline-size: 12rem;
@@ -531,6 +545,15 @@ p { text-wrap: pretty; }
   .site-width { width: calc(100% - 48px); }
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Tablets: tighter gaps keep the system name on one line beside the header buttons; below 768px it steps aside. */
+@media (max-width: 860px) {
+  .brand { gap: 12px; }
+  .brand-name { padding-inline-start: 12px; white-space: nowrap; }
+  .header-actions { gap: 6px; }
+}
+@media (max-width: 767px) {
+  .brand-name { display: none; }
+}
 @media (max-width: 700px) {
   .site-width { width: calc(100% - 32px); }
   .masthead-inner { min-block-size: 56px; flex-wrap: wrap; gap: 8px; }
@@ -545,6 +568,11 @@ p { text-wrap: pretty; }
   .binding-layout { align-content: start; padding-block: 22px; }
   .auth-card { border-radius: 17px; }
   .workspace { padding-block: 22px 35px; }
+}
+/* Narrow phones keep the header on one row: 登出 shows its icon, and its name stays for screen readers. */
+@media (max-width: 25rem) {
+  .header-actions { gap: 4px; }
+  .logout-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 460px) {
   .feature-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }

@@ -6,6 +6,7 @@ import type { IdentitySwitchView } from "../lib/admin-identity"
 import { roleLabels, type Role } from "../lib/features"
 import { RosterIdentityBanner, RosterIdentityScope } from "./admin-identity-controls"
 import { LogoutButton } from "./auth-client"
+import { LineAccount } from "./line-account"
 import { PortalLink } from "./loading-state"
 
 export type PortalEmployee = {
@@ -70,6 +71,7 @@ export function AppShell({ children, employee, hosted = false, database = false,
             <span className="brand-name">人力資源管理系統</span>
           </PortalLink>
           {employee && <div className="header-actions">
+            <LineAccount />
             <AccountInfo employee={employee} />
             <LogoutButton database={database} />
           </div>}

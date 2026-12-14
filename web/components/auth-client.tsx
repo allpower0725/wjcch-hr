@@ -300,7 +300,7 @@ export function LogoutButton({ database = false }: { database?: boolean }) {
     <div className="logout-control">
       <LoadingFeedback message={pending ? "正在登出…" : undefined} />
       <Button className="logout" disabled={pending} focusableWhenDisabled onClick={() => void logout()}>
-        <LogOut size={17} aria-hidden="true" />{pending ? "登出中…" : "登出"}
+        <LogOut size={17} aria-hidden="true" /><span className="logout-text">{pending ? "登出中…" : "登出"}</span>
       </Button>
       {error && <span className="logout-error" role="alert">登出失敗，請重試。</span>}
     </div>
