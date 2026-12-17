@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 員工在「請假/調班」頁可以和同仁調班，或在整班請假時指定代班人。對象同仁先在「待我確認」同意，再走主管逐級簽核。最後一關核准時，系統產生涉及單位月份的新生效班表，舊版保留為「已取代」。班表頁標示由申請產生的那幾天，並可開啟案件。
+**Goal:** 員工在「請假/調班」頁可以和同仁調班，或在整班請假時指定代班人。對象同仁先在「待我確認」同意，再走主管逐級簽核。最後一關核准時，系統產生涉及單位月份的新生效班表，舊版保留為「已取代」。班表頁標示由申請產生的那幾天，並可開啟案件。主管簽核的案件明細顯示涉及人員的當月工時與核准後的變動。
 
 **Architecture:**
 - 共用簽核案件加上 `shift_swap` 類型，以及位在第 1 關的「確認」關卡。`hr.approval_case_open` 多一個選填的確認人參數，主管關卡往後一格。
@@ -22,9 +22,9 @@
 
 第一步（請假）已在 2026-12-16 驗收通過：commit 07b8ed3、30d210d、6d3a801，migration `20261211200000_add_leave_requests`。
 
-## 待使用者確認的設計決定
+## 設計決定（使用者 2026-12-17 確認）
 
-以下幾點是 spec 沒有寫死、或依現行資料結構必須調整的地方。實作前請使用者逐項確認：
+以下幾點是 spec 沒有寫死、或依現行資料結構必須調整的地方，使用者已於 2026-12-17 回覆「照計畫做」。第 6 點是同日新增的需求；每月累積工時的機制之後另案開發。
 
 1. **代班人那天必須是休假日。** 班表每人每天只有一筆（`roster_day` 以版本、員工、日期唯一），無法在同一天再「加一班」。代班後，代班人那天改成申請人那一班（班別、時段原樣複製）。spec 的「和自己當天的班沒有時間重疊」改為檢查和前一天、後一天的班不重疊。
 2. **調班＝兩人在 X、Y 兩天的班互換。**
@@ -37,6 +37,15 @@
    - 處理過這件的主管看到的連結開 `/approvals?type=leave&case=`。
    - 其他人只看到標籤，沒有連結。
 5. **代班人看不到請假的假別與原因。** 代班人在待我確認與案件明細只看到申請人、日期、班次與簽核進度，看不到假別、請假說明、補申請原因與特休餘額。
+6. **主管簽核的案件明細顯示當月工時與核准後的變動。** 請假、調班、代班都適用，包含第一步已上線的請假。
+   - **工時**＝已生效班表的排定工時，算法同班表頁「月結時數」的工作時數：跨月班次按實際時間分月。再扣除已核准的請假時數。
+   - **每一列**是一個人的一個月份：核准前工時、核准後工時與變動，另列排定工時與請假時數。
+     - 請假：申請人那幾個月的請假增加，工時減少。
+     - 代班：代班人那個月的排定工時增加。
+     - 調班：兩人在 X、Y 所在月份的排定工時各自增減。
+   - **已處理的案件**也以「不含本件」為核准前、「含本件」為核准後計算。
+   - **只有路徑上的主管**（簽核或知會關卡）看得到；申請人、對象同仁與代班人的明細不顯示。
+   - 加給時數不列入，留待之後的每月累積工時機制。
 
 ## Global Constraints
 
@@ -112,7 +121,8 @@
 | 12 | 新增函式 `hr.shift_swap_plan`、`hr.substitute_plan`、`hr.shift_swap_request`、`hr.shift_swap_detail`、`hr.shift_swap_card`；取代 `hr.leave_request_request`、`hr.leave_request_detail`、`hr.leave_request_card` | 調班的試算、同仁清單、可換日期、送出、同意、不同意、待我確認清單、卡片與明細；請假加上代班人 | 請假/調班 | 測試期限、對象資格、重疊、處理中的案件、並發送出、代班人看不到假別 | 刪除新函式、以取代前內容重建 |
 | 13 | 取代函式 `hr.roster_workspace_draft` | 已生效的日子加上 `source`，標示由哪件調班或代班產生（spec #10） | 班表頁、班表總覽 | 測試既有欄位不變、來源標示 | 以取代前內容重建 |
 | 14 | 取代函式 `hr.admin_identity_switch_request` | 加入調班的讀取，以及送出、同意、不同意的寫入，以驗收對象執行並記錄切換 | 身分切換 | 測試切換後的申請與確認、原有動作不變 | 以取代前內容重建 |
-| 15 | 權限設定 | 新表與 #7、#8、#12 的函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel`、`hr_web_pilot`。網頁仍只透過 `hr.my_leave_requests`、`hr.my_approval_cases` 與身分切換入口存取 | 只有網頁伺服器透過入口函式存取 | 測試各角色不能直接讀寫 | `REVOKE` 隨物件刪除 |
+| 15 | 權限設定 | 新表與 #7、#8、#12、#16 的函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel`、`hr_web_pilot`。網頁仍只透過 `hr.my_leave_requests`、`hr.my_approval_cases` 與身分切換入口存取 | 只有網頁伺服器透過入口函式存取 | 測試各角色不能直接讀寫 | `REVOKE` 隨物件刪除 |
+| 16 | 新增函式 `hr.employee_month_minutes`、`hr.case_month_hours`；#12 的請假與調班明細加上 `hours` | 某人某月的排定工時與已核准請假時數；案件對涉及的人、月份造成的工時變動（設計決定第 6 點，spec 未列） | 主管簽核的請假/調班明細 | 測試整班與部分請假、跨月大夜班、調班與代班的增減、已核准案件、可查看的人 | `DROP FUNCTION`；明細函式隨 #12 回復 |
 
 **回復腳本** `database/tools/rollback-shift-swaps.sql`：
 - 執行方式：先切回不含調班的網頁部署，再以 `psql -1` 執行。
@@ -311,7 +321,7 @@
 ### Task 4: 核准套用、班表來源、身分切換與權限
 
 **Files:**
-- Modify: `database/migrations/20261216120000_add_shift_swaps.sql`（#10 的其餘部分、#13、#14、#15）
+- Modify: `database/migrations/20261216120000_add_shift_swaps.sql`（#10 的其餘部分、#13、#14、#15、#16）
 - Modify: `database/tests/test_shift_swaps.py`
 
 **Interfaces:**
@@ -334,6 +344,17 @@
     - `swapPeople`、`swapDates`、`swapQuote` 與 `leaves` 等一起以驗收對象讀取。
     - `swapSubmit`、`swapConfirm`、`swapDecline` 加入寫入清單，帶切換編號。
   - **權限**：#15。
+  - **當月工時**（#16，設計決定第 6 點）：
+    - `hr.employee_month_minutes(p_employee integer, p_month date, p_except bigint) RETURNS jsonb` → `{workMinutes, leaveMinutes}`。
+      - 時間窗為台北時間 `p_month` 00:00 到次月 1 日 00:00。
+      - `workMinutes`：從 `p_month` 前一天到月底，每天取最新的生效上班班次，各段與時間窗的交集合計。
+      - `leaveMinutes`：已核准的請假（不含 `p_except`）與上述時段交集的合計。
+    - `hr.case_month_hours(p_case bigint) RETURNS jsonb` → `[{employeeId, employee, month: "YYYY-MM", scheduledBefore, scheduledAfter, leaveBefore, leaveAfter}]`，單位為分鐘，依人員、月份排序。
+      - 涉及的人與月份：請假為申請人與請假時段落在的月份；變更（`roster_case_changes`）為每個變更的人與日期所在月份，大夜班跨月時兩個月都列。
+      - `leaveBefore` = `employee_month_minutes(..., p_case).leaveMinutes`。`leaveAfter` = `leaveBefore` 加上本件請假與該月時段的交集。
+      - 排定工時的變動 = 該人該月每個變更的 `after` 時段減 `before` 時段（都裁切到該月）。
+      - 案件未核准時 `scheduledBefore` = 目前排定工時，`scheduledAfter` = `scheduledBefore` + 變動。已核准時 `scheduledAfter` = 目前排定工時，`scheduledBefore` = `scheduledAfter` − 變動。
+    - `leave_request_detail`、`shift_swap_detail` 加 `hours`：檢視者在本案有 `approve`、`decide` 或 `notify` 關卡時為 `case_month_hours(case)`，否則為 null。
 
 - [ ] **Step 1: 寫失敗的測試**
   - `test_swap_end_to_end`：A、B 不同單位，X≠Y 且跨月。依序送出、B 同意、各關核准。結果應為：
@@ -350,8 +371,18 @@
     - 切換在途中變更 → 409「驗收身分已變更，請重新載入再操作。」。
   - `test_shift_swap_privileges`：`hr_web_pilot` 不能讀寫 `hr.shift_swap`，不能執行 `hr.shift_swap_request`、`hr.roster_case_apply`、`hr.approval_case_open`；`anon`、`authenticated` 沒有任何權限。
   - `test_existing_roster_reads_unchanged`：沒有調班的單位月份，`roster_workspace_draft` 的輸出與取代前的定義相同（以 `jsonb` 比對）。
+  - `test_month_minutes`：
+    - 本月兩個 08:00–17:00、中間休息一小時的班 → `workMinutes` 960。
+    - 上月最後一天 22:00–次日 06:00 的大夜 → 本月計 360 分鐘，上月計 120 分鐘。
+    - 一件已核准 120 分鐘的部分請假 → `leaveMinutes` 120；以 `p_except` 排除它 → 0；簽核中的請假不計。
+  - `test_case_month_hours`：
+    - 整班請假 480 分鐘的案件，核准前後都是：`scheduledBefore` = `scheduledAfter`，`leaveAfter` − `leaveBefore` = 480。
+    - X、Y 同月的調班：A、B 各一列，排定工時的變動為兩班時數差，兩人變動相加為 0。
+    - 代班：申請人一列（請假增加）、代班人一列（排定工時增加該班時數）。
+    - 同一件核准後重算，四個數字不變。
+  - `test_month_hours_visibility`：第 2 關主管在輪到後的明細有 `hours`；申請人、確認對象、代班人的明細 `hours` 為 null。
 - [ ] **Step 2**：`.\scripts\hr-db.ps1 verify`，預期新測試 FAIL。
-- [ ] **Step 3**：寫入 #10 其餘部分、#13–#15。
+- [ ] **Step 3**：寫入 #10 其餘部分、#13–#16。
 - [ ] **Step 4**：重新套用測試庫後 `.\scripts\hr-db.ps1 verify` 全數通過，包含既有班表、補打卡、個人資料、請假測試。
 
 ### Task 5: 網頁型別、解析與 API
@@ -373,6 +404,8 @@
     - `SwapCase = Omit<CorrectionCase, "type" | "correction"> & { type: "shift_swap"; swap: { date: string; targetDate: string; target: SwapPerson; reason: string | null; changes: RosterChange[] } }`
     - `SwapCard`（同 `shift_swap_card`）
     - `RosterSource = { caseId: string; kind: "swap" | "substitute"; people: number[]; reviewers: number[] }`
+    - `MonthHours = { employeeId: number; employee: string; month: string; scheduledBefore: number; scheduledAfter: number; leaveBefore: number; leaveAfter: number }`
+  - `monthHoursRow(hours: MonthHours): { before: number; after: number; change: number }`：工時＝排定工時－請假，`change` = `after` − `before`，單位為分鐘。
   - `dayLabelText(day: DayLabel, date: string): string`：
     - 上班為「{name} {HH:MM}–{HH:MM}」，結束在次日時寫「次日 HH:MM」。
     - 休假為 `name`。
@@ -391,7 +424,7 @@
     - 新增 `swapPeople`、`swapDates`、`swapQuote`、`swapSubmit`、`swapConfirm`、`swapDecline`，欄位同 Task 3。
     - `parseLeavePost` 只接受各動作列出的鍵；日期為 `YYYY-MM-DD`；`swapDecline` 的原因修剪後 1–500 字。
     - `LeaveApplication` 改為以 `kind` 區分的聯集，`MyLeaves` 加 `confirmations`。
-    - `LeaveRequestBody` 的 `type` 可為 null，並加 `substitute`。
+    - `LeaveRequestBody` 的 `type` 可為 null，並加 `substitute`。`LeaveCase`、`SwapCase` 加 `hours: MonthHours[] | null`。
   - `roster-approval.ts`：
     - `ApprovalStep.action` 加 `"confirm"`；`approvalStepActionLabels.confirm = "確認"`。
     - `approvalStatusLabels` 加 `confirmed: "已同意"`、`declined: "不同意"`。
@@ -404,6 +437,7 @@
     - `withConfirmStep`：兩關變三關，第一關為確認，位置依序為 1、2、3。
     - `swapProblems`：各訊息，以及昨天的日期。
     - `rosterSourceHref`：三種結果。
+    - `monthHoursRow`：排定 9600、請假 480→960 → `{ before: 9120, after: 8640, change: -480 }`；代班人排定 9600→10080、請假 0 → `change` 480。
   - `leave-request.test.ts`：
     - `parseLeavePost` 接受六個新動作與帶 `substituteId` 的送出。
     - 多出的鍵、錯誤日期、`swapDecline` 沒有原因或超過 500 字、`targetId` 不是正整數 → null。
@@ -478,7 +512,7 @@
 
 **Interfaces:**
 - Consumes: Task 5 的 `SwapCard`、`SwapCase`、`RosterSource`、`rosterSourceHref`；Task 6 的 `SwapContent`、`RosterChanges`。
-- Produces: `web/lib/shift-swap.ts` 的 `sourceLabel(source: RosterSource): "調班" | "代班"`。
+- Produces: `web/lib/shift-swap.ts` 的 `sourceLabel(source: RosterSource): "調班" | "代班"`、`monthHoursText(change: number): string`。
 - Changes:
   - **`LeaveApprovals`**：卡片依 `kind` 顯示。調班卡為申請人、單位、「調班 X ↔ 對象 Y」；請假卡有代班人時附「代班：姓名」。
   - **`LeaveReviewCase`**：
@@ -486,6 +520,7 @@
     - 請假明細有代班人時顯示代班人與 `RosterChanges`。
     - 核准、退回、駁回沿用 `ApprovalActions`。
     - 核准得到 409 時顯示錯誤訊息，並保留在頁面上。
+    - `hours` 不是 null 時，在申請內容下方顯示「當月工時」表格：人員、月份、核准前、核准後、變動（例如「−8 小時」）。表格下方說明「工時為已生效班表的排定工時（同班表頁月結時數）扣除已核准的請假」，並列出各列的排定工時與請假時數。
   - **`/approvals`**：`?type=leave&case=` 接受 `type === "shift_swap"`。
   - **`ApprovalSteps`**：確認關顯示「確認」與「待確認／已同意／不同意」。確認關不是主管，所以不顯示職稱與角色。
   - **班表頁**：
@@ -493,12 +528,12 @@
     - 當日明細顯示「由請假/調班申請產生」。`rosterSourceHref` 有值時連結到案件，連結文字為「查看申請」。
     - 檢視者來自頁面既有的 `viewerId`。
 
-- [ ] **Step 1: 寫失敗的測試**：在 `shift-swap.test.ts` 加 `sourceLabel(source)`，調班為「調班」、代班為「代班」。若 `roster-view.ts` 合併日期時會丟掉額外欄位，加測試確認 `source` 保留。
+- [ ] **Step 1: 寫失敗的測試**：在 `shift-swap.test.ts` 加 `sourceLabel(source)`，調班為「調班」、代班為「代班」。加 `monthHoursText(change: number)`：−480 為「−8 小時」、90 為「+1.5 小時」、0 為「不變」。若 `roster-view.ts` 合併日期時會丟掉額外欄位，加測試確認 `source` 保留。
 - [ ] **Step 2**：`npm.cmd test` FAIL。
 - [ ] **Step 3**：實作。
 - [ ] **Step 4**：`npm.cmd test`、`npx.cmd tsc --noEmit -p .`、`npx.cmd next build` 通過。
 - [ ] **Step 5**：本機瀏覽器檢查以下項目，並記錄 Modern Web Guidance 指引：
-  - 主管簽核的調班卡與明細，以及確認關等待中時主管看不到案件。
+  - 主管簽核的調班卡與明細（含當月工時表格），以及確認關等待中時主管看不到案件。
   - 核准後班表總覽與排班頁的標籤與連結。
   - 檢視者分別為申請人、主管、無關同仁時連結的有無。
   - 320 CSS px。
