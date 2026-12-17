@@ -5,26 +5,26 @@ import { useRouter } from "next/navigation"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { Button } from "@ui-sdk/react/button"
-import { DateInput } from "@ui-sdk/react/date-input"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { TimeInput } from "@ui-sdk/react/time-input"
-import { ArrowLeftRight, CalendarMinus, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye,
-  FilePen, LoaderCircle, Send, Undo2, X } from "lucide-react"
-import { dayLabel, monthLabel } from "../lib/attendance"
+import { ArrowLeftRight, CalendarMinus, CalendarPlus, Check, ChevronDown, CircleAlert, ClipboardList, Eye, FilePen, LoaderCircle, Send,
+  Undo2, X } from "lucide-react"
+import { dayLabel } from "../lib/attendance"
 import {
   annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveStamp, leaveStatusLabels,
-  leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, taipeiStamp, trimLeaveText, type AnnualLeaveBalance,
+  leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, trimLeaveText, type AnnualLeaveBalance,
   type LeaveApplication, type LeaveCase, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote, type LeaveRequestBody,
   type LeaveRoute, type LeaveShift, type LeaveType, type MyLeaves,
 } from "../lib/leave-request"
-import { offsetMonth } from "../lib/roster-calendar"
+import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
+import { initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay, type TimeChoice } from "../lib/leave-times"
 import { applicationTitle, waitingText, withConfirmStep, type SwapCase, type SwapPerson } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
+import { LeaveCalendar } from "./leave-calendar"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { Done, RoutePreview } from "./punch-corrections"
 import {
@@ -60,21 +60,20 @@ const hours = (minutes: number) => Number((minutes / 60).toFixed(2))
 const stampMoment = (stamp: string) => `${stamp}:00+08:00`
 
 /**
- * One month of 請假/調班 for the signed-in employee or the person an administrator switched to: 特休 and this month's
- * leave at a glance, the way to ask for leave or a 調班, what colleagues asked this employee to agree to, and the requests
- * in the month.
+ * One month of 請假/調班 for the signed-in employee or the person an administrator switched to: 特休 and the month's leave
+ * in one row with the way to ask for leave or a 調班, what colleagues asked this employee to agree to, the unit's
+ * calendar and the requests in the month.
  */
-export function LeaveRequests({ data, route }: { data: MyLeaves; route: LeaveRoute | LeaveFailure }) {
-  const { month, today, firstMonth, lastMonth, annual, monthMinutes, applications, confirmations, workDays, prefill } = data
+export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: LeaveRoute | LeaveFailure; unit?: LeaveUnitCalendar }) {
+  const { month, today, firstMonth, lastMonth, annual, monthMinutes, applications, confirmations, workDays, leaveDays, prefill } = data
   const router = useRouter()
   const root = useRef<HTMLDivElement>(null)
   const lists = useRef<HTMLDivElement>(null)
   const [refreshing, startRefresh] = useTransition()
   const [notice, setNotice] = useState("")
-  const pending = applications.filter((item) => item.status === "submitted").length
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
-  const opened = prefill && "start" in prefill ? prefill : undefined
+  const [date, setDate] = useState(() => prefill?.date.startsWith(month + "-") ? prefill.date
+    : today.startsWith(month + "-") ? today : `${month}-01`)
+  const opened = Boolean(prefill && "start" in prefill)
 
   useGSAP(() => {
     const direction = slideDirection(month)
@@ -84,9 +83,6 @@ export function LeaveRequests({ data, route }: { data: MyLeaves; route: LeaveRou
         gsap.from(lists.current, { xPercent: 6 * direction, opacity: 0, duration: 0.38, ease: "power2.out", clearProps: "transform,opacity" })
       }
       gsap.from("[data-stat]", { y: 8, opacity: 0, duration: 0.34, stagger: 0.07, ease: "power2.out", clearProps: "transform,opacity" })
-      gsap.from("[data-leave-art]", {
-        scale: 0.88, opacity: 0, duration: 0.5, ease: "back.out(1.7)", transformOrigin: "50% 60%", clearProps: "transform,opacity",
-      })
       gsap.from("[data-confirm]", { y: 8, opacity: 0, duration: 0.34, stagger: 0.06, ease: "power2.out", clearProps: "transform,opacity" })
     })
     return () => media.revert()
@@ -100,35 +96,26 @@ export function LeaveRequests({ data, route }: { data: MyLeaves; route: LeaveRou
   return (
     <div ref={root} className={look.layout}>
       <LoadingFeedback message={refreshing ? "正在更新請假紀錄…" : undefined} />
-      <section className={`${panel.panel} ${look.hero}`} aria-labelledby="leave-month">
-        <div className={look.heroText}>
-          <h2 id="leave-month" className={look.month}>{monthLabel(month)}</h2>
-          <dl className={look.stats}>
-            <div data-stat><dt>特休餘額</dt><dd>{annual.set && annual.balanceMinutes !== null
-              ? <><span className={look.big}>{hours(annual.balanceMinutes)}</span> 小時</> : <span className={styles.unset}>未設定</span>}</dd></div>
-            <div data-stat><dt>簽核中</dt><dd><span className={look.big}>{pending}</span> 件</dd></div>
-            <div data-stat><dt>本月請假</dt><dd><span className={look.big}>{hours(monthMinutes)}</span> 小時</dd></div>
-          </dl>
-          <AnnualNote annual={annual} />
-          <div className={styles.apply} data-stat>
-            <LeaveDialog annual={annual} today={today} workDays={workDays} route={route} prefill={opened} prefillDate={prefill?.date}
-              initiallyOpen={Boolean(opened)} onDone={() => startRefresh(() => router.refresh())} />
-          </div>
+      <section className={`${panel.panel} ${styles.summary}`} aria-label="請假摘要">
+        <dl className={look.stats}>
+          <div data-stat><dt>特休餘額</dt><dd>{annual.set && annual.balanceMinutes !== null
+            ? <><span className={look.big}>{hours(annual.balanceMinutes)}</span> 小時</> : <span className={styles.unset}>未設定</span>}</dd></div>
+          <div data-stat><dt>{Number(month.slice(5))} 月請假</dt><dd><span className={look.big}>{hours(monthMinutes)}</span> 小時</dd></div>
+        </dl>
+        <div className={styles.apply} data-stat>
+          <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month} route={route}
+            date={opened ? prefill?.date : date} initiallyOpen={opened} onDone={() => startRefresh(() => router.refresh())} />
         </div>
-        <LeaveArt className={look.art} />
       </section>
 
       <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
       <SwapConfirmations items={confirmations} onDone={done} />
 
-      <nav className={look.toolbar} aria-label="月份">
-        <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
-        <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
-      </nav>
-
       {prefill && "problem" in prefill && <p className="notice info">{dayLabel(prefill.date)}：{prefill.problem}</p>}
 
       <div ref={lists} className={look.lists}>
+        <LeaveCalendar month={month} today={today} firstMonth={firstMonth} lastMonth={lastMonth} unit={unit} date={date}
+          onDate={setDate} />
         <section className={`${panel.panel} ${look.section}`} aria-labelledby="leave-applications">
           <div className={look.heading}>
             <h2 id="leave-applications" className={look.title}>我的申請</h2>
@@ -142,15 +129,12 @@ export function LeaveRequests({ data, route }: { data: MyLeaves; route: LeaveRou
   )
 }
 
-/** 特休 that is still being approved, the hours that can be asked for and the next grant; or that HR has not set it yet. */
-function AnnualNote({ annual }: { annual: AnnualLeaveBalance }) {
-  if (!annual.set) return <p className={look.breakdown} data-stat>尚未設定特休起始餘額，請洽人事</p>
-  const parts = [
-    annual.pendingMinutes > 0 && annual.availableMinutes !== null
-      ? `特休簽核中 ${formatLeaveHours(annual.pendingMinutes)}，可再申請 ${formatLeaveHours(annual.availableMinutes)}` : "",
-    annual.nextGrant ? `${dayLabel(annual.nextGrant.date)}發放 ${formatLeaveHours(annual.nextGrant.minutes)}` : "",
-  ].filter(Boolean)
-  return parts.length ? <p className={look.breakdown} data-stat>{parts.join("；")}</p> : null
+/** The 特休 still being approved and the hours that can be asked for, shown once 特休 is chosen. */
+function annualHint(annual: AnnualLeaveBalance) {
+  if (!annual.set || annual.availableMinutes === null) return ""
+  return annual.pendingMinutes > 0
+    ? `特休簽核中 ${formatLeaveHours(annual.pendingMinutes)}，可再申請 ${formatLeaveHours(annual.availableMinutes)}`
+    : `特休可再申請 ${formatLeaveHours(annual.availableMinutes)}`
 }
 
 function ApplicationItem({ item }: { item: LeaveApplication }) {
@@ -184,43 +168,8 @@ function ApplicationItem({ item }: { item: LeaveApplication }) {
   )
 }
 
-function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: "上個月" | "下個月" }) {
-  const back = label === "上個月"
-  const Icon = back ? ChevronLeft : ChevronRight
-  const content = <>
-    {back && <Icon size={20} aria-hidden="true" />}
-    <span className={look.navText}>{label}</span>
-    {!back && <Icon size={20} aria-hidden="true" />}
-  </>
-  return enabled
-    ? <Button className={`${buttons.basic} ${look.navButton}`} data-tone="neutral" aria-label={label}
-      render={<PortalLink href={`/leave?month=${month}`} />}>{content}</Button>
-    : <Button className={`${buttons.basic} ${look.navButton}`} data-tone="neutral" aria-label={label} disabled>{content}</Button>
-}
-
 function Empty({ text }: { text: string }) {
   return <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>{text}</p></div>
-}
-
-/** A calendar page with one day taken off, in the site's blues with the warm accent on that day. */
-function LeaveArt({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 120 84" aria-hidden="true" focusable="false" data-leave-art>
-      <ellipse cx="60" cy="77" rx="42" ry="5" fill="#eaf3ff" />
-      <rect x="24" y="14" width="64" height="58" rx="10" fill="#fff" stroke="#81a9dc" strokeWidth="2.5" />
-      <path d="M24 30h64" stroke="#b8d4f4" strokeWidth="2.5" />
-      <path d="M38 9v10M74 9v10" stroke="#386da7" strokeWidth="3" strokeLinecap="round" />
-      <g fill="#b8d4f4">
-        <rect x="33" y="38" width="9" height="8" rx="2" /><rect x="46" y="38" width="9" height="8" rx="2" />
-        <rect x="72" y="38" width="9" height="8" rx="2" /><rect x="33" y="52" width="9" height="8" rx="2" />
-        <rect x="46" y="52" width="9" height="8" rx="2" /><rect x="59" y="52" width="9" height="8" rx="2" />
-      </g>
-      <rect x="58" y="37" width="11" height="10" rx="2.5" fill="#f6ddd2" stroke="#e4b6a2" strokeWidth="1.5" />
-      <circle cx="92" cy="58" r="12" fill="#f6ddd2" stroke="#e4b6a2" strokeWidth="2" />
-      <path d="M86 58h12" stroke="#2b598b" strokeWidth="2.75" strokeLinecap="round" />
-      <path d="M12 46c4-4 10-4 12 2-4 4-10 3-12-2z" fill="#b8d4f4" />
-    </svg>
-  )
 }
 
 type Previous = {
@@ -232,7 +181,6 @@ type Previous = {
   lateReason: string | null
   substitute: SwapPerson | null
 }
-type Prefill = { date: string; start: string; end: string }
 type Kind = "leave" | "swap"
 
 const kinds = [
@@ -249,15 +197,17 @@ const nouns: Record<Kind, string> = { leave: "請假申請", swap: "調班申請
  * The application dialog, opened from 新增申請 with 請假 and 調班 to choose from, or 修改後重新送出 when previous is a
  * returned case, which keeps its kind.
  */
-export function LeaveDialog({ annual, today, workDays, route, prefill, prefillDate, initiallyOpen, previous, onDone }: {
+export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, date, initiallyOpen, previous, onDone }: {
   annual: AnnualLeaveBalance
   today: string
   workDays: MyLeaves["workDays"]
+  /** The days a leave can start or end on; missing while the database does not list them yet. */
+  leaveDays?: LeaveDay[]
+  /** The month a leave starts in. */
+  month: string
   route: LeaveRoute | LeaveFailure
-  /** The shift 我的打卡紀錄 asked to take leave from. */
-  prefill?: Prefill
-  /** The day 我的打卡紀錄 opened the page for, which 調班 starts from when it is a work day. */
-  prefillDate?: string
+  /** The day chosen on the calendar or by 我的打卡紀錄: a leave opens on its whole shift, a 調班 starts from it. */
+  date?: string
   initiallyOpen?: boolean
   previous?: ({ kind: "leave" } & Previous) | ({ kind: "swap" } & SwapPrevious)
   onDone(caseId: string): void
@@ -307,12 +257,12 @@ export function LeaveDialog({ annual, today, workDays, route, prefill, prefillDa
               </RadioGroup>}
               {/* Both forms stay mounted so switching back keeps what was entered. */}
               {previous?.kind !== "swap" && <div className={styles.kindForm} hidden={kind !== "leave"}>
-                <LeaveForm key={formKey} annual={annual} today={today} route={route} prefill={prefill}
-                  previous={previous?.kind === "leave" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
+                <LeaveForm key={`${formKey}-${date ?? ""}`} annual={annual} today={today} route={route} leaveDays={leaveDays}
+                  month={month} date={date} previous={previous?.kind === "leave" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
               </div>}
               {previous?.kind !== "leave" && <div className={styles.kindForm} hidden={kind !== "swap"}>
-                <SwapForm key={formKey} today={today} workDays={workDays} route={route}
-                  prefillDate={prefillDate && prefillDate >= today ? prefillDate : undefined}
+                <SwapForm key={`${formKey}-${date ?? ""}`} today={today} workDays={workDays} route={route}
+                  prefillDate={date && date >= today ? date : undefined}
                   previous={previous?.kind === "swap" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
               </div>}
             </div>
@@ -326,24 +276,19 @@ export function LeaveDialog({ annual, today, workDays, route, prefill, prefillDa
 type Values = {
   type: LeaveType | null
   startDate: string | null
-  startTime: string | null
+  start: string | null
   endDate: string | null
-  endTime: string | null
+  end: string | null
   reason: string
   lateReason: string
 }
 type Touchable = "type" | "start" | "end" | "reason" | "lateReason"
 type Quoted = { key: string; span: string; quote?: LeaveQuote; error?: string }
 
-const stampOf = (date: string | null, time: string | null) => date && time ? `${date}T${time}` : ""
-
-function initialValues(prefill?: Prefill, previous?: Previous): Values {
-  const from = previous ?? (prefill && { startsAt: prefill.start, endsAt: prefill.end })
-  const start = from ? taipeiStamp(from.startsAt).split("T") : []
-  const end = from ? taipeiStamp(from.endsAt).split("T") : []
+function initialValues(startDays: LeaveDay[], allDays: LeaveDay[], date?: string, previous?: Previous): Values {
   return {
     type: previous?.type ?? null,
-    startDate: start[0] ?? null, startTime: start[1] ?? null, endDate: end[0] ?? null, endTime: end[1] ?? null,
+    ...initialLeaveValues(startDays, allDays, previous ? { previous } : { date }),
     reason: previous?.reason ?? "", lateReason: previous?.lateReason ?? "",
   }
 }
@@ -356,11 +301,13 @@ function periodProblem(quote: LeaveQuote) {
   return undefined
 }
 
-function LeaveForm({ annual, today, route, prefill, previous, sending, setSending, onSent }: {
+function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sending, setSending, onSent }: {
   annual: AnnualLeaveBalance
   today: string
   route: LeaveRoute | LeaveFailure
-  prefill?: Prefill
+  leaveDays?: LeaveDay[]
+  month: string
+  date?: string
   previous?: Previous
   sending: boolean
   setSending(value: boolean): void
@@ -368,7 +315,10 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
 }) {
   const identity = useRosterIdentity()
   const id = useId()
-  const [initial] = useState(() => initialValues(prefill, previous))
+  const allDays = leaveDays ?? []
+  // A leave starts on a work day of the month and may end on any later work day.
+  const startDays = allDays.filter((day) => day.date.startsWith(month + "-"))
+  const [initial] = useState(() => initialValues(startDays, allDays, date, previous))
   const [values, setValues] = useState(initial)
   const [touched, setTouched] = useState<Partial<Record<Touchable, boolean>>>({})
   const [attempted, setAttempted] = useState(false)
@@ -379,7 +329,7 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
   const formError = useRef<HTMLParagraphElement>(null)
 
   const form: LeaveForm = {
-    type: values.type ?? "", startsAt: stampOf(values.startDate, values.startTime), endsAt: stampOf(values.endDate, values.endTime),
+    type: values.type ?? "", startsAt: values.start ?? "", endsAt: values.end ?? "",
     reason: values.reason, lateReason: values.lateReason,
   }
   const span = `${form.startsAt}|${form.endsAt}`
@@ -393,11 +343,15 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
   const key = `${span}|${cover?.employeeId ?? ""}`
   const current = spanned && quoted?.key === key ? quoted : undefined
   const covered = cover ? current?.quote?.substitute ?? undefined : undefined
-  // A start or end off the half hour is fine when it is the start or end of a shift the leave meets.
-  const allowed = [
-    ...(quote?.shifts.flatMap((shift) => [taipeiStamp(shift.start), taipeiStamp(shift.end)]) ?? []),
-    ...(prefill ? [taipeiStamp(prefill.start), taipeiStamp(prefill.end)] : []),
-  ]
+  const startDay = allDays.find((day) => day.date === values.startDate)
+  const endDay = allDays.find((day) => day.date === values.endDate)
+  const startChoices = startDay ? leaveStartChoices(startDay) : []
+  const endChoices = endDay ? leaveEndChoices(endDay, values.start ?? undefined) : []
+  // Later days whose shift still has a time after the start.
+  const endDays = values.start ? allDays.filter((day) => day.date >= (values.startDate ?? "")
+    && leaveEndChoices(day, values.start ?? undefined).length) : []
+  // A start or end off the half hour is fine when it is the start or end of a shift, as the choices offer it.
+  const allowed = [...startChoices, ...endChoices].map((item) => item.stamp)
   const now = new Date()
   const problems = leaveProblems(form, now, today, allowed)
   if (values.type === "annual" && !problems.type) {
@@ -437,10 +391,32 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
     setError("")
   }
 
+  const dayOf = (value: string | null) => allDays.find((day) => day.date === value)
+
+  // A new start day takes its whole shift; a later end, the end of that day's shift.
+  function chooseStartDay(value: string | null) {
+    const day = dayOf(value)
+    if (!day) return
+    change({ startDate: day.date, start: leaveStartChoices(day)[0]?.stamp ?? null, endDate: day.date,
+      end: leaveEndChoices(day).at(-1)?.stamp ?? null }, "start")
+  }
+
+  function chooseStart(value: string | null) {
+    if (!value) return
+    const keep = values.end && values.end > value
+    const day = keep ? undefined : dayOf(values.endDate && values.endDate >= (values.startDate ?? "") ? values.endDate : values.startDate)
+    change({ start: value, ...(!keep && { end: day ? leaveEndChoices(day, value).at(-1)?.stamp ?? null : null }) }, "start")
+  }
+
+  function chooseEndDay(value: string | null) {
+    const day = dayOf(value)
+    if (!day) return
+    change({ endDate: day.date, end: leaveEndChoices(day, values.start ?? undefined).at(-1)?.stamp ?? null }, "end")
+  }
+
   function focusFirstProblem() {
     requestAnimationFrame(() => {
-      const target = fields.current?.querySelector<HTMLElement>(
-        "[data-problem] [data-slot='date-input-segment']:not([data-type='literal']), [data-problem] [data-slot='time-input-segment']:not([data-type='literal']), [data-problem] textarea, [data-problem] button")
+      const target = fields.current?.querySelector<HTMLElement>("[data-problem] button, [data-problem] textarea")
       target?.focus()
     })
   }
@@ -504,18 +480,17 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
               ))}
             </SelectContent>
           </Select>
-          {values.type === "annual" && annual.set && annual.availableMinutes !== null && !shown("type") &&
-            <p className={styles.hint}>特休可再申請 {formatLeaveHours(annual.availableMinutes)}</p>}
+          {values.type === "annual" && annualHint(annual) && !shown("type") && <p className={styles.hint}>{annualHint(annual)}</p>}
           {shown("type") && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{shown("type")}</FieldError>}
         </Field>
-        <Moment id={`${id}-start`} label="開始" problem={shown("startsAt")} date={values.startDate} time={values.startTime}
-          onTouch={() => setTouched((now) => ({ ...now, start: true }))}
-          onDate={(startDate) => change({ startDate, ...(!values.endDate && startDate && { endDate: startDate }) })}
-          onTime={(startTime) => change({ startTime }, values.startDate && startTime ? "start" : undefined)} />
-        <Moment id={`${id}-end`} label="結束" problem={shown("endsAt")} date={values.endDate} time={values.endTime}
-          onTouch={() => setTouched((now) => ({ ...now, end: true }))}
-          onDate={(endDate) => change({ endDate })}
-          onTime={(endTime) => change({ endTime }, values.endDate && endTime ? "end" : undefined)} />
+        {!leaveDays && <p className="notice error">暫時無法讀取可請假的日子，請稍後再試。</p>}
+        <Moment id={`${id}-start`} label="開始" problem={shown("startsAt")} days={startDays} date={values.startDate}
+          dayPlaceholder={startDays.length ? "請選擇日期" : "這個月沒有可以請假的班"} times={startChoices} time={values.start}
+          onTouch={() => setTouched((now) => ({ ...now, start: true }))} onDate={chooseStartDay} onTime={chooseStart} />
+        <Moment id={`${id}-end`} label="結束" problem={shown("endsAt")} days={endDays} date={values.endDate}
+          dayPlaceholder={values.start ? "請選擇日期" : "請先選開始時間"} times={endChoices} time={values.end}
+          onTouch={() => setTouched((now) => ({ ...now, end: true }))} onDate={chooseEndDay}
+          onTime={(end) => change({ end }, end ? "end" : undefined)} />
         {quotable && <QuotePanel quoted={spanned} period={period} />}
         {shift && <PersonPicker date={shift.date} purpose="substitute" value={substitute} onChange={(person) => {
           setSubstitute(person)
@@ -564,12 +539,15 @@ function LeaveForm({ annual, today, route, prefill, previous, sending, setSendin
   </>
 }
 
-/** The date and time a leave starts or ends; the field counts as touched once both are in or focus leaves it. */
-function Moment({ id, label, problem, date, time, onTouch, onDate, onTime }: {
+/** The day and time a leave starts or ends, each picked from what the roster allows; touched once focus leaves both. */
+function Moment({ id, label, problem, days, date, dayPlaceholder, times, time, onTouch, onDate, onTime }: {
   id: string
   label: "開始" | "結束"
   problem?: string
+  days: LeaveDay[]
   date: string | null
+  dayPlaceholder: string
+  times: TimeChoice[]
   time: string | null
   onTouch(): void
   onDate(value: string | null): void
@@ -582,13 +560,41 @@ function Moment({ id, label, problem, date, time, onTouch, onDate, onTime }: {
       }}>
       <legend className={panel.label}>{label}時間<span className="required-mark" aria-hidden="true">*</span></legend>
       <div className={styles.momentParts}>
-        <DateInput className={`${draft.note} ${styles.date}`} locale="zh-TW" value={date} required aria-label={`${label}日期`}
-          onValueChange={onDate} />
-        <TimeInput className={`${draft.note} ${look.time}`} locale="zh-TW" hourCycle={24} value={time} required aria-label={`${label}時間`}
-          onValueChange={onTime} />
+        <Choice label={`${label}日期`} className={styles.dayChoice} value={date} placeholder={dayPlaceholder} onChange={onDate}
+          items={days.map((day) => ({ value: day.date, label: leaveDayLabel(day) }))} />
+        <Choice label={label} className={styles.timeChoice} value={time} placeholder={date ? "沒有可選的時間" : "時間"} onChange={onTime}
+          items={times.map((item) => ({ value: item.stamp, label: item.label }))} />
       </div>
       {problem && <p id={`${id}-error`} className={shared.error}><CircleAlert size={16} aria-hidden="true" />{problem}</p>}
     </fieldset>
+  )
+}
+
+/** A single choice from a list, as a sheet on small touch screens; without choices it explains why in its placeholder. */
+function Choice({ label, items, value, placeholder, className, onChange }: {
+  label: string
+  items: { value: string; label: string }[]
+  value: string | null
+  placeholder: string
+  className?: string
+  onChange(value: string | null): void
+}) {
+  return (
+    <Select items={items} value={value} placeholder={placeholder} required presentation="auto" disabled={!items.length}
+      onValueChange={(next) => onChange(typeof next === "string" ? next : null)}>
+      <SelectTrigger className={`${panel.trigger} ${className ?? ""}`} aria-label={label}>
+        <SelectValue className={panel.triggerValue} />
+        <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
+      </SelectTrigger>
+      <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
+        {items.map((item) => (
+          <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
+            <span className={panel.value}>{item.label}</span>
+            <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -648,11 +654,14 @@ export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; ap
  * The actions on a leave or 調班 case: the applicant withdraws it before anyone acted, or changes and sends it again after
  * a return; the colleague asked to swap or cover agrees or declines while it waits for them.
  */
-export function LeaveCaseActions({ detail, annual, today, workDays, route }: {
+export function LeaveCaseActions({ detail, annual, today, workDays, leaveDays, month, route }: {
   detail: LeaveCase | SwapCase
   annual?: AnnualLeaveBalance
   today?: string
   workDays?: MyLeaves["workDays"]
+  leaveDays?: LeaveDay[]
+  /** The month the case is in, where a leave sent again starts. */
+  month: string
   route: LeaveRoute | LeaveFailure
 }) {
   const router = useRouter()
@@ -671,8 +680,8 @@ export function LeaveCaseActions({ detail, annual, today, workDays, route }: {
       <LoadingFeedback message={moving ? `正在開啟${nouns[kind]}…` : undefined} />
       <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
       {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} onDone={() => startMove(() => router.refresh())} />}
-      {previous && annual && today && workDays && <LeaveDialog annual={annual} today={today} workDays={workDays} route={route}
-        previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
+      {previous && annual && today && workDays && <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
+        route={route} previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
       {detail.canConfirm && <SwapDecision caseId={detail.caseId} kind={kind === "swap" ? "swap" : "substitute"}
         subject={kind === "swap" ? `${detail.applicant.name} 想和你調班` : `${detail.applicant.name} 請你代班`} onDone={setNotice} />}
     </div>

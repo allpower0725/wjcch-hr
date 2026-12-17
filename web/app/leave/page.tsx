@@ -17,6 +17,7 @@ import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
 import { leaveFeature } from "../../lib/features"
 import { leaveStatusLabels, leaveStatusTones, taipeiStamp, type LeaveCase, type LeaveFailure, type LeaveRequest, type LeaveRoute,
   type MyLeaves } from "../../lib/leave-request"
+import { readLeaveUnitCalendar } from "../../lib/leave-calendar-db"
 import { leaveRequests } from "../../lib/leave-request-db"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { approvalCaseId } from "../../lib/roster-approval"
@@ -83,40 +84,44 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
 
     const month = caseDate(detail).slice(0, 7)
-    // Sending a returned request again checks 特休 and the route as they stand now.
+    // Sending a returned request again checks 特休 and the route as they stand now; a leave starts again in its month.
     const [list, route] = detail.canResubmit
       ? await Promise.all([
-        read<MyLeaves>(mode, { action: "leaves", month: thisMonth }),
+        read<MyLeaves>(mode, { action: "leaves", month }),
         read<LeaveRoute>(mode, { action: "leaveRoute" }),
       ])
       : [undefined, undefined]
     const current = list && !("error" in list) ? list : undefined
     return shell(`/leave?month=${month}`, `返回${leaveFeature.title}`, <LeaveDetail detail={detail} annual={current?.annual}
-      today={current?.today} workDays={current?.workDays} route={route ?? unavailable}
+      today={current?.today} workDays={current?.workDays} leaveDays={current?.leaveDays} month={current?.month ?? month}
+      route={route ?? unavailable}
       listError={list && "error" in list ? list.error : undefined} />)
   }
 
   const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
-  const [data, route] = await Promise.all([
+  const [data, route, unit] = await Promise.all([
     read<MyLeaves>(mode, { action: "leaves", month, ...(date && { date }) }),
     read<LeaveRoute>(mode, { action: "leaveRoute" }),
+    readLeaveUnitCalendar(mode, identity.employee.employeeNo, month),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
   if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
 
-  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} />)
+  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} unit={unit} />)
 }
 
 /** The day a case is about: a 調班's first date, or the day a leave starts. */
 const caseDate = (detail: LeaveCase | SwapCase) =>
   detail.type === "shift_swap" ? detail.swap.date : taipeiStamp(detail.leave.startsAt).slice(0, 10)
 
-function LeaveDetail({ detail, annual, today, workDays, route, listError }: {
+function LeaveDetail({ detail, annual, today, workDays, leaveDays, month, route, listError }: {
   detail: LeaveCase | SwapCase
   annual?: MyLeaves["annual"]
   today?: string
   workDays?: MyLeaves["workDays"]
+  leaveDays?: MyLeaves["leaveDays"]
+  month: string
   route: LeaveRoute | LeaveFailure
   listError?: string
 }) {
@@ -137,7 +142,8 @@ function LeaveDetail({ detail, annual, today, workDays, route, listError }: {
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
       {detail.previousCaseId && <p><PortalLink href={`/leave?case=${detail.previousCaseId}`}>查看退回的前一件申請</PortalLink></p>}
       {listError && detail.canResubmit && <p className="notice error">{listError}</p>}
-      <LeaveCaseActions detail={detail} annual={annual} today={today} workDays={workDays} route={route} />
+      <LeaveCaseActions detail={detail} annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
+        route={route} />
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-content-title">
       <h2 className={styles.title} id="leave-content-title">申請內容</h2>

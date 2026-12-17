@@ -5,11 +5,29 @@
   font-size: 1.25rem;
 }
 
+/* 特休, the month's leave and 新增申請 in one row; the button moves under the figures when they fill it. */
+.summary {
+  container: leave-summary / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  background:
+    radial-gradient(circle at 100% 0%, #eaf3ff 0 30%, transparent 31%),
+    var(--white);
+}
+
 .apply {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-block-start: 0.25rem;
+  margin-inline-start: auto;
+}
+
+@container leave-summary (inline-size < 22rem) {
+  .apply {
+    margin-inline-start: 0;
+  }
 }
 
 .type {
@@ -49,25 +67,31 @@
   gap: 0.5rem;
 }
 
-/* Each part of the date is at least a 48 CSS px target, like the time beside it. */
-.date {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.125rem;
+/* A day and a time picked from lists; the day takes the room it needs and the time wraps under it when narrow. */
+.dayChoice {
+  flex: 1 1 15rem;
   inline-size: auto;
-  padding: 0.125rem 0.5rem;
+}
+
+/* A long day label wraps instead of hiding the end of the shift. */
+.dayChoice > :first-child {
+  white-space: normal;
+}
+
+.timeChoice {
+  flex: 1 1 8rem;
+  inline-size: auto;
   font-variant-numeric: tabular-nums;
 }
 
-.date [data-slot="date-input-segment"]:not([data-type="literal"]) {
-  min-inline-size: 48px;
-  min-block-size: 46px;
-  text-align: center;
+.dayChoice[data-disabled],
+.timeChoice[data-disabled] {
+  border-style: dashed;
+  color: var(--muted);
 }
 
-.moment[data-problem] .date,
-.moment[data-problem] [data-slot="time-input"] {
+.moment[data-problem] .dayChoice,
+.moment[data-problem] .timeChoice {
   border-color: #a43d41;
   background: #fff7f6;
   box-shadow: 0 0 0 1px #a43d41;

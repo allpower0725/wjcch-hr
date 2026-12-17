@@ -84,14 +84,16 @@ function barStyle(range: MinuteRange, start: number, end: number): CSSProperties
   }
 }
 
-export function RosterTimeTrack({ slots, start, end, showEffect = false }: {
+export function RosterTimeTrack({ slots, start, end, showEffect = false, own = false }: {
   slots: (MinuteRange & { effective?: boolean })[]
   start: number
   end: number
   showEffect?: boolean
+  /** The viewer's own shifts, drawn in red and thicker. */
+  own?: boolean
 }) {
   return (
-    <span className={styles.timeTrack} aria-hidden="true">
+    <span className={styles.timeTrack} data-own={own ? "true" : undefined} aria-hidden="true">
       {slots.map((slot) => <span key={slot.start} className={styles.timeBar} style={barStyle(slot, start, end)}
         data-effective={showEffect ? String(slot.effective === true) : undefined} />)}
     </span>
@@ -99,7 +101,7 @@ export function RosterTimeTrack({ slots, start, end, showEffect = false }: {
 }
 
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false, viewerId }: {
+  showEffect = false, viewerId, ownId, countText }: {
   date: string
   people: RosterViewPerson[]
   days: RosterDays
@@ -111,6 +113,10 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   showEffect?: boolean
   /** Who is looking, so a day from a 調班 or 代班 links to the case only for its people and managers. */
   viewerId?: number
+  /** Whose row and timeline to mark as the viewer's own, in red with 「我」. */
+  ownId?: number
+  /** The count beside the title, in place of how many people have the day filled in. */
+  countText?: string
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
@@ -122,7 +128,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
     <section className={`${panel.panel} ${styles.dateDetails}`} aria-labelledby="roster-date-title">
       <div className={`${styles.detailHeader} ${styles.dateHeader}`}>
         <h2 id="roster-date-title">{rosterDateLabel(date)} 班表</h2>
-        <span className={panel.count}>{draftAvailable ? `${filled}/${people.length} 人已填` : `${people.length} 人`}</span>
+        <span className={panel.count}>{countText ?? (draftAvailable ? `${filled}/${people.length} 人已填` : `${people.length} 人`)}</span>
       </div>
       <section className={styles.timeline} aria-labelledby="roster-timeline-title">
         <div className={styles.detailHeader}>
@@ -135,10 +141,10 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           const slots = lanes[index]
           if (!slots.length) return null
           return (
-            <div className={styles.timelineRow} key={person.employeeId}>
-              <div><strong>{person.name}</strong><span>{slots.map((slot) =>
+            <div className={styles.timelineRow} key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
+              <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong><span>{slots.map((slot) =>
                 rangeLabel(slot) + (showEffect && !slot.effective ? "（尚未生效）" : "")).join("、")}</span></div>
-              <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} />
+              <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} own={person.employeeId === ownId} />
             </div>
           )
         })}
@@ -163,8 +169,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
             ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
           return (
-            <li key={person.employeeId}>
-              <div><strong>{person.name}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
+            <li key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
+              <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
                 {status && <span>{status}</span>}</div>
               {draftAvailable && (
                 <span>

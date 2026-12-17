@@ -427,3 +427,13 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試在 `database/tests/test_shift_swaps.py` 與 `database/tests/test_leave_requests.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal；網頁不需改版。
 
 回復時以 `psql -1` 執行 `database/tools/rollback-blank-roster-days.sql`，把五個函式還原為 `20261216120000`（前四個）與 `20261211200000`（`leave_quote`）的版本，並刪除 journal 列；不刪除任何資料。已核准的調班或代班產生的生效班表保留；用到未排日子、尚未核准的申請在核准時會因原班已異動而無法核准，需退回申請人。若也要回復調班，先執行這支再執行 `rollback-shift-swaps.sql`。
+
+## 請假的可選日期與時間
+
+`20261217180000_list_leave_days` migration 讓「請假/調班」的請假表單從班表挑選開始與結束，不再自行輸入日期與時間。`hr.leave_request_request` 的 `leaves` 另回傳 `leaveDays`：從該月第一天與今天前 7 天較晚者起，到本人已生效班表的最後一個月底，每個上班日的日期、班別標籤（同 `hr.roster_day_label`）與各段上班時段（台北時間）。休假、未排與沒有時段的日子不列。網頁以這些時段組出半小時一格的下拉選單，另含班次本身的上下班時間，送出仍由原本的檢查把關。其餘行為維持 `20261216120000_add_shift_swaps` 的版本。migration 只取代這個函式，不異動資料表、欄位、索引、限制或權限，也不寫入任何資料；`CREATE OR REPLACE` 保留函式的擁有者與權限。
+
+「單位班表」行事曆沿用 `hr.roster_unit_view` 與班表草稿的班別清單，只顯示已生效的日子，不需新增函式。
+
+資料庫測試在 `database/tests/test_leave_requests.py` 的 `test_leaves_lists_the_days_leave_can_start`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不讀 `leaveDays`，不受影響。新網頁讀不到 `leaveDays` 時，請假表單顯示「暫時無法讀取可請假的日子，請稍後再試。」。
+
+回復時先切回不含行事曆的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-days.sql`，把 `hr.leave_request_request` 還原為 `20261216120000` 的版本並刪除 journal 列；不刪除任何資料。

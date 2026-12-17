@@ -2,6 +2,7 @@ import { clock, dayLabel, type Tone } from "./attendance"
 import type { CorrectionCase, CorrectionFailure, CorrectionRoute, CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
 import { validRosterDate } from "./roster-draft"
+import type { LeaveDay } from "./leave-times"
 import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, type SwapConfirmation, type SwapQuote } from "./shift-swap"
 
 /** The leave types in the order the form lists them. */
@@ -99,6 +100,8 @@ export type MyLeaves = {
   applications: LeaveApplication[]
   /** The days from today to the end of next month the employee works, for the 調班 form. */
   workDays: { date: string; day: DayLabel }[]
+  /** The work days a leave can start or end on, from the month (or seven days ago) to the last effective month. */
+  leaveDays?: LeaveDay[]
   /** 調班 and 代班 waiting for this employee to agree. */
   confirmations: SwapConfirmation[]
   prefill?: LeavePrefill

@@ -1274,3 +1274,41 @@
     border: 0;
   }
 }
+
+/* The viewer's own day on the 請假/調班 calendar: a red, thicker track and a 「我」 tag, not only the colour. */
+.timeTrack[data-own="true"] .timeBar {
+  background: #b3261e;
+}
+
+.dayTracks .timeTrack[data-own="true"] {
+  block-size: 5px;
+}
+
+.timelineRow[data-own="true"] strong,
+.detailList li[data-own="true"] strong {
+  color: #b3261e;
+}
+
+.ownTag {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid #b3261e;
+  border-radius: 0.375rem;
+  background: #fdecea;
+  color: #8c1d16;
+  font-size: var(--text-small);
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .timeTrack[data-own="true"] .timeBar {
+    background: Highlight;
+  }
+
+  .ownTag {
+    border-color: CanvasText;
+  }
+}
