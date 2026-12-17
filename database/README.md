@@ -382,3 +382,34 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試為 `database/tests/test_leave_requests.py`，使用合成資料。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不呼叫新函式，不受影響。上線後由人事在「員工資料維護」補上缺少的到職日，並輸入每位員工的特休起始餘額。
 
 回復時先切回不含「請假/調班」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-requests.sql`：重建 `approval_case_request`（`20261211090000`）、`attendance_shifts`、`punch_correction_state`、`punch_correction_request`、`admin_identity_switch_request`（`20261210220000`）與 `employee_maintenance_record`（`20261209110000`）的原函式，刪除新函式與兩張資料表，刪除請假案件與其關卡、處理紀錄，恢復類型限制，並刪除 journal 列。請假申請與特休起始餘額會一併刪除，需要保存時先匯出；員工異動紀錄中的特休起始餘額紀錄保留。
+
+## 調班與代班人
+
+`20261216120000_add_shift_swaps` migration 在共用簽核案件加入調班，並讓請假可以指定代班人。核准後由資料庫產生新的生效班表；migration 本身不寫入、回填或刪除任何資料。
+
+- 案件與關卡：
+  - 案件類型限制加入 `shift_swap`。
+  - 關卡動作加入 `confirm`，狀態加入 `confirmed`、`declined`。限制 `approval_case_step_confirm_check` 讓確認關一定是第 1 關、一定有承接人、只能是等待、同意或不同意，其他關卡不能用這兩個狀態。
+  - 處理紀錄動作加入 `confirm`、`decline`。
+- 資料表與欄位：
+  - `hr.shift_swap`：調班內容，以案件為主鍵，含申請人與 X 日、對象與 Y 日、送出當時兩人兩天的班次快照（同一天時 2 筆，否則 4 筆）與調班說明（選填，1–200 字），對象不能是本人。索引依申請人與 X 日、對象與 Y 日；啟用 RLS，沒有任何政策。
+  - `hr.leave_request` 拿掉「代班人必須為空」的限制，新增 `substitute_days`（送出當時兩人那天的快照）。限制代班人不是本人、代班人與快照同時有或同時沒有、有代班人時只涵蓋一個整班；部分索引依代班人。
+  - `hr.roster_version.source_case_id`：由調班或代班核准寫入的版本指回案件，只能出現在已生效或已取代的版本；部分索引依來源案件。
+- 新函式：
+  - `hr.roster_effective_day`、`hr.roster_day_content`、`hr.roster_case_overlap`、`hr.roster_case_apply`：讀某人某天的已生效班次（與我的打卡紀錄相同，取所有單位中最後生效的版本），比對快照，檢查前後一天的時段重疊，以及在核准時對涉及的每個「單位＋月份」複製生效版本、套上變更、設為新的生效版本（舊版改為已取代）。涉及的人在該月有草稿或簽核中的班表時擋下，同單位其他人不影響。
+  - `hr.shift_swap_plan`、`hr.substitute_plan`、`hr.roster_case_busy`、`hr.roster_case_changes`、`hr.roster_swap_changes`、`hr.roster_change_labels`、`hr.roster_day_label`：調班與代班的試算、檢查（同一人同一天只能在一件簽核中的調班或代班）與變更說明。
+  - `hr.employee_month_spans`、`hr.employee_month_minutes`、`hr.case_month_hours`：「主管簽核」的當月工時。已生效班表的排定分鐘（跨月班次按實際時間分月）扣除已核准的請假，再算出核准前後與變動。
+  - `hr.shift_swap_request`、`hr.shift_swap_detail`、`hr.shift_swap_card`：申請人的調班試算、送出（含退回後重新送出）、取回，對象的同意與不同意，明細與「主管簽核」的卡片。
+- 取代的函式（既有的回傳與行為都保留）：
+  - `hr.approval_case_open`：多一個確認人參數。
+  - `hr.approval_case_review`：確認關的同意與不同意。不同意須填 1–500 字原因並結束案件；確認關等待時主管不能處理。
+  - `hr.approval_case_view`、`hr.roster_review_access`：確認關等待時主管看不到案件，也不因此出現「主管簽核」入口；確認人看得到自己的案件。
+  - `hr.approval_case_request`：加入調班卡片、明細與核准，兩者明細另回傳 `hours`（`hr.case_month_hours`，只給路徑上的主管）。最後一關核准時套用班表，失敗時復原這次核准並回傳 409 與原因，案件維持簽核中。
+  - `hr.leave_request_request`、`hr.leave_request_detail`、`hr.leave_request_card`：代班人的試算、送出與明細，月份清單另回傳調班、待我確認與 `workDays`；代班人看不到假別、請假說明、補申請原因與特休餘額。
+  - `hr.roster_workspace_draft`：已生效的日子另回傳 `source`（來源案件與調班或代班），班表頁據此標示。
+  - `hr.admin_identity_switch_request`：身分切換也能找同仁與日期、試算、送出調班，以及以對象身分同意或不同意，並記錄切換。
+- 權限：新表與新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，不新增授權。網頁仍經 `hr.my_leave_requests` 與 `hr.my_approval_cases` 進入。
+
+資料庫測試為 `database/tests/test_shift_swaps.py`，使用合成資料。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送調班與代班人，不受影響。
+
+回復時先切回不含調班的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-shift-swaps.sql`：拿掉 `roster_version.source_case_id`，刪除 `hr.shift_swap`、調班案件與其關卡、處理紀錄，刪除請假案件上的確認關與同意、不同意紀錄，清掉請假的代班人並恢復「代班人必須為空」，恢復案件、關卡與處理紀錄的限制，重建 `approval_case_open`、`approval_case_review`、`approval_case_view`、`roster_review_access`（`20261210220000`）、`approval_case_request`、`leave_request_request`、`leave_request_detail`、`leave_request_card`、`admin_identity_switch_request`（`20261211200000`）與 `roster_workspace_draft`（`20261204165015`）的原函式，刪除新函式，並刪除 journal 列。調班案件、確認紀錄與代班人會一併刪除，需要保存時先匯出；已由調班或代班產生的生效班表保留，要還原班表另列清單處理。
