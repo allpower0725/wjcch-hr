@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay } from "./leave-times"
+import { chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay } from "./leave-times"
 
 const day = (date: string, name: string, ...parts: [string, string][]): LeaveDay => ({
   date,
@@ -49,4 +49,14 @@ test("the form opens on the whole shift of a day it was given, or on the leave s
   assert.deepEqual(initialLeaveValues([night], days, {
     previous: { startsAt: "2026-12-18T10:00:00+08:00", endsAt: "2026-12-18T12:00:00+08:00" } }), {
     startDate: null, start: null, endDate: null, end: null })
+})
+
+test("only 代班人 still offered for a shift from today on are sent, by date", () => {
+  const shift = (date: string, ...ids: number[]) => ({ date, candidates: ids.map((employeeId) => ({ employeeId })) })
+  const shifts = [shift("2026-12-19", 7, 8), { date: "2026-12-16" }, shift("2026-12-18", 7), shift("2026-12-20")]
+  // A pick for a past shift, for someone no longer offered, or for a day the period left is not sent.
+  assert.deepEqual(chosenCovers(shifts, { "2026-12-19": 8, "2026-12-18": 7, "2026-12-16": 7, "2026-12-20": 7, "2026-12-25": 7 },
+    "2026-12-17"), [{ date: "2026-12-18", employeeId: 7 }, { date: "2026-12-19", employeeId: 8 }])
+  assert.deepEqual(chosenCovers(shifts, { "2026-12-18": 9 }, "2026-12-17"), [])
+  assert.deepEqual(chosenCovers(shifts, {}, "2026-12-17"), [])
 })

@@ -83,13 +83,16 @@ export function dayLabelText(day: DayLabel, date: string) {
   return `${day.name ?? day.code ?? "班次"} ${clock(day.start, date)}–${clock(day.end, date)}`
 }
 
-/** The route of a 調班 or a leave with a 代班人: the colleague agrees first, then the managers in their order. */
-export function withConfirmStep(route: LeaveRoute, person: SwapPerson): LeaveRoute {
+/** The route of a 調班 or a leave with 代班人: the colleagues agree first, in the order given, then the managers in theirs. */
+export function withConfirmSteps(route: LeaveRoute, people: SwapPerson[]): LeaveRoute {
   return {
     ...route,
     steps: [
-      { position: 1, employee: person.name, title: null, action: "confirm", status: "waiting", units: [person.unit] },
-      ...route.steps.map((step) => ({ ...step, position: step.position + 1 })),
+      ...people.map((person, index) => ({
+        position: index + 1, employee: person.name, title: null, action: "confirm" as const, status: "waiting" as const,
+        units: [person.unit],
+      })),
+      ...route.steps.map((step) => ({ ...step, position: step.position + people.length })),
     ],
   }
 }

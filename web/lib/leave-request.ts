@@ -3,7 +3,7 @@ import type { CorrectionCase, CorrectionFailure, CorrectionRoute, CorrectionStat
 import { approvalCaseId } from "./roster-approval"
 import { validRosterDate } from "./roster-draft"
 import type { LeaveDay } from "./leave-times"
-import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, type SwapConfirmation, type SwapQuote } from "./shift-swap"
+import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, type SwapConfirmation, type SwapPerson } from "./shift-swap"
 
 /** The leave types in the order the form lists them. */
 export const leaveTypes = [
@@ -56,21 +56,29 @@ export type LeaveShift = {
   end: string
   minutes: number
   whole: boolean
+  /** In a quote, for a shift from today on: the colleagues of the applicant's unit who could cover it on its own. */
+  candidates?: SwapPerson[]
 }
 
-/** The hours a leave would take; with a 代班人 asked for, whether they can cover it and the change it makes. */
-export type LeaveQuote = { minutes: number; shifts: LeaveShift[]; missingDates: string[]; late: boolean; substitute?: SwapQuote | null }
+/** A shift of a leave, by its date, and the colleague asked to cover it. */
+export type LeaveCover = { date: string; employeeId: number }
+
+/** Whether the 代班人 chosen can cover their shifts: every change they make, and what stops a shift, by date. */
+export type CoverQuote = { changes: RosterChange[]; problems: { date: string; problem: string }[] }
+
+/** The hours a leave would take; with 代班人 asked for, whether they can cover their shifts. */
+export type LeaveQuote = { minutes: number; shifts: LeaveShift[]; missingDates: string[]; late: boolean; substitutes?: CoverQuote | null }
 
 type ApplicationBase = {
   caseId: string
   status: LeaveStatus
-  /** Whoever the case waits for, the colleague who has to agree included. */
+  /** Whoever the case waits for: every colleague who still has to agree (joined with 、), or the manager. */
   assignee: string | null
   submittedAt: string
   blockReason: string | null
-  /** The case waits for the colleague who has to agree. */
+  /** The case waits for the colleagues who have to agree. */
   confirming: boolean
-  /** The colleague did not agree. */
+  /** A colleague did not agree. */
   declined: boolean
 }
 
@@ -83,6 +91,7 @@ export type LeaveApplication =
       endsAt: string
       minutes: number
       late: boolean
+      /** The 代班人, each once, by the first shift they cover (joined with 、). */
       substitute: string | null
     }
   | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string }
@@ -107,9 +116,25 @@ export type MyLeaves = {
   prefill?: LeavePrefill
 }
 
+/** Whether a 代班人 agreed: they answer once for all the shifts they cover. */
+export type CoverStatus = "waiting" | "confirmed" | "declined"
+
+export const coverStatusLabels: Record<CoverStatus, string> = { waiting: "待確認", confirmed: "已同意", declined: "不同意" }
+export const coverStatusTones: Record<CoverStatus, Tone> = { waiting: "notice", confirmed: "ok", declined: "issue" }
+
+/** A shift a 代班人 covers, whether they agreed, and the change it makes to their roster. */
+export type LeaveSubstitute = {
+  date: string
+  employeeId: number
+  name: string
+  unit: string | null
+  status: CoverStatus
+  change: RosterChange
+}
+
 /**
- * What was asked: the type, the time, the shifts it took hours from when it was sent and why, and the 代班人 who covers
- * the shift. The 代班人 does not see the type, the reasons or 特休.
+ * What was asked: the type, the time, the shifts it took hours from when it was sent and why, and the 代班人 of each
+ * shift that has one. A 代班人 does not see the type, the reasons or 特休.
  */
 export type LeaveRequestBody = {
   type: LeaveType | null
@@ -120,7 +145,8 @@ export type LeaveRequestBody = {
   reason: string | null
   lateReason: string | null
   annual: (AnnualLeaveBalance & { afterMinutes: number | null }) | null
-  substitute: { employeeId: number; name: string; unit: string | null; changes: RosterChange[] } | null
+  /** By date; empty without 代班人. */
+  substitutes: LeaveSubstitute[]
 }
 
 /** One leave request as the viewer may see it, from the applicant or from someone on its route. */
@@ -134,6 +160,7 @@ export type LeaveCase = Omit<CorrectionCase, "type" | "correction"> & {
 /** A leave request as a card in 主管簽核. */
 export type LeaveCard = {
   kind: "leave"
+  /** The 代班人, each once, by the first shift they cover (joined with 、). */
   substitute: string | null
   caseId: string
   applicant: string
@@ -152,10 +179,10 @@ export type LeaveCard = {
 
 export type LeavePost =
   | { action: "leaveSubmit"; type: LeaveType; startsAt: string; endsAt: string; reason?: string; lateReason?: string;
-      previousCaseId?: string; substituteId?: number }
+      previousCaseId?: string; substitutes?: LeaveCover[] }
   | { action: "leaveWithdraw"; caseId: string }
-  | { action: "leaveQuote"; startsAt: string; endsAt: string; substituteId?: number }
-  | { action: "swapPeople"; date: string; purpose?: "swap" | "substitute" }
+  | { action: "leaveQuote"; startsAt: string; endsAt: string; substitutes?: LeaveCover[] }
+  | { action: "swapPeople"; date: string }
   | { action: "swapDates"; date: string; targetId: number }
   | { action: "swapQuote"; date: string; targetId: number; targetDate: string }
   | { action: "swapSubmit"; date: string; targetId: number; targetDate: string; reason?: string; previousCaseId?: string }
@@ -265,12 +292,38 @@ function optionalText(value: unknown): string | undefined | null {
 const personId = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 2147483647
 
+/** The most shifts a leave names 代班人 for: two months of daily shifts. */
+const coverLimit = 62
+
+/** The 代班人 a page sends: each shift's date once with a colleague, or null when the list is not that. */
+function parseCovers(value: unknown): LeaveCover[] | null {
+  if (!Array.isArray(value) || value.length > coverLimit) return null
+  const covers: LeaveCover[] = []
+  for (const item of value) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return null
+    const entry = item as Record<string, unknown>
+    if (!allowedKeys(entry, ["date", "employeeId"]) || !validRosterDate(entry.date) || !personId(entry.employeeId)) return null
+    if (covers.some((cover) => cover.date === entry.date)) return null
+    covers.push({ date: entry.date, employeeId: entry.employeeId })
+  }
+  return covers
+}
+
+/**
+ * Whether a post comes from a page older than 逐班代班人, which names one 代班人 for the whole leave or asks for
+ * colleagues by purpose; the API asks it to reload instead of losing the 代班人.
+ */
+export function stalePost(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && ("substituteId" in value || "purpose" in value)
+}
+
 /** A request from the 請假/調班 page, or null when it is not one the API sends on. */
 export function parseLeavePost(value: unknown): LeavePost | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
-  const { substituteId } = body
-  if (substituteId !== undefined && !personId(substituteId)) return null
+  const substitutes = body.substitutes === undefined ? undefined : parseCovers(body.substitutes)
+  if (substitutes === null) return null
   switch (body.action) {
     case "leaveWithdraw":
     case "swapConfirm":
@@ -281,14 +334,12 @@ export function parseLeavePost(value: unknown): LeavePost | null {
       return reason && length(reason) <= declineTextLimit ? { action: "swapDecline", caseId: body.caseId, reason } : null
     }
     case "leaveQuote":
-      return allowedKeys(body, ["action", "startsAt", "endsAt", "substituteId"]) && leaveStamp(body.startsAt) && leaveStamp(body.endsAt)
-        ? { action: "leaveQuote", startsAt: body.startsAt, endsAt: body.endsAt, ...(substituteId !== undefined && { substituteId }) }
+      return allowedKeys(body, ["action", "startsAt", "endsAt", "substitutes"]) && leaveStamp(body.startsAt) && leaveStamp(body.endsAt)
+        ? { action: "leaveQuote", startsAt: body.startsAt, endsAt: body.endsAt, ...(substitutes && { substitutes }) }
         : null
     case "swapPeople": {
-      const { date, purpose } = body
-      if (!allowedKeys(body, ["action", "date", "purpose"]) || !validRosterDate(date)) return null
-      if (purpose !== undefined && purpose !== "swap" && purpose !== "substitute") return null
-      return { action: "swapPeople", date, ...(purpose !== undefined && { purpose }) }
+      const { date } = body
+      return allowedKeys(body, ["action", "date"]) && validRosterDate(date) ? { action: "swapPeople", date } : null
     }
     case "swapDates": {
       const { date, targetId } = body
@@ -310,7 +361,7 @@ export function parseLeavePost(value: unknown): LeavePost | null {
     }
   }
   if (body.action !== "leaveSubmit"
-    || !allowedKeys(body, ["action", "type", "startsAt", "endsAt", "reason", "lateReason", "previousCaseId", "substituteId"])) {
+    || !allowedKeys(body, ["action", "type", "startsAt", "endsAt", "reason", "lateReason", "previousCaseId", "substitutes"])) {
     return null
   }
   const { type, startsAt, endsAt, previousCaseId } = body
@@ -322,6 +373,6 @@ export function parseLeavePost(value: unknown): LeavePost | null {
     action: "leaveSubmit", type, startsAt, endsAt,
     ...(reason && { reason }), ...(lateReason && { lateReason }),
     ...(previousCaseId !== undefined && { previousCaseId }),
-    ...(substituteId !== undefined && { substituteId }),
+    ...(substitutes?.length ? { substitutes } : {}),
   }
 }

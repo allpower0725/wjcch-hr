@@ -20,7 +20,7 @@ const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeSt
 const descriptions = {
   leave: {
     approve: "核准本關後送到下一關；所有必要簽核完成時請假生效，出勤扣除請假的時段重新判定。",
-    approveCover: "核准本關後送到下一關；所有必要簽核完成時請假生效，代班人接下這一班，產生新的生效班表。",
+    approveCover: "核准本關後送到下一關；所有必要簽核完成時請假生效，各代班人接下所代的班次，產生新的生效班表。",
     return: "退回後，申請人可以修改後重新送出。",
     reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
   },
@@ -82,7 +82,7 @@ export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase }) {
   const swap = detail.type === "shift_swap"
   const text = swap ? descriptions.swap : descriptions.leave
   const approveText = swap ? descriptions.swap.approve
-    : detail.leave.substitute ? descriptions.leave.approveCover : descriptions.leave.approve
+    : detail.leave.substitutes.length ? descriptions.leave.approveCover : descriptions.leave.approve
   const subject = swap
     ? `${applicant.name} ${dayLabel(detail.swap.date)} 與 ${detail.swap.target.name} ${dayLabel(detail.swap.targetDate)}的調班`
     : `${applicant.name} ${leaveRangeLabel(detail.leave.startsAt, detail.leave.endsAt)}的${detail.leave.type ? leaveTypeLabels[detail.leave.type] : "請假"}`

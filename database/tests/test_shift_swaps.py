@@ -26,10 +26,10 @@ sys.path.insert(0, str(ROOT / "database/tools"))
 from personnel import connection  # noqa: E402
 
 
-def open_confirmed(conn, person, confirmer, case_type="leave"):
-    """A case on the applicant's route whose first step is the colleague's confirmation."""
-    return conn.execute("SELECT hr.approval_case_open(%s, %s, NULL, NULL, %s)",
-                        (person, case_type, confirmer)).fetchone()[0]
+def open_confirmed(conn, person, *confirmers, case_type="leave"):
+    """A case on the applicant's route whose first steps are the colleagues' confirmations, in the order given."""
+    return conn.execute("SELECT hr.approval_case_open(%s, %s, NULL, NULL, %s::integer[])",
+                        (person, case_type, list(confirmers))).fetchone()[0]
 
 
 def inbox(conn, actor, kind="leave"):
@@ -91,10 +91,11 @@ def test_managers_wait_for_confirmation(isolated_db):
     # The colleague still sees what they agreed to, without anything left to do.
     after = view(conn, org.other, case)
     assert (after["canConfirm"], after["canDecline"], after["canReview"]) == (False, False, False)
-    # Agreeing counts as handling the case, so the applicant can no longer take it back.
+    # Agreeing does not stop the applicant taking the case back; a manager's approval does.
+    assert view(conn, org.staff, case)["canWithdraw"] is True
+    assert review(conn, org.head, case, "approve", 2) == {"caseId": str(case), "effective": False}
     assert view(conn, org.staff, case)["canWithdraw"] is False
     assert review(conn, org.staff, case, "withdraw") == {"status": 409, "error": "案件已有簽核動作，無法取回。"}
-    assert review(conn, org.head, case, "approve", 2) == {"caseId": str(case), "effective": False}
 
 
 def test_decline_closes_the_case(isolated_db):
@@ -170,9 +171,9 @@ def test_confirm_constraints(isolated_db):
     org = Org(conn)
     case = open_confirmed(conn, org.staff, org.other)
     for statement in (
-        # A confirming step only comes first.
-        "INSERT INTO hr.approval_case_step(case_id, position, employee_id, department_ids, action) "
-        "VALUES (%s, 9, %s, ARRAY[1], 'confirm')",
+        # A confirming step is agreed or declined, never approved.
+        "INSERT INTO hr.approval_case_step(case_id, position, employee_id, department_ids, action, status) "
+        "VALUES (%s, 9, %s, ARRAY[1], 'confirm', 'approved')",
         # Agreeing and declining belong to the confirming step.
         "UPDATE hr.approval_case_step SET status = 'confirmed' WHERE case_id = %s AND position = 2 AND %s IS NOT NULL",
         # A confirming step always has the colleague on it.
@@ -183,6 +184,53 @@ def test_confirm_constraints(isolated_db):
     with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
         conn.execute("INSERT INTO hr.approval_case_event(case_id, actor_id, action) VALUES (%s, %s, 'dance')",
                      (case, org.other))
+
+
+def test_parallel_confirmations(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    plain = org.ward.person()
+    # The same colleague twice gets one step; each colleague's step shows their own unit.
+    case = open_confirmed(conn, org.staff, plain, org.other, plain)
+    assert steps(conn, case) == [
+        (1, plain, "confirm", "waiting"), (2, org.other, "confirm", "waiting"), (3, org.head, "approve", "waiting"),
+        (4, org.chief, "approve", "waiting"), (5, org.executive, "decide", "waiting"),
+    ]
+    # Both answer at once: each on their own step, and whoever the case waits for names them both.
+    for person, position in ((plain, 1), (org.other, 2)):
+        seen = view(conn, person, case)
+        assert (seen["canConfirm"], seen["position"]) == (True, position)
+        assert seen["assignee"] == f"{org.name(plain)}、{org.name(org.other)}"
+        assert [step["current"] for step in seen["steps"]] == [True, True, False, False, False]
+    assert review(conn, org.other, case, "confirm", 1) == {"status": 409, "error": "目前簽核關卡已變更。"}
+    assert review(conn, org.other, case, "confirm", 2)["effective"] is False
+    # The managers wait for everyone, and the applicant can still take it back.
+    assert review(conn, org.head, case, "approve", 3) == {"status": 409, "error": "對象同仁尚未確認。"}
+    assert view(conn, org.head, case) is None and inbox(conn, org.head)["waiting"] == []
+    seen = view(conn, org.staff, case)
+    assert (seen["assignee"], seen["canWithdraw"]) == (org.name(plain), True)
+    assert view(conn, org.other, case)["canConfirm"] is False
+    assert review(conn, plain, case, "confirm", 1)["effective"] is False
+    assert view(conn, org.head, case)["canReview"] is True
+    assert review(conn, org.head, case, "approve", 3)["effective"] is False
+
+    # One decline ends the case, whoever agreed before.
+    declined = open_confirmed(conn, org.staff, plain, org.other)
+    review(conn, plain, declined, "confirm", 1)
+    assert review(conn, org.other, declined, "decline", 2, "那天有事")["effective"] is False
+    assert state(conn, declined) == ("rejected", True)
+    assert review(conn, plain, declined, "decline", 1, "改變心意") == {"status": 409, "error": "案件已處理，請重新載入。"}
+
+    # Withdrawn after one colleague agreed, the case closes and nobody is left to answer.
+    taken = open_confirmed(conn, org.staff, plain, org.other)
+    review(conn, plain, taken, "confirm", 1)
+    assert review(conn, org.staff, taken, "withdraw") == {"caseId": str(taken), "effective": False}
+    assert review(conn, org.other, taken, "confirm", 2) == {"status": 409, "error": "案件已處理，請重新載入。"}
+
+    # Nobody is asked who is not on record.
+    with pytest.raises(psycopg.Error) as caught, conn.transaction():
+        open_confirmed(conn, org.staff, plain, -1)
+    assert (caught.value.sqlstate, caught.value.diag.message_primary) == ("P7101", "對象同仁尚未設定所屬單位。")
 
 
 # --- Effective roster snapshots and the versions an approved case writes ---------------------------------------------
@@ -448,6 +496,20 @@ def whole(conn, actor, day, **fields):
     return ask(conn, actor, at(day, 8), at(day, 17), **fields)
 
 
+def covers(*pairs):
+    """The 代班人 of a leave: each (day, colleague) asks the colleague to cover that day's shift."""
+    return [{"date": day.isoformat(), "employeeId": person} for day, person in pairs]
+
+
+def leave_quote(conn, actor, starts, ends, **fields):
+    return leave(conn, actor, "leaveQuote", startsAt=stamp(starts), endsAt=stamp(ends), **fields)
+
+
+def cover_refused(day, problem, status=422):
+    """A 代班人 problem as a leave reports it, after the date of the shift."""
+    return {"status": status, "error": f"{day.month} 月 {day.day} 日：{problem}"}
+
+
 def month_of(conn, actor, day):
     return check(conn, "hr.leave_request_request(%s, %s, NULL)", actor,
                  Jsonb({"action": "leaves", "month": day.strftime("%Y-%m")}))
@@ -544,20 +606,18 @@ def test_swap_people_and_dates(isolated_db):
     conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = current_date WHERE employee_id = %s",
                  (gone,))
 
-    def people(purpose, when=day):
+    def people(when=day):
         result = check(conn, "hr.leave_request_request(%s, %s, NULL)", me,
-                       Jsonb({"action": "swapPeople", "date": when.isoformat(), "purpose": purpose}))
+                       Jsonb({"action": "swapPeople", "date": when.isoformat()}))
         return result if "status" in result else {entry["employeeId"]: entry for entry in result["people"]}
 
-    listed = people("swap")
+    listed = people()
     assert worker in listed and resting in listed
     assert me not in listed and gone not in listed and unrostered not in listed
     assert listed[worker] == {"employeeId": worker, "name": org.name(worker),
                               "unit": conn.execute("SELECT name FROM hr.department WHERE department_id = %s",
                                                    (ward.unit,)).fetchone()[0]}
-    covering = people("substitute")
-    assert resting in covering and worker not in covering
-    assert people("swap", today() - timedelta(days=1)) == {"status": 422, "error": "調班日期不能早於今天。"}
+    assert people(today() - timedelta(days=1)) == {"status": 422, "error": "調班日期不能早於今天。"}
 
     def dates(target):
         return check(conn, "hr.leave_request_request(%s, %s, NULL)", me,
@@ -594,12 +654,11 @@ def test_days_left_blank_are_days_off(isolated_db):
     ward.day_shift(them, other)
     ward.preset(resting, day, "OFF")
 
-    def people(purpose):
-        return {entry["employeeId"] for entry in check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
-            "action": "swapPeople", "date": day.isoformat(), "purpose": purpose}))["people"]}
-
-    assert {them, resting} <= people("swap") and idle not in people("swap")
-    assert {them, resting} <= people("substitute") and idle not in people("substitute")
+    people = {entry["employeeId"] for entry in check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
+        "action": "swapPeople", "date": day.isoformat()}))["people"]}
+    assert {them, resting} <= people and idle not in people
+    covering = {entry["employeeId"] for entry in leave_quote(conn, me, at(day, 8), at(day, 17))["shifts"][0]["candidates"]}
+    assert {them, resting} <= covering and idle not in covering
     offered = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
         "action": "swapDates", "date": day.isoformat(), "targetId": them}))
     assert [entry["date"] for entry in offered["dates"]] == [other.isoformat()]
@@ -616,10 +675,9 @@ def test_days_left_blank_are_days_off(isolated_db):
     assert [(c["before"]["kind"], c["after"]["kind"]) for c in quote["changes"]] == [
         ("work", "off"), ("off", "work"), ("off", "work"), ("work", "off")]
 
-    covered = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
-        "action": "leaveQuote", "startsAt": stamp(at(day, 8)), "endsAt": stamp(at(day, 17)), "substituteId": them}))
-    assert covered["substitute"]["problem"] is None
-    assert [(c["employee"], c["before"]["kind"], c["after"]["kind"]) for c in covered["substitute"]["changes"]] == [
+    covered = leave_quote(conn, me, at(day, 8), at(day, 17), substitutes=covers((day, them)))
+    assert covered["substitutes"]["problems"] == []
+    assert [(c["employee"], c["before"]["kind"], c["after"]["kind"]) for c in covered["substitutes"]["changes"]] == [
         (org.name(them), "off", "work")]
 
 
@@ -741,52 +799,78 @@ def test_substitute_rules(isolated_db):
     me, cover = org.staff, org.other
     ward.day_shift(me, day)
     ward.preset(cover, day, "OFF")
-    assert ask(conn, me, at(day, 8), at(day, 12), substituteId=cover) == {
-        "status": 422, "error": "只有整班請假可以指定代班人。"}
-    following = day + timedelta(days=1)
-    ward.day_shift(me, following)
-    assert ask(conn, me, at(day, 8), at(following, 17), substituteId=cover) == {
-        "status": 422, "error": "指定代班人時，請假範圍只能涵蓋一個班次。"}
-    assert whole(conn, me, day, substituteId=me) == {"status": 422, "error": "不能指定自己為代班人。"}
+    assert whole(conn, me, day, substitutes=covers((day, me))) == cover_refused(day, "不能指定自己為代班人。")
     working = ward.person()
     ward.day_shift(working, day)
-    assert whole(conn, me, day, substituteId=working) == {"status": 422, "error": "代班人這天已有班，不能代班。"}
+    assert whole(conn, me, day, substitutes=covers((day, working))) == cover_refused(day, "代班人這天已有班，不能代班。")
     gone = ward.person()
     ward.preset(gone, day, "OFF")
     conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = current_date WHERE employee_id = %s",
                  (gone,))
-    assert whole(conn, me, day, substituteId=gone) == {"status": 422, "error": "找不到可代班的在職同仁。"}
+    assert whole(conn, me, day, substitutes=covers((day, gone))) == cover_refused(day, "找不到可代班的在職同仁。")
     unrostered = ward.person()
-    assert whole(conn, me, day, substituteId=unrostered) == {"status": 422, "error": "代班人這天沒有已生效的班表。"}
+    assert whole(conn, me, day, substitutes=covers((day, unrostered))) == cover_refused(
+        day, "代班人這天沒有已生效的班表。")
+    # Only a colleague of the applicant's own unit covers.
+    south = Ward(conn)
+    stranger = south.person()
+    south.preset(stranger, day, "OFF")
+    assert whole(conn, me, day, substitutes=covers((day, stranger))) == cover_refused(day, "代班人要和你同單位。")
 
+    following = day + timedelta(days=1)
     night, early = ward.person(), ward.person()
     ward.shift(night, day, (at(day, 22), at(day, 30)))
     ward.preset(early, day, "OFF")
     ward.shift(early, following, (at(following, 5), at(following, 13)))
     ward.preset(night, following, "OFF")
-    assert ask(conn, night, at(day, 22), at(day, 30), substituteId=early) == {
-        "status": 422, "error": "代班後會和代班人前後一天的班重疊。"}
+    assert ask(conn, night, at(day, 22), at(day, 30), substitutes=covers((day, early))) == cover_refused(
+        day, "代班後會和代班人前後一天的班重疊。")
 
     yesterday = today() - timedelta(days=1)
     ward.day_shift(me, yesterday)
     ward.preset(cover, yesterday, "OFF")
-    assert whole(conn, me, yesterday, substituteId=cover, lateReason="忘了申請") == {
-        "status": 422, "error": "代班的班次不能早於今天。"}
+    assert whole(conn, me, yesterday, substitutes=covers((yesterday, cover)), lateReason="忘了申請") == cover_refused(
+        yesterday, "代班的班次不能早於今天。")
 
-    quote = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
-        "action": "leaveQuote", "startsAt": stamp(at(day, 8)), "endsAt": stamp(at(day, 17)), "substituteId": cover}))
-    assert quote["substitute"]["problem"] is None
-    assert [(c["employee"], c["before"]["kind"], c["after"]["kind"]) for c in quote["substitute"]["changes"]] == [
+    # substitutes names shifts of the leave, each once, by date.
+    wrong = {"status": 422, "error": "請檢查代班人。"}
+    assert whole(conn, me, day, substitutes=cover) == wrong
+    assert whole(conn, me, day, substitutes=[{"date": day.isoformat()}]) == wrong
+    assert whole(conn, me, day, substitutes=covers((day, cover), (day, early))) == wrong
+    assert whole(conn, me, day, substitutes=covers((following, cover))) == {
+        "status": 422, "error": "代班的日期要是這次請假的班次。"}
+    # A page from before 逐班代班人 still sends one substituteId, which would be lost.
+    stale = {"status": 409, "error": "頁面已更新，請重新整理後再試。"}
+    assert whole(conn, me, day, substituteId=cover) == stale
+    assert leave_quote(conn, me, at(day, 8), at(day, 17), substituteId=cover) == stale
+
+    quoted = leave_quote(conn, me, at(day, 8), at(day, 17), substitutes=covers((day, cover)))
+    assert quoted["substitutes"]["problems"] == []
+    assert [(c["employee"], c["before"]["kind"], c["after"]["kind"]) for c in quoted["substitutes"]["changes"]] == [
         (org.name(cover), "off", "work")]
-    plain = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
-        "action": "leaveQuote", "startsAt": stamp(at(day, 8)), "endsAt": stamp(at(day, 17))}))
-    assert plain["substitute"] is None
-    case = whole(conn, me, day, substituteId=cover)["caseId"]
-    stored = conn.execute("SELECT substitute_employee_id, substitute_days FROM hr.leave_request WHERE case_id = %s",
-                          (int(case),)).fetchone()
-    assert stored[0] == cover and [entry["employeeId"] for entry in stored[1]] == [me, cover]
+    refused_quote = leave_quote(conn, me, at(day, 8), at(day, 17), substitutes=covers((day, working)))
+    assert refused_quote["substitutes"]["problems"] == [{"date": day.isoformat(), "problem": "代班人這天已有班，不能代班。"}]
+    # Each shift from today on lists the colleagues of the unit who could cover it on its own.
+    plain = leave_quote(conn, me, at(day, 8), at(day, 17))
+    assert plain["substitutes"] is None
+    listed = {entry["employeeId"]: entry for entry in plain["shifts"][0]["candidates"]}
+    assert set(listed) == {cover, early}
+    assert listed[cover] == {"employeeId": cover, "name": org.name(cover), "unit": conn.execute(
+        "SELECT name FROM hr.department WHERE department_id = %s", (ward.unit,)).fetchone()[0]}
+    assert "candidates" not in leave_quote(conn, me, at(yesterday, 8), at(yesterday, 17))["shifts"][0]
+
+    case = whole(conn, me, day, substitutes=covers((day, cover)))["caseId"]
+    stored = conn.execute("""
+        SELECT work_date, employee_id, before_day->>'kind', after_day->>'kind' FROM hr.leave_substitute WHERE case_id = %s
+    """, (int(case),)).fetchall()
+    assert stored == [(day, cover, "off", "work")]
     assert steps(conn, int(case))[0] == (1, cover, "confirm", "waiting")
     assert application(conn, me, day, case)["substitute"] == org.name(cover)
+    # Busy now, the colleague is no longer offered for that day.
+    asking = ward.person()
+    ward.day_shift(asking, day)
+    assert cover not in {entry["employeeId"] for entry in
+                         leave_quote(conn, asking, at(day, 8), at(day, 17))["shifts"][0]["candidates"]}
 
 
 def test_substitute_sees_no_leave_reason(isolated_db):
@@ -797,13 +881,14 @@ def test_substitute_sees_no_leave_reason(isolated_db):
     me, cover = org.staff, org.other
     ward.day_shift(me, day)
     ward.preset(cover, day, "OFF")
-    case = whole(conn, me, day, kind="sick", reason="看醫生", substituteId=cover)["caseId"]
+    case = whole(conn, me, day, kind="sick", reason="看醫生", substitutes=covers((day, cover)))["caseId"]
     waiting = confirmation(conn, cover, case)
     assert (waiting["kind"], waiting["reason"], len(waiting["changes"])) == ("substitute", None, 1)
     assert "type" not in waiting and "leave" not in waiting
     seen = leave(conn, cover, "leaveCase", caseId=case)["leave"]
     assert (seen["type"], seen["reason"], seen["lateReason"], seen["annual"]) == (None, None, None, None)
-    assert seen["substitute"]["name"] == org.name(cover) and len(seen["substitute"]["changes"]) == 1
+    assert [(entry["employeeId"], entry["name"], entry["status"], entry["change"]["after"]["kind"])
+            for entry in seen["substitutes"]] == [(cover, org.name(cover), "waiting", "work")]
     assert leave(conn, me, "leaveCase", caseId=case)["leave"]["type"] == "sick"
     assert leave(conn, cover, "swapConfirm", caseId=case)["effective"] is False
     assert leave(conn, cover, "leaveCase", caseId=case)["leave"]["type"] is None
@@ -823,18 +908,20 @@ def test_busy_days_and_leave(isolated_db):
     ward.preset(cover, day, "OFF")
     swap = swap_submit(conn, me, day, them, day)["caseId"]
     busy = {"status": 409, "error": "這天已有處理中的調班或代班。"}
+    mine = {"status": 409, "error": "這班已有處理中的調班或代班申請。"}
     assert swap_submit(conn, me, day, third, day) == busy
-    assert whole(conn, me, day, substituteId=cover) == busy
+    assert whole(conn, me, day, substitutes=covers((day, cover))) == mine
     assert whole(conn, them, day) == {"status": 409, "error": "這班已有處理中的調班或代班申請。"}
     assert ask(conn, them, at(day, 8), at(day, 10)) == {"status": 409, "error": "這班已有處理中的調班或代班申請。"}
-    covered = whole(conn, asker, day, substituteId=cover)["caseId"]
+    covered = whole(conn, asker, day, substitutes=covers((day, cover)))["caseId"]
     second = ward.person()
     ward.day_shift(second, day)
-    assert whole(conn, second, day, substituteId=cover) == busy
+    assert whole(conn, second, day, substitutes=covers((day, cover))) == cover_refused(
+        day, "代班人這天已有處理中的調班或代班。", 409)
     assert leave(conn, me, "leaveWithdraw", caseId=swap) == {"caseId": swap, "effective": False}
     assert "caseId" in whole(conn, them, day)
     assert leave(conn, asker, "leaveWithdraw", caseId=covered)["effective"] is False
-    assert "caseId" in whole(conn, second, day, substituteId=cover)
+    assert "caseId" in whole(conn, second, day, substitutes=covers((day, cover)))
 
 
 def test_concurrent_substitutes(isolated_db):
@@ -869,7 +956,7 @@ def test_concurrent_substitutes(isolated_db):
             barrier.wait()
             result = worker.execute("SELECT hr.leave_request_request(%s, %s, NULL)", (person, Jsonb({
                 "action": "leaveSubmit", "type": "personal", "startsAt": stamp(starts), "endsAt": stamp(ends),
-                "substituteId": cover}))).fetchone()[0]
+                "substitutes": covers((day, cover))}))).fetchone()[0]
             worker.commit()
             return result
 
@@ -878,7 +965,7 @@ def test_concurrent_substitutes(isolated_db):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(run, [first, second]))
         assert sorted(result.get("status", 200) for result in results) == [200, 409]
-        assert conn.execute("SELECT count(*) FROM hr.leave_request WHERE substitute_employee_id = %s",
+        assert conn.execute("SELECT count(*) FROM hr.leave_substitute WHERE employee_id = %s",
                             (cover,)).fetchone()[0] == 1
     finally:
         conn.rollback()
@@ -886,6 +973,7 @@ def test_concurrent_substitutes(isolated_db):
             cases = "SELECT case_id FROM hr.approval_case WHERE employee_id = ANY(%s)"
             conn.execute(f"DELETE FROM hr.approval_case_event WHERE case_id IN ({cases})", (people,))
             conn.execute(f"DELETE FROM hr.approval_case_step WHERE case_id IN ({cases})", (people,))
+            conn.execute(f"DELETE FROM hr.leave_substitute WHERE case_id IN ({cases})", (people,))
             conn.execute("DELETE FROM hr.leave_request WHERE employee_id = ANY(%s)", (people,))
             conn.execute("DELETE FROM hr.approval_case WHERE employee_id = ANY(%s)", (people,))
             conn.execute("DELETE FROM hr.roster_day WHERE version_id = %s", (version,))
@@ -917,24 +1005,31 @@ def test_swap_resubmit_after_return(isolated_db):
         "status": 422, "error": "找不到可重新送出的退回案件。"}
 
 
-def test_leave_request_constraints(isolated_db):
+def test_leave_substitute_constraints(isolated_db):
     conn = isolated_db
     org = Org(conn)
     day = today() + timedelta(days=2)
-    one = [{"date": day.isoformat(), "minutes": 480, "whole": True}]
-    for substitute, days, shifts in (
-        (org.staff, [{}, {}], one),
-        (org.other, None, one),
-        (org.other, [{}, {}], one + [{"date": day.isoformat(), "minutes": 240, "whole": True}]),
-    ):
-        case = a_case(conn, org.staff, org.unit)
-        with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
-            conn.execute("""
-                INSERT INTO hr.leave_request(case_id, employee_id, leave_type, starts_at, ends_at, minutes, shifts,
-                  substitute_employee_id, substitute_days)
-                VALUES (%s, %s, 'personal', %s, %s, 480, %s, %s, %s)
-            """, (case, org.staff, at(day, 8), at(day, 17), Jsonb(shifts), substitute,
-                  None if days is None else Jsonb(days)))
+    org.ward.day_shift(org.staff, day)
+    org.ward.preset(org.other, day, "OFF")
+    case = int(whole(conn, org.staff, day, substitutes=covers((day, org.other)))["caseId"])
+
+    def insert(case, work_date, before):
+        conn.execute("""
+            INSERT INTO hr.leave_substitute(case_id, work_date, employee_id, before_day, after_day)
+            VALUES (%s, %s, %s, %s, '{}')
+        """, (case, work_date, org.head, Jsonb(before)))
+
+    # One 代班人 a shift, each day kept whole, and only on a leave.
+    for error, values in ((psycopg.errors.UniqueViolation, (case, day, {})),
+                          (psycopg.errors.CheckViolation, (case, day + timedelta(days=1), [])),
+                          (psycopg.errors.ForeignKeyViolation, (a_case(conn, org.staff, org.unit), day, {}))):
+        with pytest.raises(error), conn.transaction():
+            insert(*values)
+    # The columns that held one 代班人 are gone.
+    assert conn.execute("""
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = 'hr' AND table_name = 'leave_request' AND column_name LIKE 'substitute%'
+    """).fetchone()[0] == 0
 
 
 def later_month(day=None):
@@ -999,7 +1094,7 @@ def test_substitute_end_to_end(isolated_db):
     me, cover = org.staff, org.other
     ward.day_shift(me, day)
     ward.preset(cover, day, "OFF")
-    case = whole(conn, me, day, substituteId=cover)["caseId"]
+    case = whole(conn, me, day, substitutes=covers((day, cover)))["caseId"]
     assert leave(conn, cover, "swapConfirm", caseId=case)["effective"] is False
     assert approve_route(conn, org, case)["effective"] is True
     assert sourced(conn, case) == 1
@@ -1010,6 +1105,118 @@ def test_substitute_end_to_end(isolated_db):
     assert "source" not in days[(me, day)]
     source = days[(cover, day)]["source"]
     assert (source["caseId"], source["kind"], source["people"]) == (case, "substitute", [me, cover])
+
+
+def test_substitutes_by_shift(isolated_db):
+    """Each shift of a leave has its own 代班人; one colleague on neighbouring days confirms once."""
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    first = later_month()
+    second, third = first + timedelta(days=1), first + timedelta(days=2)
+    me, cover, other = org.staff, org.other, ward.person()
+    for day in (first, second, third):
+        ward.day_shift(me, day)
+        ward.preset(cover, day, "OFF")
+        ward.preset(other, day, "OFF")
+    # 10:00 on the first day to 15:00 on the third: part of the first and last shifts, all of the middle one.
+    starts, ends = at(first, 10), at(third, 15)
+    chosen = covers((third, other), (first, cover), (second, cover))
+    quoted = leave_quote(conn, me, starts, ends, substitutes=chosen)
+    assert quoted["substitutes"]["problems"] == []
+    assert [(c["date"], c["employee"]) for c in quoted["substitutes"]["changes"]] == [
+        (first.isoformat(), org.name(cover)), (second.isoformat(), org.name(cover)), (third.isoformat(), org.name(other))]
+    assert [len(shift["candidates"]) for shift in quoted["shifts"]] == [2, 2, 2]
+    case = ask(conn, me, starts, ends, substitutes=chosen)["caseId"]
+    # Each colleague confirms once, in the order of the first shift they cover, before the managers.
+    assert steps(conn, int(case))[:3] == [
+        (1, cover, "confirm", "waiting"), (2, other, "confirm", "waiting"), (3, org.head, "approve", "waiting")]
+    both = f"{org.name(cover)}、{org.name(other)}"
+    listed = application(conn, me, first, case)
+    assert (listed["substitute"], listed["assignee"], listed["confirming"]) == (both, both, True)
+    # A colleague is shown only the shifts they would take.
+    assert [c["date"] for c in confirmation(conn, cover, case)["changes"]] == [first.isoformat(), second.isoformat()]
+    assert [c["date"] for c in confirmation(conn, other, case)["changes"]] == [third.isoformat()]
+
+    def substitutes(actor):
+        return [(entry["date"], entry["employeeId"], entry["status"])
+                for entry in leave(conn, actor, "leaveCase", caseId=case)["leave"]["substitutes"]]
+
+    assert substitutes(me) == [(first.isoformat(), cover, "waiting"), (second.isoformat(), cover, "waiting"),
+                               (third.isoformat(), other, "waiting")]
+    assert leave(conn, other, "swapConfirm", caseId=case)["effective"] is False
+    assert [status for _, _, status in substitutes(me)] == ["waiting", "waiting", "confirmed"]
+    assert leave(conn, other, "leaveCase", caseId=case)["leave"]["type"] is None
+    assert inbox(conn, org.head)["waiting"] == []
+    assert application(conn, me, first, case)["assignee"] == org.name(cover)
+    assert leave(conn, cover, "swapConfirm", caseId=case)["effective"] is False
+    card = inbox(conn, org.head)["waiting"][0]
+    assert card["substitute"] == both
+    managed = check(conn, "hr.approval_case_request(%s, %s, NULL)", org.head,
+                    Jsonb({"action": "approvalCase", "caseId": case}))
+    assert {row["employeeId"] for row in managed["hours"]} == {me, cover, other}
+    assert decide(conn, org.head, case, "approve", 3)["effective"] is False
+    assert decide(conn, org.chief, case, "approve", 4, hospital_action="notify")["effective"] is True
+    assert sourced(conn, case) == 1
+    # The middle shift is covered whole; the first and last only for the hours the leave takes.
+    assert spans(snapshot(conn, cover, first)) == [(at(first, 10), at(first, 12)), (at(first, 13), at(first, 17))]
+    assert spans(snapshot(conn, cover, second)) == [(at(second, 8), at(second, 12)), (at(second, 13), at(second, 17))]
+    assert spans(snapshot(conn, other, third)) == [(at(third, 8), at(third, 12)), (at(third, 13), at(third, 15))]
+    days = draft_days(conn, org.unit, first.replace(day=1), [me, cover, other])
+    assert [days[key]["source"]["people"] for key in ((cover, first), (cover, second), (other, third))] == [
+        [me, cover], [me, cover], [me, other]]
+    assert "source" not in days[(me, first)]
+
+
+def test_one_substitute_on_neighbouring_days(isolated_db):
+    """Shifts a colleague would take are checked together, so two of them cannot overlap each other."""
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    first = later_month()
+    second = first + timedelta(days=1)
+    me, cover, other = org.staff, org.other, ward.person()
+    # Two shifts of the applicant that meet, which the roster editor would never save, make the overlap.
+    ward.shift(me, first, (at(first, 22), at(first, 30)))
+    ward.shift(me, second, (at(second, 5), at(second, 13)))
+    for day in (first, second):
+        ward.preset(cover, day, "OFF")
+        ward.preset(other, day, "OFF")
+    starts, ends = at(first, 22), at(second, 13)
+    together = covers((first, cover), (second, cover))
+    assert [entry["problem"] for entry in leave_quote(conn, me, starts, ends, substitutes=together)[
+        "substitutes"]["problems"]] == ["代班人接下這幾天的班後會重疊。"] * 2
+    assert ask(conn, me, starts, ends, substitutes=together) == cover_refused(first, "代班人接下這幾天的班後會重疊。")
+    apart = covers((first, cover), (second, other))
+    assert leave_quote(conn, me, starts, ends, substitutes=apart)["substitutes"]["problems"] == []
+
+
+def test_partial_shift_cover(isolated_db):
+    """A shift the leave takes only part of is covered by the same shift for just that part."""
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    day = later_month()
+    me, cover = org.staff, org.other
+    ward.preset(me, day, "D")
+    ward.preset(cover, day, "OFF")
+    mine = snapshot(conn, me, day)
+    starts = datetime.fromisoformat(mine["segments"][0]["start"]) + timedelta(hours=1)
+    ends = datetime.fromisoformat(mine["segments"][-1]["end"])
+    quoted = leave_quote(conn, me, starts, ends, substitutes=covers((day, cover)))
+    assert quoted["shifts"][0]["whole"] is False and quoted["substitutes"]["problems"] == []
+    change = quoted["substitutes"]["changes"][0]
+    assert (change["after"]["kind"], change["after"]["code"]) == ("work", "D")
+    assert (datetime.fromisoformat(change["after"]["start"]), datetime.fromisoformat(change["after"]["end"])) == (
+        starts, ends)
+    case = ask(conn, me, starts, ends, substitutes=covers((day, cover)))["caseId"]
+    leave(conn, cover, "swapConfirm", caseId=case)
+    assert approve_route(conn, org, case)["effective"] is True
+    taken = snapshot(conn, cover, day)
+    assert (taken["kind"], taken["code"], taken["shiftTypeId"], taken["shiftTypeVersionId"]) == (
+        "work", "D", mine["shiftTypeId"], None)
+    assert spans(taken)[0][0] == starts and spans(taken)[-1][1] == ends
+    assert spans(snapshot(conn, me, day)) == spans(mine)
 
 
 def test_blocked_approval_keeps_the_case_open(isolated_db):
@@ -1047,7 +1254,7 @@ def test_approval_after_the_day_still_applies(isolated_db):
     ward.day_shift(me, day)
     ward.preset(them, day, "E")
     before = snapshot(conn, them, day)
-    case = open_confirmed(conn, me, them, "shift_swap")
+    case = open_confirmed(conn, me, them, case_type="shift_swap")
     conn.execute("""
         INSERT INTO hr.shift_swap(case_id, employee_id, work_date, target_employee_id, target_date, days)
         VALUES (%s, %s, %s, %s, %s, %s)
@@ -1112,14 +1319,14 @@ def test_shift_swap_privileges(isolated_db):
         GROUP BY p.proname ORDER BY p.proname
     """, (names, list(WEB_ROLES))).fetchall()
     assert functions == [(name, False, []) for name in names]
-    table = conn.execute("""
-        SELECT c.relrowsecurity, pg_get_userbyid(c.relowner), coalesce(array_agg(r.rolname::text)
+    tables = conn.execute("""
+        SELECT c.relname::text, c.relrowsecurity, pg_get_userbyid(c.relowner), coalesce(array_agg(r.rolname::text)
           FILTER (WHERE has_table_privilege(r.rolname, c.oid, 'SELECT,INSERT,UPDATE,DELETE')), '{}'::text[])
         FROM pg_class AS c CROSS JOIN pg_roles AS r
-        WHERE c.oid = 'hr.shift_swap'::regclass AND r.rolname = ANY(%s)
-        GROUP BY c.relrowsecurity, c.relowner
-    """, (list(WEB_ROLES),)).fetchone()
-    assert table == (True, "hr", [])
+        WHERE c.oid IN ('hr.shift_swap'::regclass, 'hr.leave_substitute'::regclass) AND r.rolname = ANY(%s)
+        GROUP BY c.relname, c.relrowsecurity, c.relowner ORDER BY c.relname
+    """, (list(WEB_ROLES),)).fetchall()
+    assert tables == [("leave_substitute", True, "hr", []), ("shift_swap", True, "hr", [])]
 
 
 def test_existing_roster_reads_unchanged(isolated_db):
@@ -1209,7 +1416,7 @@ def test_case_month_hours(isolated_db):
     assert approve_route(conn, org, swapped)["effective"] is True
     assert hours(swapped) == expected
 
-    substituted = whole(conn, asking, covered, substituteId=cover)["caseId"]
+    substituted = whole(conn, asking, covered, substitutes=covers((covered, cover)))["caseId"]
     assert hours(substituted) == [(asking, period, 480, 480, 0, 480), (cover, period, 0, 480, 0, 0)]
 
 
@@ -1221,7 +1428,7 @@ def test_month_hours_visibility(isolated_db):
     me, cover = org.staff, org.other
     ward.day_shift(me, day)
     ward.preset(cover, day, "OFF")
-    case = whole(conn, me, day, substituteId=cover)["caseId"]
+    case = whole(conn, me, day, substitutes=covers((day, cover)))["caseId"]
     leave(conn, cover, "swapConfirm", caseId=case)
 
     def managed(actor, kind):

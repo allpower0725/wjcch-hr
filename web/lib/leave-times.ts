@@ -81,3 +81,16 @@ export function initialLeaveValues(startDays: LeaveDay[], allDays: LeaveDay[],
   if (!day) return blank
   return { startDate: day.date, start: leaveStartChoices(day)[0]?.stamp ?? null, endDate: day.date, end: leaveEndChoices(day).at(-1)?.stamp ?? null }
 }
+
+/**
+ * The 代班人 to send for a leave: each pick (shift date → colleague) whose shift is still in the quote, from today on,
+ * and whose colleague is still offered for it, by date. Picks for shifts the period no longer meets are kept by the
+ * form but not sent.
+ */
+export function chosenCovers(shifts: { date: string; candidates?: { employeeId: number }[] }[],
+  picked: Record<string, number>, today: string): { date: string; employeeId: number }[] {
+  return shifts
+    .filter((shift) => shift.date >= today && shift.candidates?.some((person) => person.employeeId === picked[shift.date]))
+    .map((shift) => ({ date: shift.date, employeeId: picked[shift.date] }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}

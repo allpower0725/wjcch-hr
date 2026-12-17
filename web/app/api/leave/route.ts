@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { rosterIdentityHeader } from "../../../lib/admin-identity"
-import { leaveReads, parseLeavePost } from "../../../lib/leave-request"
+import { leaveReads, parseLeavePost, stalePost } from "../../../lib/leave-request"
 import { leaveRequests } from "../../../lib/leave-request-db"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { isRosterMode, rosterSwitchWriteScope } from "../../../lib/roster-db"
@@ -20,7 +20,10 @@ export async function POST(request: NextRequest) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return NextResponse.json({ error: "請假資料格式有誤。" }, { status: 415 })
   }
-  const operation = parseLeavePost(await request.json().catch(() => null))
+  const body: unknown = await request.json().catch(() => null)
+  // A page opened before 逐班代班人 would lose its 代班人, so it is asked to reload.
+  if (stalePost(body)) return NextResponse.json({ error: "頁面已更新，請重新整理後再試。" }, { status: 409 })
+  const operation = parseLeavePost(body)
   if (!operation) return NextResponse.json({ error: "請檢查請假資料。" }, { status: 400 })
   try {
     let switchId: string | undefined

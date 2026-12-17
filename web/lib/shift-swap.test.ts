@@ -3,7 +3,7 @@ import test from "node:test"
 
 import type { LeaveApplication, LeaveRoute } from "./leave-request"
 import { approvalStepLabel } from "./roster-approval"
-import { applicationTitle, confirmationSummary, dayLabelText, declineProblem, monthHoursText, sourceLabel, waitingText, monthHoursRow, rosterSourceHref, swapProblems, withConfirmStep,
+import { applicationTitle, confirmationSummary, dayLabelText, declineProblem, monthHoursText, sourceLabel, waitingText, monthHoursRow, rosterSourceHref, swapProblems, withConfirmSteps,
   type MonthHours, type SwapConfirmation } from "./shift-swap"
 
 test("a roster day reads as its shift and times, or as the day off", () => {
@@ -24,9 +24,14 @@ test("the colleague's confirmation comes before the managers", () => {
       { position: 2, employee: "陳主任", title: "主任", action: "approve", status: "waiting", units: ["護理部"] },
     ],
   }
-  const result = withConfirmStep(route, { employeeId: 7, name: "林同仁", unit: "六樓病房" })
+  const result = withConfirmSteps(route, [{ employeeId: 7, name: "林同仁", unit: "六樓病房" }])
   assert.deepEqual(result.steps.map((step) => [step.position, step.employee, step.action]),
     [[1, "林同仁", "confirm"], [2, "王主管", "approve"], [3, "陳主任", "approve"]])
+  // Several 代班人 each agree first, in the order given.
+  const two = withConfirmSteps(route, [{ employeeId: 7, name: "林同仁", unit: "六樓病房" }, { employeeId: 8, name: "張同仁", unit: "六樓病房" }])
+  assert.deepEqual(two.steps.map((step) => [step.position, step.employee, step.action]),
+    [[1, "林同仁", "confirm"], [2, "張同仁", "confirm"], [3, "王主管", "approve"], [4, "陳主任", "approve"]])
+  assert.deepEqual(withConfirmSteps(route, []), route)
   assert.deepEqual(result.steps[0], { position: 1, employee: "林同仁", title: null, action: "confirm", status: "waiting",
     units: ["六樓病房"] })
   assert.equal(route.steps[0].position, 1)
@@ -79,6 +84,7 @@ test("a 調班 lists both dates and the colleague, and a leave its 代班人", (
     endsAt: "2026-12-19T08:00:00Z", minutes: 480, late: false, substitute: null }
   assert.equal(applicationTitle(leave), "事假 8 小時")
   assert.equal(applicationTitle({ ...leave, substitute: "陳美玲" }), "事假 8 小時 · 代班：陳美玲")
+  assert.equal(applicationTitle({ ...leave, substitute: "陳美玲、林同仁" }), "事假 8 小時 · 代班：陳美玲、林同仁")
 })
 
 test("declining needs a reason of at most 500 characters", () => {
@@ -90,6 +96,7 @@ test("declining needs a reason of at most 500 characters", () => {
 
 test("a request waiting for the colleague says so instead of naming a manager", () => {
   assert.equal(waitingText("陳美玲", true), "待 陳美玲 確認")
+  assert.equal(waitingText("陳美玲、林同仁", true), "待 陳美玲、林同仁 確認")
   assert.equal(waitingText("林主任", false), "目前簽核人 林主任")
   assert.equal(waitingText(null, false), "")
 })

@@ -15,7 +15,7 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { dayLabel } from "../lib/attendance"
 import { trimLeaveText, type LeaveFailure, type LeavePost, type LeaveRoute, type MyLeaves } from "../lib/leave-request"
 import {
-  confirmationSummary, dayLabelText, declineProblem, declineTextLimit, swapProblems, swapTextLimit, withConfirmStep, type RosterChange,
+  confirmationSummary, dayLabelText, declineProblem, declineTextLimit, swapProblems, swapTextLimit, withConfirmSteps, type RosterChange,
   type SwapCase, type SwapConfirmation, type SwapDates, type SwapPerson, type SwapProblems, type SwapQuote,
 } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
@@ -72,15 +72,14 @@ function useLeaveRead<T extends object>(body: LeavePost | null) {
 
 const personLabel = (person: SwapPerson) => [person.name, person.unit].filter(Boolean).join("・")
 
-/** A colleague to swap with or to cover a shift, searched by name or unit among those the database offers for the date. */
-export function PersonPicker({ date, purpose, value, onChange, invalid }: {
+/** A colleague to swap with, searched by name or unit among those the database offers for the date. */
+export function PersonPicker({ date, value, onChange, invalid }: {
   date: string | null
-  purpose: "swap" | "substitute"
   value: SwapPerson | null
   onChange(person: SwapPerson | null): void
   invalid?: string
 }) {
-  const people = useLeaveRead<{ people: SwapPerson[] }>(date ? { action: "swapPeople", date, purpose } : null)
+  const people = useLeaveRead<{ people: SwapPerson[] }>(date ? { action: "swapPeople", date } : null)
   const list = people.data?.people
   const label = value ? personLabel(value) : ""
   const [query, setQuery] = useState(label)
@@ -94,17 +93,13 @@ export function PersonPicker({ date, purpose, value, onChange, invalid }: {
     if (value && list && !list.some((person) => person.employeeId === value.employeeId)) onChange(null)
   }, [list, value, onChange])
 
-  const swap = purpose === "swap"
-  let placeholder = swap ? "輸入同仁姓名或單位" : "輸入當天休假同仁的姓名或單位"
-  if (!date) placeholder = swap ? "請先選擇調班日期" : "請先選擇請假時間"
+  let placeholder = "輸入同仁姓名或單位"
+  if (!date) placeholder = "請先選擇調班日期"
   else if (people.loading) placeholder = "正在載入同仁…"
   return (
-    <Field name={swap ? "target" : "substitute"} invalid={invalid ? true : undefined} className={shared.field}
-      data-problem={invalid ? "" : undefined}>
-      <FieldLabel className={panel.label}>
-        {swap ? <>調班對象<span className="required-mark" aria-hidden="true">*</span></> : "代班人"}
-      </FieldLabel>
-      <Combobox value={value ? String(value.employeeId) : null} query={query} onQueryChange={setQuery} required={swap}
+    <Field name="target" invalid={invalid ? true : undefined} className={shared.field} data-problem={invalid ? "" : undefined}>
+      <FieldLabel className={panel.label}>調班對象<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
+      <Combobox value={value ? String(value.employeeId) : null} query={query} onQueryChange={setQuery} required
         disabled={!list} presentation="auto" itemToLabel={(id: string) => {
           const person = list?.find((entry) => String(entry.employeeId) === id) ?? (value && String(value.employeeId) === id ? value : null)
           return person ? personLabel(person) : ""
@@ -112,13 +107,12 @@ export function PersonPicker({ date, purpose, value, onChange, invalid }: {
         onValueChange={(id) => onChange(list?.find((entry) => String(entry.employeeId) === id) ?? null)}>
         <div className={identityStyles.inputRow}>
           <ComboboxInput className={`${action.input} ${styles.person}`} placeholder={placeholder} />
-          <ComboboxTrigger render={<Button />} type="button" className={action.action}
-            aria-label={swap ? "顯示可調班的同仁" : "顯示可代班的同仁"}>
+          <ComboboxTrigger render={<Button />} type="button" className={action.action} aria-label="顯示可調班的同仁">
             <ChevronDown size={18} aria-hidden="true" />
           </ComboboxTrigger>
         </div>
         <ComboboxContent className={`${panel.options} ${identityStyles.results}`} sideOffset={6} collisionPadding={12}>
-          <ComboboxEmpty className={identityStyles.empty}>{swap ? "沒有符合的同仁。" : "沒有符合、當天休假的同仁。"}</ComboboxEmpty>
+          <ComboboxEmpty className={identityStyles.empty}>沒有符合的同仁。</ComboboxEmpty>
           <ComboboxList>
             {(list ?? []).map((person) => (
               <ComboboxItem className={panel.option} key={person.employeeId} value={String(person.employeeId)}
@@ -270,7 +264,7 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
             setDate(next)
             touch("date")
           }} />
-        <PersonPicker date={date} purpose="swap" value={target} invalid={shown("target")} onChange={(person) => {
+        <PersonPicker date={date} value={target} invalid={shown("target")} onChange={(person) => {
           setTarget(person)
           if (person) touch("target")
         }} />
@@ -298,7 +292,7 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
             }} />
           {shown("reason") && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{shown("reason")}</FieldError>}
         </Field>
-        <RoutePreview route={target && !("error" in route) ? withConfirmStep(route, target) : route} />
+        <RoutePreview route={target && !("error" in route) ? withConfirmSteps(route, [target]) : route} />
       </div>
       <div className={shared.formActions}>
         <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>
@@ -406,7 +400,7 @@ export function SwapDecision({ caseId, kind, subject, onDone }: {
     const result = await postLeave<object>({ action: "swapConfirm", caseId }, identity)
     setAgreeing(false)
     if ("error" in result) setError(result.error)
-    else finish(kind === "swap" ? "已同意調班，接著由主管簽核。" : "已同意代班，接著由主管簽核。")
+    else finish(kind === "swap" ? "已同意調班，接著由主管簽核。" : "已同意代班，所有代班人都同意後由主管簽核。")
   }
 
   return (

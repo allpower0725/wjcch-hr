@@ -14,21 +14,23 @@ import { ArrowLeftRight, CalendarMinus, CalendarPlus, Check, ChevronDown, Circle
   Undo2, X } from "lucide-react"
 import { dayLabel } from "../lib/attendance"
 import {
-  annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveStamp, leaveStatusLabels,
-  leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, trimLeaveText, type AnnualLeaveBalance,
-  type LeaveApplication, type LeaveCase, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote, type LeaveRequestBody,
-  type LeaveRoute, type LeaveShift, type LeaveType, type MyLeaves,
+  annualProblem, coverStatusLabels, coverStatusTones, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel,
+  leaveStamp, leaveStatusLabels, leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, trimLeaveText, type AnnualLeaveBalance,
+  type LeaveApplication, type LeaveCase, type LeaveCover, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote,
+  type LeaveRequestBody, type LeaveRoute, type LeaveShift, type LeaveSubstitute, type LeaveType, type MyLeaves,
 } from "../lib/leave-request"
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
-import { initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay, type TimeChoice } from "../lib/leave-times"
-import { applicationTitle, waitingText, withConfirmStep, type SwapCase, type SwapPerson } from "../lib/shift-swap"
+import {
+  chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay, type TimeChoice,
+} from "../lib/leave-times"
+import { applicationTitle, waitingText, withConfirmSteps, type SwapCase, type SwapPerson } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
 import { LeaveCalendar } from "./leave-calendar"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { Done, RoutePreview } from "./punch-corrections"
 import {
-  leaveUnavailable as unavailable, PersonPicker, postLeave, RosterChanges, SwapConfirmations, SwapDecision, SwapForm, type SwapPrevious,
+  leaveUnavailable as unavailable, postLeave, RosterChanges, SwapConfirmations, SwapDecision, SwapForm, type SwapPrevious,
 } from "./shift-swaps"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -179,7 +181,7 @@ type Previous = {
   endsAt: string
   reason: string | null
   lateReason: string | null
-  substitute: SwapPerson | null
+  substitutes: LeaveCover[]
 }
 type Kind = "leave" | "swap"
 
@@ -241,7 +243,7 @@ export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, 
         <Icon size={18} aria-hidden="true" /><span>{previous ? "修改後重新送出" : "新增申請"}</span>
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${look.dialog}`}>
-        <div className={draft.dialogStack}>
+        <div className={`${draft.dialogStack} ${styles.applicationStack}`}>
           {sent ? <Done title={`已${previous ? "重新" : ""}送出${nouns[kind]}`} text={sent.text} /> : <>
             <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "新增申請"}</DialogTitle>
             <DialogDescription className={draft.description}>{descriptions[kind]}</DialogDescription>
@@ -283,7 +285,24 @@ type Values = {
   lateReason: string
 }
 type Touchable = "type" | "start" | "end" | "reason" | "lateReason"
+/** The latest quote of a period; an error keeps the period's last good quote, so its shifts and choices stay shown. */
 type Quoted = { key: string; span: string; quote?: LeaveQuote; error?: string }
+/** The 代班人 picked for each shift, by the shift's date. */
+type Picks = Record<string, number>
+
+const picksOf = (covers: LeaveCover[] = []): Picks => Object.fromEntries(covers.map((cover) => [cover.date, cover.employeeId]))
+const picksKey = (picks: Picks) => Object.entries(picks).sort(([a], [b]) => a.localeCompare(b)).join(";")
+
+/** The colleagues asked to cover, each once, in the order of the first shift they cover, as the quote offers them. */
+function coverPeople(chosen: LeaveCover[], shifts: LeaveShift[]) {
+  const people: SwapPerson[] = []
+  for (const cover of chosen) {
+    if (people.some((person) => person.employeeId === cover.employeeId)) continue
+    const person = shifts.find((shift) => shift.date === cover.date)?.candidates?.find((entry) => entry.employeeId === cover.employeeId)
+    if (person) people.push(person)
+  }
+  return people
+}
 
 function initialValues(startDays: LeaveDay[], allDays: LeaveDay[], date?: string, previous?: Previous): Values {
   return {
@@ -324,7 +343,8 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
   const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState("")
   const [quoted, setQuoted] = useState<Quoted>()
-  const [substitute, setSubstitute] = useState<SwapPerson | null>(previous?.substitute ?? null)
+  const [initialPicks] = useState(() => picksOf(previous?.substitutes))
+  const [picked, setPicked] = useState(initialPicks)
   const fields = useRef<HTMLDivElement>(null)
   const formError = useRef<HTMLParagraphElement>(null)
 
@@ -334,15 +354,16 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
   }
   const span = `${form.startsAt}|${form.endsAt}`
   const quotable = leaveStamp(form.startsAt) && leaveStamp(form.endsAt) && form.endsAt > form.startsAt
-  // The hours and shifts depend on the period only, so they stay shown while a 代班人 is checked.
+  // The hours, shifts and the colleagues who could cover each depend on the period only, so they stay shown while the
+  // 代班人 chosen are checked.
   const spanned = quotable && quoted?.span === span ? quoted : undefined
   const quote = spanned?.quote
-  // A 代班人 covers one whole shift that has not started its day yet.
-  const shift = quote?.shifts.length === 1 && quote.shifts[0].whole && quote.shifts[0].date >= today ? quote.shifts[0] : undefined
-  const cover = shift ? substitute : null
-  const key = `${span}|${cover?.employeeId ?? ""}`
+  const chosen = quote ? chosenCovers(quote.shifts, picked, today) : []
+  const people = quote ? coverPeople(chosen, quote.shifts) : []
+  const key = `${span}|${chosen.map((cover) => `${cover.date}=${cover.employeeId}`).join(",")}`
   const current = spanned && quoted?.key === key ? quoted : undefined
-  const covered = cover ? current?.quote?.substitute ?? undefined : undefined
+  const covered = chosen.length ? current?.quote?.substitutes ?? undefined : undefined
+  const coverProblems = new Map((covered?.problems ?? []).map((item) => [item.date, item.problem]))
   const startDay = allDays.find((day) => day.date === values.startDate)
   const endDay = allDays.find((day) => day.date === values.endDate)
   const startChoices = startDay ? leaveStartChoices(startDay) : []
@@ -362,8 +383,8 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
   const late = leaveStamp(form.startsAt) && isLateLeave(form.startsAt, now)
   const touchedKey = { type: "type", startsAt: "start", endsAt: "end", reason: "reason", lateReason: "lateReason" } as const
   const shown = (field: keyof typeof touchedKey) => (attempted || touched[touchedKey[field]]) ? problems[field] : undefined
-  const dirty = JSON.stringify(values) !== JSON.stringify(initial) || substitute?.employeeId !== previous?.substitute?.employeeId
-  const coverId = cover?.employeeId
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial) || picksKey(picked) !== picksKey(initialPicks)
+  const covers = JSON.stringify(chosen)
 
   // The shifts and hours of the period, worked out by the database once typing stops.
   useEffect(() => {
@@ -371,10 +392,13 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
+        const substitutes = JSON.parse(covers) as LeaveCover[]
         const result = await postLeave<LeaveQuote>({
-          action: "leaveQuote", startsAt: form.startsAt, endsAt: form.endsAt, ...(coverId !== undefined && { substituteId: coverId }),
+          action: "leaveQuote", startsAt: form.startsAt, endsAt: form.endsAt, ...(substitutes.length > 0 && { substitutes }),
         }, identity, controller.signal)
-        setQuoted("error" in result ? { key, span, error: result.error } : { key, span, quote: result })
+        setQuoted((before) => "error" in result
+          ? { key, span, error: result.error, quote: before?.span === span ? before.quote : undefined }
+          : { key, span, quote: result })
       } catch {
         // A newer period replaced this one.
       }
@@ -383,7 +407,15 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
       clearTimeout(timer)
       controller.abort()
     }
-  }, [key, span, quotable, identity, form.startsAt, form.endsAt, coverId])
+  }, [key, span, quotable, identity, form.startsAt, form.endsAt, covers])
+
+  function pick(date: string, employeeId: number | null) {
+    setPicked((now) => {
+      const { [date]: _left, ...rest } = now
+      return employeeId === null ? rest : { ...rest, [date]: employeeId }
+    })
+    setError("")
+  }
 
   function change(next: Partial<Values>, touch?: Touchable) {
     setValues((now) => ({ ...now, ...next }))
@@ -430,7 +462,9 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
       focusFirstProblem()
       return
     }
-    const coverIssue = cover && (current ? current.error ?? covered?.problem ?? undefined : "正在確認代班人，請稍候再送出。")
+    const firstProblem = covered?.problems[0]
+    const coverIssue = !chosen.length ? undefined : !current ? "正在確認代班人，請稍候再送出。"
+      : current.error ?? (firstProblem && `${dayLabel(firstProblem.date)}：${firstProblem.problem}`)
     if (period || coverIssue) {
       setError(period ?? coverIssue ?? "")
       requestAnimationFrame(() => formError.current?.focus())
@@ -442,7 +476,7 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
     const body: LeavePost = {
       action: "leaveSubmit", type, startsAt: form.startsAt, endsAt: form.endsAt,
       ...(reason && { reason }), ...(lateReason && { lateReason }), ...(previous && { previousCaseId: previous.caseId }),
-      ...(cover && { substituteId: cover.employeeId }),
+      ...(chosen.length > 0 && { substitutes: chosen }),
     }
     setSending(true)
     const result = await postLeave<{ caseId: string }>(body, identity)
@@ -455,7 +489,8 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
     const amount = quote ? ` ${formatLeaveHours(quote.minutes)}` : ""
     onSent(result.caseId, `${leaveRangeLabel(stampMoment(form.startsAt), stampMoment(form.endsAt))}的${leaveTypeLabels[type]}${amount}已送出`
-      + `${cover ? `，等 ${cover.name} 同意代班後再由主管簽核` : first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+      + `${people.length ? `，等 ${people.map((person) => person.name).join("、")} 同意代班後再由主管簽核`
+        : first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
   }
 
   return <>
@@ -491,17 +526,16 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
           dayPlaceholder={values.start ? "請選擇日期" : "請先選開始時間"} times={endChoices} time={values.end}
           onTouch={() => setTouched((now) => ({ ...now, end: true }))} onDate={chooseEndDay}
           onTime={(end) => change({ end }, end ? "end" : undefined)} />
-        {quotable && <QuotePanel quoted={spanned} period={period} />}
-        {shift && <PersonPicker date={shift.date} purpose="substitute" value={substitute} onChange={(person) => {
-          setSubstitute(person)
-          setError("")
-        }} />}
-        {cover && <div className={styles.quote} role="status" aria-live="polite">
+        {quotable && <QuotePanel quoted={spanned} period={period} cover={(shift) => shift.candidates &&
+          <CoverChoice shift={shift} value={picked[shift.date]} problem={coverProblems.get(shift.date)}
+            onChange={(employeeId) => pick(shift.date, employeeId)} />} />}
+        {chosen.length > 0 && <div className={styles.quote}>
           <strong className={panel.label}>代班後的班表</strong>
-          {!current && <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在確認代班人…</p>}
-          {current?.error && <p className={look.warning}>{current.error}</p>}
+          <div role="status">
+            {!current && <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在確認代班人…</p>}
+            {current?.error && <p className={look.warning}>{current.error}</p>}
+          </div>
           {covered && <RosterChanges changes={covered.changes} />}
-          {covered?.problem && <p className={look.warning}>{covered.problem}</p>}
         </div>}
         <Field name="reason" invalid={shown("reason") ? true : undefined} className={shared.field}
           data-problem={shown("reason") ? "" : undefined}>
@@ -525,7 +559,7 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, previous, sen
           {shown("lateReason") &&
             <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{shown("lateReason")}</FieldError>}
         </Field>}
-        <RoutePreview route={cover && !("error" in route) ? withConfirmStep(route, cover) : route} />
+        <RoutePreview route={people.length && !("error" in route) ? withConfirmSteps(route, people) : route} />
       </div>
       <div className={shared.formActions}>
         <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>
@@ -571,16 +605,17 @@ function Moment({ id, label, problem, days, date, dayPlaceholder, times, time, o
 }
 
 /** A single choice from a list, as a sheet on small touch screens; without choices it explains why in its placeholder. */
-function Choice({ label, items, value, placeholder, className, onChange }: {
+function Choice({ label, items, value, placeholder, className, required = true, onChange }: {
   label: string
   items: { value: string; label: string }[]
   value: string | null
   placeholder: string
   className?: string
+  required?: boolean
   onChange(value: string | null): void
 }) {
   return (
-    <Select items={items} value={value} placeholder={placeholder} required presentation="auto" disabled={!items.length}
+    <Select items={items} value={value} placeholder={placeholder} required={required} presentation="auto" disabled={!items.length}
       onValueChange={(next) => onChange(typeof next === "string" ? next : null)}>
       <SelectTrigger className={`${panel.trigger} ${className ?? ""}`} aria-label={label}>
         <SelectValue className={panel.triggerValue} />
@@ -598,40 +633,72 @@ function Choice({ label, items, value, placeholder, className, onChange }: {
   )
 }
 
-/** The shifts the period meets and the hours each gives, kept up to date as the period changes. */
-function QuotePanel({ quoted, period }: { quoted?: Quoted; period?: string }) {
-  let content: ReactNode
-  if (!quoted) content = <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在計算請假時數…</p>
-  else if (quoted.error) content = <p className={look.warning}>{quoted.error}</p>
-  else if (quoted.quote) {
-    const { minutes, shifts, missingDates } = quoted.quote
-    content = <>
-      {missingDates.length === 0 && <p className={styles.quoteTotal}>共 <strong>{formatLeaveHours(minutes)}</strong></p>}
-      {shifts.length > 0 && <ul className={styles.quoteShifts}>{shifts.map((shift) => <QuoteShift key={shift.date} shift={shift} />)}</ul>}
-      {period && <p className={look.warning}>{period}</p>}
-    </>
-  }
+/**
+ * The shifts the period meets and the hours each gives, kept up to date as the period changes, each with its 代班人
+ * choice when cover gives one. Only the total and the problems are announced, not the choices.
+ */
+function QuotePanel({ quoted, period, cover }: { quoted?: Quoted; period?: string; cover?(shift: LeaveShift): ReactNode }) {
+  const quote = quoted?.quote
   return (
-    <div className={styles.quote} role="status" aria-live="polite">
+    <div className={styles.quote}>
       <strong className={panel.label}>受影響班次</strong>
-      {content}
+      <div role="status" aria-live="polite">
+        {!quoted && <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在計算請假時數…</p>}
+        {quoted?.error && <p className={look.warning}>{quoted.error}</p>}
+        {quote && quote.missingDates.length === 0 && <p className={styles.quoteTotal}>共 <strong>{formatLeaveHours(quote.minutes)}</strong></p>}
+        {quote && period && <p className={look.warning}>{period}</p>}
+      </div>
+      {quote && quote.shifts.length > 0 && <ul className={styles.quoteShifts}>
+        {quote.shifts.map((shift) => <QuoteShift key={shift.date} shift={shift}>{cover?.(shift)}</QuoteShift>)}
+      </ul>}
     </div>
   )
 }
 
-function QuoteShift({ shift }: { shift: LeaveShift }) {
+function QuoteShift({ shift, children }: { shift: LeaveShift; children?: ReactNode }) {
   return <li>
     <span>{leaveShiftLabel(shift)}</span>
     <span className={look.badge} data-tone={shift.whole ? "notice" : "neutral"}>{shift.whole ? "整班 " : ""}{formatLeaveHours(shift.minutes)}</span>
+    {children}
   </li>
 }
 
 /**
- * What a leave asks for: the type, the time, the shifts it took hours from when it was sent, the 代班人 and why. The
- * 代班人 sees 請假 for the type, and is told whose shift it is.
+ * The 代班人 of one shift: 不指定, or a colleague of the unit who is off that day and free to take it; a shift only partly
+ * taken is covered for that part. Not required.
+ */
+function CoverChoice({ shift, value, problem, onChange }: {
+  shift: LeaveShift
+  value?: number
+  problem?: string
+  onChange(employeeId: number | null): void
+}) {
+  const people = shift.candidates ?? []
+  const label = `${dayLabel(shift.date)}的代班人`
+  if (!people.length) return <p className={styles.cover}><span className={styles.coverLabel}>代班人</span>當天沒有可代班的同仁</p>
+  const items = [{ value: "none", label: "不指定" }, ...people.map((person) => ({ value: String(person.employeeId), label: person.name }))]
+  const selected = value !== undefined && people.some((person) => person.employeeId === value) ? String(value) : "none"
+  return (
+    <div className={styles.cover} data-problem={problem ? "" : undefined}>
+      <span className={styles.coverLabel} aria-hidden="true">代班人</span>
+      <Choice label={label} className={styles.coverChoice} value={selected} placeholder="不指定" required={false} items={items}
+        onChange={(next) => onChange(next && next !== "none" ? Number(next) : null)} />
+      {problem && <p className={look.warning}>{problem}</p>}
+    </div>
+  )
+}
+
+/** Each 代班人 once, in the order of the first shift they cover, with whether they agreed. */
+function coverAnswers(substitutes: LeaveSubstitute[]) {
+  return substitutes.filter((entry, index) => substitutes.findIndex((other) => other.employeeId === entry.employeeId) === index)
+}
+
+/**
+ * What a leave asks for: the type, the time, the shifts it took hours from when it was sent, the 代班人 with whether each
+ * agreed, and why. A 代班人 sees 請假 for the type, and is told whose shifts they are.
  */
 export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; applicant?: LeaveCase["applicant"] }) {
-  const { annual, substitute } = leave
+  const { annual, substitutes } = leave
   return (
     <dl className={look.facts}>
       {applicant && <div><dt>申請人</dt><dd>{[applicant.name, applicant.unit].filter(Boolean).join("・")}</dd></div>}
@@ -640,8 +707,11 @@ export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; ap
       <div><dt>時數</dt><dd>{formatLeaveHours(leave.minutes)}</dd></div>
       <div><dt>受影響班次</dt><dd>{leave.shifts.length
         ? <ul className={styles.quoteShifts}>{leave.shifts.map((shift) => <QuoteShift key={shift.date} shift={shift} />)}</ul> : "沒有"}</dd></div>
-      {substitute && <div><dt>代班人</dt><dd>{[substitute.name, substitute.unit].filter(Boolean).join("・")}
-        <RosterChanges changes={substitute.changes} /></dd></div>}
+      {substitutes.length > 0 && <div><dt>代班人</dt><dd>
+        <ul className={look.badges}>{coverAnswers(substitutes).map((entry) => (
+          <li key={entry.employeeId} className={look.badge} data-tone={coverStatusTones[entry.status]}>
+            {entry.name} {coverStatusLabels[entry.status]}</li>))}</ul>
+        <RosterChanges changes={substitutes.map((entry) => entry.change)} /></dd></div>}
       {annual && annual.balanceMinutes !== null && <div><dt>特休</dt><dd>餘額 {formatLeaveHours(annual.balanceMinutes)}
         {annual.afterMinutes !== null && `，核准後剩 ${formatLeaveHours(annual.afterMinutes)}`}</dd></div>}
       {leave.reason && <div><dt>請假說明</dt><dd>{leave.reason}</dd></div>}
@@ -673,7 +743,7 @@ export function LeaveCaseActions({ detail, annual, today, workDays, leaveDays, m
     : detail.leave.type && {
       kind: "leave" as const, caseId: detail.caseId, type: detail.leave.type, startsAt: detail.leave.startsAt,
       endsAt: detail.leave.endsAt, reason: detail.leave.reason, lateReason: detail.leave.lateReason,
-      substitute: detail.leave.substitute && { ...detail.leave.substitute, unit: detail.leave.substitute.unit ?? "" },
+      substitutes: detail.leave.substitutes.map(({ date, employeeId }) => ({ date, employeeId })),
     }
   return (
     <div className={look.actions}>

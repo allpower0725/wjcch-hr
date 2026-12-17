@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, parseLeavePost, taipeiStamp, type AnnualLeaveBalance,
+import { annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance,
   type LeaveForm } from "./leave-request"
 
 const now = new Date("2026-12-11T09:00:00+08:00")
@@ -91,19 +91,28 @@ test("a shift a leave meets reads as its day, name and times", () => {
     minutes: 120, whole: false }), "12 月 14 日（一）N 22:00–次日 06:00")
 })
 
-test("調班 posts and a 代班人 pass with only their own fields", () => {
-  const submit = { action: "leaveSubmit", type: "sick", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00" }
-  assert.deepEqual(parseLeavePost({ ...submit, substituteId: 7 }), { ...submit, substituteId: 7 })
-  assert.deepEqual(parseLeavePost({ action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substituteId: 7 }),
-    { action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substituteId: 7 })
-  assert.equal(parseLeavePost({ ...submit, substituteId: 0 }), null)
-  assert.equal(parseLeavePost({ ...submit, substituteId: "7" }), null)
-  assert.equal(parseLeavePost({ ...submit, substituteId: 1.5 }), null)
+test("調班 posts and 代班人 pass with only their own fields", () => {
+  const submit = { action: "leaveSubmit", type: "sick", startsAt: "2026-12-14T08:00", endsAt: "2026-12-15T17:00" }
+  const substitutes = [{ date: "2026-12-14", employeeId: 7 }, { date: "2026-12-15", employeeId: 8 }]
+  assert.deepEqual(parseLeavePost({ ...submit, substitutes }), { ...submit, substitutes })
+  assert.deepEqual(parseLeavePost({ ...submit, substitutes: [] }), submit)
+  assert.deepEqual(parseLeavePost({ action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substitutes }),
+    { action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substitutes })
+  for (const wrong of [7, [7], [{ date: "2026-12-14" }], [{ date: "2026-12-14", employeeId: 0 }],
+    [{ date: "2026-12-14", employeeId: "7" }], [{ date: "2026-02-30", employeeId: 7 }],
+    [{ date: "2026-12-14", employeeId: 7, name: "林" }], [substitutes[0], { ...substitutes[1], date: "2026-12-14" }],
+    Array.from({ length: 63 }, (_, n) => ({ date: `2026-12-${String(n % 28 + 1).padStart(2, "0")}`, employeeId: 7 }))]) {
+    assert.equal(parseLeavePost({ ...submit, substitutes: wrong }), null)
+  }
+  // A page from before 逐班代班人 is asked to reload rather than lose its 代班人.
+  assert.equal(stalePost({ ...submit, substituteId: 7 }), true)
+  assert.equal(stalePost({ action: "swapPeople", date: "2026-12-20", purpose: "swap" }), true)
+  assert.equal(stalePost({ ...submit, substitutes }), false)
+  assert.equal(stalePost(null), false)
+  assert.equal(parseLeavePost({ ...submit, substituteId: 7 }), null)
 
   assert.deepEqual(parseLeavePost({ action: "swapPeople", date: "2026-12-20" }), { action: "swapPeople", date: "2026-12-20" })
-  assert.deepEqual(parseLeavePost({ action: "swapPeople", date: "2026-12-20", purpose: "substitute" }),
-    { action: "swapPeople", date: "2026-12-20", purpose: "substitute" })
-  assert.equal(parseLeavePost({ action: "swapPeople", date: "2026-12-20", purpose: "nap" }), null)
+  assert.equal(parseLeavePost({ action: "swapPeople", date: "2026-12-20", purpose: "swap" }), null)
   assert.equal(parseLeavePost({ action: "swapPeople", date: "2026-02-30" }), null)
   assert.deepEqual(parseLeavePost({ action: "swapDates", date: "2026-12-20", targetId: 7 }),
     { action: "swapDates", date: "2026-12-20", targetId: 7 })

@@ -437,3 +437,27 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試在 `database/tests/test_leave_requests.py` 的 `test_leaves_lists_the_days_leave_can_start`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不讀 `leaveDays`，不受影響。新網頁讀不到 `leaveDays` 時，請假表單顯示「暫時無法讀取可請假的日子，請稍後再試。」。
 
 回復時先切回不含行事曆的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-days.sql`，把 `hr.leave_request_request` 還原為 `20261216120000` 的版本並刪除 journal 列；不刪除任何資料。
+
+## 逐班代班人
+
+`20261217200000_add_leave_substitutes` migration 讓請假的每一個受影響班次各自指定代班人（選填），跨天與只請部分時段的請假也可以，每位代班人各自確認。
+
+- 資料表：
+  - `hr.leave_substitute`：一班一筆，以案件與班次日期為主鍵，含代班人與送出當時代班人那天的前後內容（`before_day`、`after_day`）。整班請假的日子接整班；只請部分時段的頭尾兩天，排同一班別、只排請假的時段。索引依代班人與日期；啟用 RLS，沒有任何政策。
+  - 回填：`hr.leave_request` 已有代班人的請假（正式環境套用前查詢為 0 筆）複製成一筆 `hr.leave_substitute`。
+  - 刪除 `hr.leave_request` 的 `substitute_employee_id`、`substitute_days`，以及其部分索引與三個限制。
+- 限制：`approval_case_step_confirm_check` 不再要求確認關是第 1 關；確認關仍一定有承接人，只能是等待、同意或不同意。
+- 取代的函式：
+  - `hr.approval_case_open`：確認人改為清單，依序各排一關確認，排在主管之前；同一人只排一次。
+  - `hr.substitute_plan`：多了請假的起迄，只請部分時段時只排那段時間；檢查改為同單位。
+  - `hr.approval_case_review`：取回只在任何一位主管核准後擋下；同意與不同意找確認人自己的那一關。
+  - `hr.approval_case_view`：所有等待中的確認關同時為目前關卡，承接人以「、」相連；確認人看到自己那一關的位置。
+  - `hr.roster_case_busy`、`hr.roster_case_changes`、`hr.roster_workspace_draft`：改讀 `hr.leave_substitute`，每位代班人每一天各一筆。
+  - `hr.leave_request_request`：試算的每個班次回傳今天起可代班的同仁（`candidates`），試算與送出接受 `substitutes`（每班的日期與代班人）；逐班與同一人的多天一起檢查。舊網頁送出 `substituteId` 時回覆 409「頁面已更新，請重新整理後再試。」。
+  - `hr.leave_request_detail`、`hr.leave_request_card`：明細列出每位代班人的確認狀態與班表變更，代班人只看到自己要接的班；卡片依日期列出代班人。
+  - `hr.shift_swap_request`：找同仁不再區分調班與代班；確認與不同意找自己的那一關。
+- 權限：新表與取代後的函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，不新增授權。
+
+資料庫測試在 `database/tests/test_shift_swaps.py`（`test_parallel_confirmations`、`test_substitutes_by_shift`、`test_one_substitute_on_neighbouring_days`、`test_partial_shift_cover` 等）。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；推送前的舊網頁選了代班人時會收到「頁面已更新」。
+
+回復時先切回逐班代班人之前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-substitutes.sql`：把代班人搬回 `hr.leave_request` 的兩個欄位並恢復限制與索引，確認關限制恢復為只在第 1 關，重建各函式的前一版，刪除 `hr.leave_substitute` 並刪除 journal 列。有請假指定多位代班人、只代部分時段、代班超過一班，或確認關不在第 1 關時，腳本拒絕執行，需先匯出並處理這些案件。
