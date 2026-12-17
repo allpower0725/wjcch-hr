@@ -7,8 +7,10 @@ import {
   rosterEntrySummary, rosterMonthHours, rosterShiftFor, segmentRanges, shortRosterDate, weekDates, workWindow,
   type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
-import { validRosterDate, type RosterShiftType } from "../lib/roster-draft"
+import { validRosterDate, type RosterShiftType, type RosterSource } from "../lib/roster-draft"
 import { rosterEffectLabel, type RosterViewPerson } from "../lib/roster-view"
+import { rosterSourceHref, sourceLabel } from "../lib/shift-swap"
+import { PortalLink } from "./loading-state"
 import panel from "./roster-workspace.module.css"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
@@ -64,7 +66,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
                 return <td key={day} data-current={day === date}>{rosterEntrySummary(entry, shifts)}
-                  {showEffect && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}</td>
+                  {showEffect && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}
+                  {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}</td>
               })}
             </tr>
           ))}</tbody>
@@ -96,7 +99,7 @@ export function RosterTimeTrack({ slots, start, end, showEffect = false }: {
 }
 
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false }: {
+  showEffect = false, viewerId }: {
   date: string
   people: RosterViewPerson[]
   days: RosterDays
@@ -106,6 +109,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   personStatus?: (person: RosterViewPerson) => string | undefined
   personAction?: (person: RosterViewPerson) => ReactNode
   showEffect?: boolean
+  /** Who is looking, so a day from a 調班 or 代班 links to the case only for its people and managers. */
+  viewerId?: number
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
@@ -167,8 +172,10 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
                   {compactSummary && <span className={styles.compactShiftSummary} aria-hidden="true">{compactSummary}</span>}
                   {showEffect && entry && <span className={styles.effectTag} data-effective={entry.effective === true}>
                     {rosterEffectLabel(entry)}</span>}
+                  {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}
                 </span>
               )}
+              {entry?.source && <SourceNote source={entry.source} viewerId={viewerId} />}
               {entry?.note && <p className={styles.rosterNote}>{entry.note}</p>}
               {personAction?.(person)}
             </li>
@@ -177,6 +184,11 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
       </ul>
     </section>
   )
+}
+
+function SourceNote({ source, viewerId }: { source: RosterSource; viewerId?: number }) {
+  const href = viewerId === undefined ? null : rosterSourceHref(source, viewerId)
+  return <p className={styles.sourceNote}>由請假/調班申請產生{href && <> · <PortalLink href={href}>查看申請</PortalLink></>}</p>
 }
 
 export function RosterMonthlyHours({ month, unitName, people, days, effectiveOnly }: {

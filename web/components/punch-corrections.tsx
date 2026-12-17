@@ -460,6 +460,7 @@ function routeStepText(step: ApprovalStep) {
   const person = [(step.units ?? []).join("、"), step.title, step.employee ?? "待分派"].filter(Boolean).join(" ")
   if (step.action === "decide") return `${person}（簽核或知會由前一關決定）`
   if (step.action === "notify") return `${person}（知會）`
+  if (step.action === "confirm") return `${person}（確認）`
   return person
 }
 

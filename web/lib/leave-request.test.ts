@@ -90,3 +90,40 @@ test("a shift a leave meets reads as its day, name and times", () => {
   assert.equal(leaveShiftLabel({ date: "2026-12-14", code: "N", start: "2026-12-14T22:00:00+08:00", end: "2026-12-15T06:00:00+08:00",
     minutes: 120, whole: false }), "12 月 14 日（一）N 22:00–次日 06:00")
 })
+
+test("調班 posts and a 代班人 pass with only their own fields", () => {
+  const submit = { action: "leaveSubmit", type: "sick", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00" }
+  assert.deepEqual(parseLeavePost({ ...submit, substituteId: 7 }), { ...submit, substituteId: 7 })
+  assert.deepEqual(parseLeavePost({ action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substituteId: 7 }),
+    { action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T17:00", substituteId: 7 })
+  assert.equal(parseLeavePost({ ...submit, substituteId: 0 }), null)
+  assert.equal(parseLeavePost({ ...submit, substituteId: "7" }), null)
+  assert.equal(parseLeavePost({ ...submit, substituteId: 1.5 }), null)
+
+  assert.deepEqual(parseLeavePost({ action: "swapPeople", date: "2026-12-20" }), { action: "swapPeople", date: "2026-12-20" })
+  assert.deepEqual(parseLeavePost({ action: "swapPeople", date: "2026-12-20", purpose: "substitute" }),
+    { action: "swapPeople", date: "2026-12-20", purpose: "substitute" })
+  assert.equal(parseLeavePost({ action: "swapPeople", date: "2026-12-20", purpose: "nap" }), null)
+  assert.equal(parseLeavePost({ action: "swapPeople", date: "2026-02-30" }), null)
+  assert.deepEqual(parseLeavePost({ action: "swapDates", date: "2026-12-20", targetId: 7 }),
+    { action: "swapDates", date: "2026-12-20", targetId: 7 })
+  assert.equal(parseLeavePost({ action: "swapDates", date: "2026-12-20", targetId: -7 }), null)
+  const swap = { date: "2026-12-20", targetId: 7, targetDate: "2026-12-22" }
+  assert.deepEqual(parseLeavePost({ action: "swapQuote", ...swap }), { action: "swapQuote", ...swap })
+  assert.equal(parseLeavePost({ action: "swapQuote", ...swap, reason: "x" }), null)
+  assert.equal(parseLeavePost({ action: "swapQuote", ...swap, targetDate: "2026-12-22T08:00" }), null)
+  assert.deepEqual(parseLeavePost({ action: "swapSubmit", ...swap, reason: " 家裡有事 ", previousCaseId: "12" }),
+    { action: "swapSubmit", ...swap, reason: "家裡有事", previousCaseId: "12" })
+  assert.deepEqual(parseLeavePost({ action: "swapSubmit", ...swap, reason: "　" }), { action: "swapSubmit", ...swap })
+  assert.equal(parseLeavePost({ action: "swapSubmit", ...swap, reason: "說".repeat(201) }), null)
+  assert.equal(parseLeavePost({ action: "swapSubmit", ...swap, targetId: "7" }), null)
+  assert.deepEqual(parseLeavePost({ action: "swapConfirm", caseId: "12" }), { action: "swapConfirm", caseId: "12" })
+  assert.equal(parseLeavePost({ action: "swapConfirm", caseId: "12", reason: "好" }), null)
+  assert.deepEqual(parseLeavePost({ action: "swapDecline", caseId: "12", reason: " 那天有事 " }),
+    { action: "swapDecline", caseId: "12", reason: "那天有事" })
+  assert.equal(parseLeavePost({ action: "swapDecline", caseId: "12" }), null)
+  assert.equal(parseLeavePost({ action: "swapDecline", caseId: "12", reason: "　" }), null)
+  assert.equal(parseLeavePost({ action: "swapDecline", caseId: "12", reason: "說".repeat(501) }), null)
+  assert.deepEqual(parseLeavePost({ action: "swapDecline", caseId: "12", reason: "說".repeat(500) }),
+    { action: "swapDecline", caseId: "12", reason: "說".repeat(500) })
+})

@@ -65,7 +65,7 @@ export type ApprovalStep = {
   position: number
   employee: string | null
   title: string | null
-  action: HospitalAction | "decide"
+  action: HospitalAction | "decide" | "confirm"
   status: string
   units: string[]
   departmentIds?: number[]
@@ -168,11 +168,12 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
 export const approvalStatusLabels: Record<string, string> = {
   draft: "草稿", submitted: "簽核中", effective: "已生效", withdrawn: "已取回", returned: "已退回",
   rejected: "已駁回", superseded: "已替換", waiting: "待處理", approved: "已核准", notified: "已知會",
-  current: "處理中", pending: "待處理", aggregated: "已彙整", ready: "可送出", skipped: "已略過",
+  current: "處理中", pending: "待處理", aggregated: "已彙整", ready: "可送出", skipped: "已略過", confirmed: "已同意",
+  declined: "不同意",
 }
 export const approvalActionLabels: Record<string, string> = {
   submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會",
-  reopen: "重開上層關卡",
+  reopen: "重開上層關卡", confirm: "同意", decline: "不同意",
   memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出單位班表", returnMember: "退回",
 }
 
@@ -183,7 +184,19 @@ export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = 
   draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",
 }
 export const approvalStepActionLabels: Record<ApprovalStep["action"], string> = {
-  approve: "簽核", notify: "知會", decide: "待前一關決定簽核或知會",
+  approve: "簽核", notify: "知會", decide: "待前一關決定簽核或知會", confirm: "確認",
+}
+
+/** 待簽核, 簽核 · 目前關卡, 知會 · 已知會; the colleague's step reads 待確認 until it agrees or declines. */
+export function approvalStepLabel(step: ApprovalStep, aggregation?: boolean) {
+  const current = step.current || step.status === "current"
+  const actionLabel = aggregation && step.action === "approve" && step.departmentIds && !step.departmentIds.includes(1)
+    ? "彙整" : approvalStepActionLabels[step.action]
+  const statusLabel = current ? "目前關卡" : step.action !== "decide" && step.employee ? approvalStatusLabels[step.status] : undefined
+  if (!current && (step.action === "approve" || step.action === "confirm") && step.status === "waiting" && step.employee) {
+    return `待${actionLabel}`
+  }
+  return [actionLabel, statusLabel].filter(Boolean).join(" · ")
 }
 
 export function approvalRoleLabel(role: string) {

@@ -18,6 +18,7 @@ import { RosterUnitSelect } from "../../components/roster-unit-select"
 import { AppShell } from "../../components/shell"
 import { rosterApprovalFeature } from "../../lib/features"
 import type { LeaveCase } from "../../lib/leave-request"
+import type { SwapCase } from "../../lib/shift-swap"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import type { ProfileCase, ProfileInbox } from "../../lib/profile-change"
 import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure } from "../../lib/punch-correction"
@@ -39,9 +40,9 @@ const inboxTitle = "班表簽核與知會"
 const correctionsUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取補打卡簽核。" }
 const profileUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取個人資料審核。" }
 const leaveUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取請假簽核。" }
-type SharedCase = CorrectionCase | ProfileCase | LeaveCase
+type SharedCase = CorrectionCase | ProfileCase | LeaveCase | SwapCase
 type SharedType = "corrections" | "leave" | "profile"
-const sharedCaseTypes = { corrections: "punch_correction", leave: "leave", profile: "profile_change" } as const
+const sharedCaseTypes = { corrections: ["punch_correction"], leave: ["leave", "shift_swap"], profile: ["profile_change"] } as const
 const sharedUnavailable = { corrections: correctionsUnavailable, leave: leaveUnavailable, profile: profileUnavailable }
 
 /** What waits on the viewer in a month of rosters: units ready to send and cases at their step, not notices. */
@@ -102,11 +103,11 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       .catch(() => sharedUnavailable[type as SharedType])
     if ("error" in shared && shared.status === 401) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
     if ("error" in shared && shared.status !== 503) notFound()
-    if (!("error" in shared) && shared.type !== sharedCaseTypes[type as SharedType]) notFound()
+    if (!("error" in shared) && !(sharedCaseTypes[type as SharedType] as readonly string[]).includes(shared.type)) notFound()
     return shell(`/approvals?type=${type}`, `返回${rosterApprovalFeature.title}`, "error" in shared
       ? <p className="notice error" role="alert">{shared.error}</p>
       : shared.type === "punch_correction" ? <CorrectionReviewCase detail={shared} />
-        : shared.type === "leave" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
+        : shared.type === "leave" || shared.type === "shift_swap" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
   }
 
   // Without a choice, the page opens on the first kind with work waiting, in the order 班表, 補打卡, 請假/調班, 個人資料.

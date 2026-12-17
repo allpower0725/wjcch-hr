@@ -7,7 +7,9 @@ export type RosterSegment = {
 
 export type RosterEntry = { code: string; note: string | null; shiftId?: number } &
   ({ kind: "work"; segments: RosterSegment[] } | { kind: "off"; segments: [] })
-export type RosterDay = RosterEntry & { employeeId: number; date: string; effective?: boolean }
+/** An approved 調班 or 代班 that changed an effective day: the case, the people it concerned and the managers who approved it. */
+export type RosterSource = { caseId: string; kind: "swap" | "substitute"; people: number[]; reviewers: number[] }
+export type RosterDay = RosterEntry & { employeeId: number; date: string; effective?: boolean; source?: RosterSource }
 export type RosterShiftType = {
   id: number
   code: string

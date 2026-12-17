@@ -5,7 +5,8 @@ import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, t
 import type { ApprovalCaseRequest, CorrectionFailure, CorrectionRequest } from "./punch-correction"
 
 const signedOut = { status: 401, error: "請重新登入。" }
-const writes = new Set(["correctionSubmit", "correctionWithdraw", "approvalReview", "leaveSubmit", "leaveWithdraw"])
+const writes = new Set(["correctionSubmit", "correctionWithdraw", "approvalReview", "leaveSubmit", "leaveWithdraw", "swapSubmit",
+  "swapConfirm", "swapDecline"])
 
 /**
  * The 補打卡 page's requests, for the signed-in employee or the person a system administrator has switched to. Writes

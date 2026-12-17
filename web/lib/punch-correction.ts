@@ -70,6 +70,9 @@ export type CorrectionCase = {
   hospitalRecipient: HospitalRecipient | null
   canWithdraw: boolean
   canResubmit: boolean
+  /** The colleague asked to agree to a 調班 or to cover a shift can agree or decline while their step waits. */
+  canConfirm?: boolean
+  canDecline?: boolean
   previousCaseId: string | null
   steps: ApprovalStep[]
   events: ApprovalEvent[]

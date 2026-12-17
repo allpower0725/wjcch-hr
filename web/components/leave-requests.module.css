@@ -129,3 +129,166 @@
   align-items: center;
   gap: 0.125rem 0.5rem;
 }
+
+/* The switch and the chosen form share the dialog's scrolling row; only the form's fields scroll. */
+.kindBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-block-size: 0;
+  margin-block-start: 0.5rem;
+}
+
+.kindForm {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.kindForm > form {
+  margin-block-start: 0;
+}
+
+.kindForm[hidden] {
+  display: none;
+}
+
+.person[data-invalid] {
+  border-color: #a43d41;
+  background: #fff7f6;
+  box-shadow: 0 0 0 1px #a43d41;
+}
+
+/* A day a 調班 or 代班 changes: whose and when, then the day before and after, wrapping under each other when narrow. */
+.changes {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.changes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.375rem;
+}
+
+.changeArrow {
+  flex: none;
+  color: var(--muted);
+}
+
+.confirmItem {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* An empty live region stays in the accessibility tree, out of the layout, so the first message is announced. */
+.status:empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* 當月工時: a table while it fits; each row becomes a labelled block when the panel is narrow. */
+.hoursScroll {
+  container-type: inline-size;
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.hoursTable {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  --label-2: "月份";
+  --label-3: "核准前";
+  --label-4: "核准後";
+  --label-5: "變動";
+}
+
+.hoursTable :is(th, td) {
+  padding: 0.375rem 0.25rem;
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.hoursTable thead th {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.hoursTable :is(th:first-child, td:first-child) {
+  text-align: start;
+}
+
+.hoursTable tbody th {
+  font-weight: 700;
+}
+
+.hoursTable td[data-change] {
+  font-weight: 700;
+}
+
+.hoursTable td[data-change="down"] {
+  color: #a43d41;
+}
+
+.hoursTable td[data-change="up"] {
+  color: var(--blue-hover);
+}
+
+@container (width < 26rem) {
+  .hoursTable :is(thead, tbody, tr, th, td) {
+    display: block;
+  }
+
+  .hoursTable thead {
+    display: none;
+  }
+
+  .hoursTable tr {
+    padding-block: 0.375rem;
+    border-block-end: 1px solid var(--line);
+  }
+
+  .hoursTable :is(th, td) {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.125rem 0;
+    border: 0;
+    text-align: start;
+  }
+
+  .hoursTable td:nth-child(2)::before { content: var(--label-2); color: var(--muted); }
+  .hoursTable td:nth-child(3)::before { content: var(--label-3); color: var(--muted); }
+  .hoursTable td:nth-child(4)::before { content: var(--label-4); color: var(--muted); }
+  .hoursTable td:nth-child(5)::before { content: var(--label-5); color: var(--muted); }
+}
+
+.hoursParts {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.hoursParts > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  color: var(--muted);
+}
+
+.hoursParts strong {
+  color: var(--ink);
+}

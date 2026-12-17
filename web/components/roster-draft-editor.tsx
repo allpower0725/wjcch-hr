@@ -479,7 +479,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
         </section>
         {!editMode && <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-          weekly={weekly} draftAvailable={!!draft} showEffect personStatus={(person) => {
+          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} personStatus={(person) => {
             const member = approval?.members?.[person.employeeId]
             return member ? rosterMemberStatusLabel(member.status) : undefined
           }} />}

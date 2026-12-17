@@ -12,7 +12,7 @@ import { Ban, Check, ChevronLeft, ChevronRight, CornerUpLeft, Send, Undo2, X } f
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
-  approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStatusLabels, approvalStepActionLabels, isHospitalAction,
+  approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStepLabel, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
@@ -249,15 +249,11 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
     <ol className={styles.steps}>
       {steps.map((step) => {
         const current = step.current || step.status === "current"
-        const actingLabel = step.roles?.includes("acting") ? approvalRoleLabel("acting") : null
-        const title = actingLabel && step.title === "代理主管" ? actingLabel : step.title
+        // The colleague asked to agree is not a manager: no title or role beside the name.
+        const actingLabel = step.action !== "confirm" && step.roles?.includes("acting") ? approvalRoleLabel("acting") : null
+        const title = step.action === "confirm" ? null : actingLabel && step.title === "代理主管" ? actingLabel : step.title
         const person = [step.employee ?? "待分派", title, actingLabel !== title && actingLabel].filter(Boolean).join(" · ")
-        const actionLabel = aggregation && step.action === "approve" && step.departmentIds && !step.departmentIds.includes(1)
-          ? "彙整" : approvalStepActionLabels[step.action]
-        const statusLabel = current ? "目前關卡"
-          : step.action !== "decide" && step.employee ? approvalStatusLabels[step.status] : undefined
-        const stepLabel = !current && step.action === "approve" && step.status === "waiting" && step.employee
-          ? `待${actionLabel}` : [actionLabel, statusLabel].filter(Boolean).join(" · ")
+        const stepLabel = approvalStepLabel(step, aggregation)
         return <li key={step.position} className={styles.step} aria-current={current ? "step" : undefined}>
           <div className={styles.stepBody}>
             <strong>{step.units.join("、")}</strong>

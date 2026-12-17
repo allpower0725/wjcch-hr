@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { rosterIdentityHeader } from "../../../lib/admin-identity"
-import { parseLeavePost } from "../../../lib/leave-request"
+import { leaveReads, parseLeavePost } from "../../../lib/leave-request"
 import { leaveRequests } from "../../../lib/leave-request-db"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { isRosterMode, rosterSwitchWriteScope } from "../../../lib/roster-db"
 
 /**
- * Sends or withdraws a leave request, or works out the hours a leave would take; the database checks the rules, the
- * sign-in and any identity switch again.
+ * Sends or withdraws a leave request or a 調班, agrees to or declines one a colleague asked for, or reads what the forms
+ * need (the hours a leave would take, colleagues and dates to swap with, the changes a swap makes); the database checks
+ * the rules, the sign-in and any identity switch again.
  */
 export async function POST(request: NextRequest) {
   const mode = lineTestMode(request.headers)
@@ -23,8 +24,8 @@ export async function POST(request: NextRequest) {
   if (!operation) return NextResponse.json({ error: "請檢查請假資料。" }, { status: 400 })
   try {
     let switchId: string | undefined
-    // Working out the hours only reads, so it needs no write scope.
-    if (operation.action !== "leaveQuote") {
+    // The quotes and the lists for the forms only read, so they need no write scope.
+    if (!leaveReads.has(operation.action)) {
       const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
       if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
       switchId = scope.switchId

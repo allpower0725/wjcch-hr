@@ -1,0 +1,152 @@
+import { clock, dayLabel } from "./attendance"
+import { formatLeaveHours, leaveTypeLabels, type LeaveApplication, type LeaveRoute, type LeaveStatus } from "./leave-request"
+import type { CorrectionCase } from "./punch-correction"
+import type { RosterSource } from "./roster-draft"
+
+export type { RosterSource } from "./roster-draft"
+
+/** A roster day as the 請假/調班 page shows it: the shift with its first start and last end, or the day off. */
+export type DayLabel = { kind: "work" | "off"; code: string | null; name: string | null; start: string | null; end: string | null }
+
+/** One day a 調班 or 代班 changes: whose day, which date, and the day before and after. */
+export type RosterChange = { employeeId: number; employee: string; date: string; before: DayLabel; after: DayLabel }
+
+export type SwapPerson = { employeeId: number; name: string; unit: string }
+
+/** The applicant's day on the chosen date, and the colleague's work days the applicant can take in exchange. */
+export type SwapDates = { mine: DayLabel; dates: { date: string; day: DayLabel }[] }
+
+/** The changes a 調班 or a 代班人 would make, and the first rule it breaks. */
+export type SwapQuote = { changes: RosterChange[]; problem: string | null }
+
+/** A 調班 or 代班 waiting for this employee to agree; a 代班 does not say the leave's type or reason. */
+export type SwapConfirmation = {
+  caseId: string
+  kind: "swap" | "substitute"
+  applicant: { name: string; unit: string }
+  submittedAt: string
+  reason: string | null
+  changes: RosterChange[]
+}
+
+/** What a case does to one person's month, in minutes; leave counts within the scheduled hours. */
+export type MonthHours = {
+  employeeId: number
+  employee: string
+  month: string
+  scheduledBefore: number
+  scheduledAfter: number
+  leaveBefore: number
+  leaveAfter: number
+}
+
+/** One 調班 as the viewer may see it, from the applicant, the colleague or someone on its route. */
+export type SwapCase = Omit<CorrectionCase, "type" | "correction"> & {
+  type: "shift_swap"
+  swap: { date: string; targetDate: string; target: SwapPerson; reason: string | null; changes: RosterChange[] }
+  /** Only for the managers on the route. */
+  hours: MonthHours[] | null
+}
+
+/** A 調班 as a card in 主管簽核. */
+export type SwapCard = {
+  kind: "swap"
+  caseId: string
+  applicant: string
+  employeeNo: string
+  unit: string
+  date: string
+  targetDate: string
+  target: string
+  submittedAt: string
+  closedAt: string | null
+  status: LeaveStatus
+  blockReason: string | null
+}
+
+export const swapTextLimit = 200
+export const declineTextLimit = 500
+
+const trimText = (value: string) => value.replace(/^[ \t\r\n　]+|[ \t\r\n　]+$/g, "")
+const length = (value: string) => Array.from(trimText(value)).length
+
+/** Worked hours in a month: the scheduled minutes less the leave, before and after the case, and the change. */
+export function monthHoursRow(hours: MonthHours) {
+  const before = hours.scheduledBefore - hours.leaveBefore
+  const after = hours.scheduledAfter - hours.leaveAfter
+  return { before, after, change: after - before }
+}
+
+/** 白班 08:00–17:00, 大夜 22:00–次日 06:00, or the day off's name. */
+export function dayLabelText(day: DayLabel, date: string) {
+  if (day.kind === "off" || !day.start || !day.end) return day.name ?? day.code ?? "休假"
+  return `${day.name ?? day.code ?? "班次"} ${clock(day.start, date)}–${clock(day.end, date)}`
+}
+
+/** The route of a 調班 or a leave with a 代班人: the colleague agrees first, then the managers in their order. */
+export function withConfirmStep(route: LeaveRoute, person: SwapPerson): LeaveRoute {
+  return {
+    ...route,
+    steps: [
+      { position: 1, employee: person.name, title: null, action: "confirm", status: "waiting", units: [person.unit] },
+      ...route.steps.map((step) => ({ ...step, position: step.position + 1 })),
+    ],
+  }
+}
+
+export type SwapForm = { date: string | null; targetId: number | null; targetDate: string | null; reason: string }
+export type SwapProblems = Partial<Record<"date" | "target" | "targetDate" | "reason", string>>
+
+/** What is still missing or wrong on the 調班 form; the database checks everything again. */
+export function swapProblems(form: SwapForm, today: string): SwapProblems {
+  const problems: SwapProblems = {}
+  if (!form.date) problems.date = "請選擇調班日期。"
+  else if (form.date < today) problems.date = "調班日期不能早於今天。"
+  if (form.targetId === null) problems.target = "請選擇調班對象。"
+  if (!form.targetDate) problems.targetDate = "請選擇對象的日期。"
+  if (length(form.reason) > swapTextLimit) problems.reason = `說明最多 ${swapTextLimit} 字。`
+  return problems
+}
+
+/** Where a marked roster day leads: the case on 請假/調班 for the people in it, in 主管簽核 for its managers. */
+export function rosterSourceHref(source: RosterSource, viewerId: number): string | null {
+  if (source.people.includes(viewerId)) return `/leave?case=${source.caseId}`
+  if (source.reviewers.includes(viewerId)) return `/approvals?type=leave&case=${source.caseId}`
+  return null
+}
+
+/** The line 待我確認 opens with: who asks, and whether for a 調班 or to cover a shift. */
+export function confirmationSummary(item: SwapConfirmation) {
+  return item.kind === "swap" ? `${item.applicant.name} 想和你調班` : `${item.applicant.name} 請你代班`
+}
+
+/** The title of a request in 我的申請: both days of a 調班, or the leave's type and hours with its 代班人. */
+export function applicationTitle(application: LeaveApplication) {
+  if (application.kind === "swap") {
+    return `調班 ${dayLabel(application.date)} ↔ ${application.target} ${dayLabel(application.targetDate)}`
+  }
+  const title = `${leaveTypeLabels[application.type]} ${formatLeaveHours(application.minutes)}`
+  return application.substitute ? `${title} · 代班：${application.substitute}` : title
+}
+
+/** Why a 不同意 cannot be sent yet: the reason is required and at most 500 characters. */
+export function declineProblem(reason: string) {
+  if (!trimText(reason)) return "請填寫不同意的原因。"
+  if (length(reason) > declineTextLimit) return `原因最多 ${declineTextLimit} 字。`
+  return undefined
+}
+
+/** 目前簽核人 王小明, or 待 王小明 確認 while the colleague who has to agree has not answered. */
+export function waitingText(assignee: string | null, confirming: boolean) {
+  if (!assignee) return ""
+  return confirming ? `待 ${assignee} 確認` : `目前簽核人 ${assignee}`
+}
+
+/** The tag on a roster day an approved 調班 or 代班 changed. */
+export const sourceLabel = (source: RosterSource) => source.kind === "swap" ? "調班" : "代班"
+
+/** −8 小時, +1.5 小時, or 不變 for a month whose worked hours a case does not change. */
+export function monthHoursText(change: number) {
+  if (change === 0) return "不變"
+  return `${change < 0 ? "−" : "+"}${formatLeaveHours(Math.abs(change))}`
+}

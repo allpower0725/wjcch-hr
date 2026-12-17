@@ -8,6 +8,7 @@ import FeatureRoute from "../[feature]/page"
 import { AnimatedMain } from "../../components/animated-main"
 import { ApprovalEvents } from "../../components/approval-events"
 import { LeaveCaseActions, LeaveContent, LeaveRequests } from "../../components/leave-requests"
+import { SwapContent } from "../../components/shift-swaps"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { ApprovalSteps } from "../../components/roster-approval-actions"
@@ -19,6 +20,7 @@ import { leaveStatusLabels, leaveStatusTones, taipeiStamp, type LeaveCase, type 
 import { leaveRequests } from "../../lib/leave-request-db"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { approvalCaseId } from "../../lib/roster-approval"
+import { waitingText, type SwapCase } from "../../lib/shift-swap"
 import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
 import panel from "../../components/roster-workspace.module.css"
@@ -75,12 +77,12 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
   )
 
   if (caseId) {
-    const detail = await read<LeaveCase>(mode, { action: "leaveCase", caseId })
+    const detail = await read<LeaveCase | SwapCase>(mode, { action: "leaveCase", caseId })
     if ("error" in detail && detail.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
     if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
 
-    const month = taipeiStamp(detail.leave.startsAt).slice(0, 7)
+    const month = caseDate(detail).slice(0, 7)
     // Sending a returned request again checks 特休 and the route as they stand now.
     const [list, route] = detail.canResubmit
       ? await Promise.all([
@@ -90,7 +92,8 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
       : [undefined, undefined]
     const current = list && !("error" in list) ? list : undefined
     return shell(`/leave?month=${month}`, `返回${leaveFeature.title}`, <LeaveDetail detail={detail} annual={current?.annual}
-      today={current?.today} route={route ?? unavailable} listError={list && "error" in list ? list.error : undefined} />)
+      today={current?.today} workDays={current?.workDays} route={route ?? unavailable}
+      listError={list && "error" in list ? list.error : undefined} />)
   }
 
   const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
@@ -105,32 +108,41 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
   return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} />)
 }
 
-function LeaveDetail({ detail, annual, today, route, listError }: {
-  detail: LeaveCase
+/** The day a case is about: a 調班's first date, or the day a leave starts. */
+const caseDate = (detail: LeaveCase | SwapCase) =>
+  detail.type === "shift_swap" ? detail.swap.date : taipeiStamp(detail.leave.startsAt).slice(0, 10)
+
+function LeaveDetail({ detail, annual, today, workDays, route, listError }: {
+  detail: LeaveCase | SwapCase
   annual?: MyLeaves["annual"]
   today?: string
+  workDays?: MyLeaves["workDays"]
   route: LeaveRoute | LeaveFailure
   listError?: string
 }) {
-  const { leave } = detail
+  const declined = detail.events.some((event) => event.action === "decline")
+  const confirming = detail.steps.some((step) => step.current && step.action === "confirm")
   return <>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-case-title">
       <div className={styles.heading}>
-        <h2 className={styles.title} id="leave-case-title">{dayLabel(taipeiStamp(leave.startsAt).slice(0, 10))}的請假申請</h2>
-        <span className={styles.badge} data-tone={leaveStatusTones[detail.status]}>{leaveStatusLabels[detail.status]}</span>
+        <h2 className={styles.title} id="leave-case-title">
+          {dayLabel(caseDate(detail))}的{detail.type === "shift_swap" ? "調班申請" : "請假申請"}</h2>
+        {declined ? <span className={styles.badge} data-tone="issue">對方不同意</span>
+          : <span className={styles.badge} data-tone={leaveStatusTones[detail.status]}>{leaveStatusLabels[detail.status]}</span>}
       </div>
       <p className={styles.note}>送出 <time dateTime={detail.submittedAt}>{timestamp.format(new Date(detail.submittedAt))}</time>
-        {detail.status === "submitted" && detail.assignee && ` · 目前簽核人 ${detail.assignee}`}
+        {detail.status === "submitted" && detail.assignee && ` · ${waitingText(detail.assignee, confirming)}`}
         {detail.closedAt && detail.status !== "submitted" &&
           <> · {leaveStatusLabels[detail.status]} <time dateTime={detail.closedAt}>{timestamp.format(new Date(detail.closedAt))}</time></>}</p>
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
       {detail.previousCaseId && <p><PortalLink href={`/leave?case=${detail.previousCaseId}`}>查看退回的前一件申請</PortalLink></p>}
       {listError && detail.canResubmit && <p className="notice error">{listError}</p>}
-      <LeaveCaseActions detail={detail} annual={annual} today={today} route={route} />
+      <LeaveCaseActions detail={detail} annual={annual} today={today} workDays={workDays} route={route} />
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-content-title">
       <h2 className={styles.title} id="leave-content-title">申請內容</h2>
-      <LeaveContent leave={leave} />
+      {detail.type === "shift_swap" ? <SwapContent swap={detail.swap} applicant={detail.applicant} />
+        : <LeaveContent leave={detail.leave} applicant={detail.leave.type ? undefined : detail.applicant} />}
     </section>
     <section className={`${panel.panel} ${approval.stack}`} aria-labelledby="leave-steps-title">
       <h2 className={styles.title} id="leave-steps-title">簽核關卡</h2>
