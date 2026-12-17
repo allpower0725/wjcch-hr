@@ -266,7 +266,16 @@ def test_effective_day_snapshot(isolated_db):
     rest = X + timedelta(days=2)
     ward.preset(person, rest, "OFF")
     assert (snapshot(conn, person, rest)["kind"], snapshot(conn, person, rest)["segments"]) == ("off", [])
-    assert snapshot(conn, person, X + timedelta(days=3)) is None
+    assert "unscheduled" not in snapshot(conn, person, rest)
+
+    # A day left blank in a month the person is on an effective roster is a day off of that roster.
+    blank = X + timedelta(days=3)
+    assert snapshot(conn, person, blank) == {
+        "employeeId": person, "date": blank.isoformat(), "versionId": str(ward.version(X)), "departmentId": ward.unit,
+        "monthStart": X.replace(day=1).isoformat(), "kind": "off", "code": None, "name": None, "shiftTypeId": None,
+        "shiftTypeVersionId": None, "segments": [], "unscheduled": True}
+    assert snapshot(conn, person, X.replace(month=X.month + 1)) is None
+    assert snapshot(conn, ward.person(), X) is None
 
     # The same day in another unit's version: the version that took effect last wins, whatever its number.
     other = Ward(conn)
@@ -568,6 +577,94 @@ def test_swap_people_and_dates(isolated_db):
     offered = dates(resting)
     assert [entry["date"] for entry in offered["dates"]] == [swap_day.isoformat()]
     assert offered["dates"][0]["day"]["kind"] == "work"
+
+
+def next_month(day):
+    """A date of next month, so the dates of a test share one month and none is before today."""
+    return (today().replace(day=1) + timedelta(days=40)).replace(day=day)
+
+
+def test_days_left_blank_are_days_off(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    day, other = next_month(10), next_month(13)
+    me, them, resting, idle = org.staff, org.other, ward.person(), ward.person()
+    ward.day_shift(me, day)
+    ward.day_shift(them, other)
+    ward.preset(resting, day, "OFF")
+
+    def people(purpose):
+        return {entry["employeeId"] for entry in check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
+            "action": "swapPeople", "date": day.isoformat(), "purpose": purpose}))["people"]}
+
+    assert {them, resting} <= people("swap") and idle not in people("swap")
+    assert {them, resting} <= people("substitute") and idle not in people("substitute")
+    offered = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
+        "action": "swapDates", "date": day.isoformat(), "targetId": them}))
+    assert [entry["date"] for entry in offered["dates"]] == [other.isoformat()]
+
+    swapped = plan(conn, me, day, them, other)
+    assert swapped["problem"] is None
+    assert [(c["employeeId"], c["date"], c["before"]["kind"], c["before"].get("unscheduled"), c["after"]["kind"],
+             c["after"].get("unscheduled")) for c in swapped["changes"]] == [
+        (me, day.isoformat(), "work", None, "off", True), (them, day.isoformat(), "off", True, "work", None),
+        (me, other.isoformat(), "off", True, "work", None), (them, other.isoformat(), "work", None, "off", True)]
+    quote = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
+        "action": "swapQuote", "date": day.isoformat(), "targetId": them, "targetDate": other.isoformat()}))
+    assert quote["problem"] is None
+    assert [(c["before"]["kind"], c["after"]["kind"]) for c in quote["changes"]] == [
+        ("work", "off"), ("off", "work"), ("off", "work"), ("work", "off")]
+
+    covered = check(conn, "hr.leave_request_request(%s, %s, NULL)", me, Jsonb({
+        "action": "leaveQuote", "startsAt": stamp(at(day, 8)), "endsAt": stamp(at(day, 17)), "substituteId": them}))
+    assert covered["substitute"]["problem"] is None
+    assert [(c["employee"], c["before"]["kind"], c["after"]["kind"]) for c in covered["substitute"]["changes"]] == [
+        (org.name(them), "off", "work")]
+
+
+def test_apply_fills_and_clears_days_left_blank(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    day, other = next_month(10), next_month(13)
+    me, them = org.staff, org.other
+    ward.preset(me, day, "A")
+    ward.shift(them, other, (at(other, 22), at(other, 30)))
+    old = ward.version(day)
+    before = content(conn, old)
+    case = a_case(conn, me, ward.unit, "shift_swap")
+    apply(conn, case, ward.author, plan(conn, me, day, them, other)["changes"])
+
+    (_, _, superseded, _), (new, _, effective, source) = versions(conn, ward.unit, day.replace(day=1))
+    assert (superseded, effective, source) == ("superseded", "effective", case)
+    assert content(conn, old) == before
+    after = content(conn, new)
+    assert set(after) == {(them, day), (me, other)}
+    assert after[(them, day)][:4] == before[(me, day)][:4] and after[(them, day)][5] == []
+    assert after[(me, other)][:4] == before[(them, other)][:4]
+    assert after[(me, other)][5] == before[(them, other)][5] == [[at(other, 22), at(other, 30)]]
+    assert snapshot(conn, me, day)["unscheduled"] is True and snapshot(conn, them, other)["unscheduled"] is True
+
+
+def test_a_blank_day_given_a_kind_refuses(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    day = next_month(10)
+    me, cover = org.staff, org.other
+    ward.day_shift(me, day)
+    ward.day_shift(cover, next_month(11))
+    changes = check(conn, "hr.substitute_plan(%s, %s, %s)", me, Jsonb({"date": day.isoformat()}), cover)["changes"]
+    conn.execute("INSERT INTO hr.roster_day(version_id, employee_id, work_date, day_kind) VALUES (%s, %s, %s, 'off')",
+                 (ward.version(day), cover, day))
+    assert refused(conn, a_case(conn, me, ward.unit), ward.author, changes) == "班表已異動，請退回申請人。"
+    conn.execute("DELETE FROM hr.roster_day WHERE version_id = %s AND employee_id = %s AND work_date = %s",
+                 (ward.version(day), cover, day))
+    apply(conn, a_case(conn, me, ward.unit), ward.author, changes)
+    taken = snapshot(conn, cover, day)
+    assert taken["kind"] == "work" and "unscheduled" not in taken
+    assert spans(taken) == [(at(day, 8), at(day, 12)), (at(day, 13), at(day, 17))]
 
 
 def test_my_work_days(isolated_db):

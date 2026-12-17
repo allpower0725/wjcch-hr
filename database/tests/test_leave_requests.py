@@ -133,9 +133,22 @@ def test_leave_quote_counts_work_time_only(isolated_db):
     assert quoted(quote(conn, person, at(rest, 0), at(after, 17))) == (
         840, [(night.isoformat(), 360, False), (after.isoformat(), 480, True)], [])
 
-    outside = after + timedelta(days=1)
-    assert quoted(quote(conn, person, at(after, 13), at(outside, 17))) == (
-        240, [(after.isoformat(), 240, False)], [outside.isoformat()])
+
+def test_leave_quote_skips_days_left_blank(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    month = (today().replace(day=1) + timedelta(days=40)).replace(day=1)
+    first, blank, last = (month + timedelta(days=offset) for offset in (9, 10, 11))
+    ward.day_shift(person, first)
+    ward.day_shift(person, last)
+    assert quoted(quote(conn, person, at(first, 8), at(last, 17))) == (
+        960, [(first.isoformat(), 480, True), (last.isoformat(), 480, True)], [])
+    assert quoted(quote(conn, person, at(blank, 8), at(blank, 17))) == (0, [], [])
+    following = (month + timedelta(days=40)).replace(day=1)
+    assert quoted(quote(conn, person, at(last, 13), at(following, 17))) == (
+        240, [(last.isoformat(), 240, False)], [following.isoformat()])
+    assert quoted(quote(conn, ward.person(), at(first, 8), at(first, 17))) == (0, [], [first.isoformat()])
 
 
 def leave(conn, actor, action, switch=None, **fields):
@@ -175,7 +188,6 @@ def test_submit_checks_the_rules(isolated_db):
         "status": 422, "error": "請以半小時為單位選擇時間。"}
     failed("請以半小時為單位選擇時間。", starts=at(day, 8, 15))
     failed("結束時間要晚於開始時間。", ends=at(day, 8))
-    failed("請假期間有尚未生效的班表。", ends=at(day + timedelta(days=1), 12))
     early = today() - timedelta(days=8)
     ward.day_shift(org.staff, early)
     failed("只能補申請 7 天內的請假。", starts=at(early, 8), ends=at(early, 12), lateReason="忘了申請")

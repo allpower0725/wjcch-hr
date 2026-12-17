@@ -413,3 +413,17 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試為 `database/tests/test_shift_swaps.py`，使用合成資料。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送調班與代班人，不受影響。
 
 回復時先切回不含調班的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-shift-swaps.sql`：拿掉 `roster_version.source_case_id`，刪除 `hr.shift_swap`、調班案件與其關卡、處理紀錄，刪除請假案件上的確認關與同意、不同意紀錄，清掉請假的代班人並恢復「代班人必須為空」，恢復案件、關卡與處理紀錄的限制，重建 `approval_case_open`、`approval_case_review`、`approval_case_view`、`roster_review_access`（`20261210220000`）、`approval_case_request`、`leave_request_request`、`leave_request_detail`、`leave_request_card`、`admin_identity_switch_request`（`20261211200000`）與 `roster_workspace_draft`（`20261204165015`）的原函式，刪除新函式，並刪除 journal 列。調班案件、確認紀錄與代班人會一併刪除，需要保存時先匯出；已由調班或代班產生的生效班表保留，要還原班表另列清單處理。
+
+## 未排的日子視為休假
+
+`20261217160000_count_blank_roster_days_as_off` migration 讓調班、代班與請假把已生效班表上沒有排班的日子（未排）當作休假。各單位的班表只記上班的日子、休息日留白，原本這些日子被當成「沒有已生效班表」，因此找不到調班對象與代班人，請假跨過休息日也會被擋下。migration 只取代函式，不異動資料表、欄位、索引、限制或權限，也不寫入任何資料；`CREATE OR REPLACE` 保留各函式的擁有者與權限。
+
+- `hr.roster_effective_day`：沒有那天的班、但本人在那個月的已生效班表上有任何一天時，回傳該版本中標示 `unscheduled` 的休假日；整個月都不在已生效班表上時仍為 NULL。
+- `hr.roster_day_content`：比對快照時多比 `unscheduled`，送出後主管把未排的日子改成休假類型時視為原班已異動。
+- `hr.roster_case_apply`：核准時，換入未排日子的人新增那一班（含自訂時段），換出的人那天刪除、回到未排，不另寫休假類型。
+- `hr.shift_swap_request`：找同仁改為那個月在已生效班表上的在職同仁；找代班人時只列那天休假或未排的人。
+- `hr.leave_quote`：只有不在任何已生效班表月份內的日子算缺班表。
+
+資料庫測試在 `database/tests/test_shift_swaps.py` 與 `database/tests/test_leave_requests.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal；網頁不需改版。
+
+回復時以 `psql -1` 執行 `database/tools/rollback-blank-roster-days.sql`，把五個函式還原為 `20261216120000`（前四個）與 `20261211200000`（`leave_quote`）的版本，並刪除 journal 列；不刪除任何資料。已核准的調班或代班產生的生效班表保留；用到未排日子、尚未核准的申請在核准時會因原班已異動而無法核准，需退回申請人。若也要回復調班，先執行這支再執行 `rollback-shift-swaps.sql`。
