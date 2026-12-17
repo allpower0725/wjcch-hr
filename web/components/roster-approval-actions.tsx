@@ -256,7 +256,7 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
         const stepLabel = approvalStepLabel(step, aggregation)
         return <li key={step.position} className={styles.step} aria-current={current ? "step" : undefined}>
           <div className={styles.stepBody}>
-            <strong>{step.units.join("、")}</strong>
+            {step.units?.length ? <strong>{step.units.join("、")}</strong> : null}
             <p>{person}</p>
             <p className={styles.meta}>{stepLabel}</p>
           </div>

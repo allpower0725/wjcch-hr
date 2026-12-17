@@ -67,7 +67,8 @@ export type ApprovalStep = {
   title: string | null
   action: HospitalAction | "decide" | "confirm"
   status: string
-  units: string[]
+  /** The names of the step's units; null when none of them can be found any more. */
+  units: string[] | null
   departmentIds?: number[]
   roles?: string[]
   current?: boolean
