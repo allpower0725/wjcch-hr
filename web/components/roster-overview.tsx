@@ -15,7 +15,7 @@ import panel from "./roster-workspace.module.css"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false, ownId }: {
   date: string
   today: string
   people: RosterViewPerson[]
@@ -24,6 +24,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   navigationPending: boolean
   selectDate(date: string): void
   showEffect?: boolean
+  /** Whose row to mark as the viewer's own, in red with 「我」. */
+  ownId?: number
 }) {
   const week = weekDates(date)
   const previous = offsetDate(date, -7)
@@ -61,8 +63,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
             </th>
           ))}</tr></thead>
           <tbody>{people.map((person) => (
-            <tr key={person.employeeId}>
-              <th scope="row">{person.name}</th>
+            <tr key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
+              <th scope="row">{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</th>
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
                 return <td key={day} data-current={day === date}>{rosterEntrySummary(entry, shifts)}
@@ -74,6 +76,17 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
         </table>
       </div>
     </section>
+  )
+}
+
+/** What the month calendar's tracks mean: the viewer's own shifts, colleagues', and, where drafts show, those not yet in force. */
+export function RosterOwnLegend({ own = true, showEffect = false }: { own?: boolean; showEffect?: boolean }) {
+  return (
+    <p className={styles.ownLegend} aria-hidden="true">
+      {own && <span><span className={styles.ownSwatch} data-own="true" />我的班</span>}
+      <span><span className={styles.ownSwatch} />{own ? "同事的班" : "排班時段"}</span>
+      {showEffect && <span><span className={styles.ownSwatch} data-effective="false" />尚未生效</span>}
+    </p>
   )
 }
 

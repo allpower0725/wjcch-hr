@@ -3,7 +3,7 @@ import test from "node:test"
 
 import { workWindow, groupRosterDays } from "./roster-calendar"
 import type { RosterDay } from "./roster-draft"
-import { effectiveDays, mergeUnitDays, rosterEffectLabel, rosterMemberStatusLabel } from "./roster-view"
+import { effectiveDays, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, workingCount } from "./roster-view"
 
 const day = (employeeId: number, date: string, effective?: boolean, note: string | null = null): RosterDay => ({
   employeeId, date, code: "D", note, kind: "work", effective,
@@ -38,4 +38,28 @@ test("roster status labels say plainly whether a schedule is in force", () => {
   assert.deepEqual(["draft", "submitted", "returned", "effective"].map((status) =>
     rosterMemberStatusLabel(status as Parameters<typeof rosterMemberStatusLabel>[0])),
   ["未送出", "已送出・尚未生效", "已退回", "已生效"])
+})
+
+test("ownFirst puts the viewer first and keeps everyone else in order", () => {
+  const people = [{ employeeId: 3, name: "C" }, { employeeId: 1, name: "A" }, { employeeId: 2, name: "B" }]
+  assert.deepEqual(ownFirst(people, 2).map((person) => person.employeeId), [2, 3, 1])
+  assert.deepEqual(ownFirst(people, 9).map((person) => person.employeeId), [3, 1, 2])
+  assert.deepEqual(ownFirst(people, undefined).map((person) => person.employeeId), [3, 1, 2])
+  assert.deepEqual(people.map((person) => person.employeeId), [3, 1, 2])
+})
+
+test("workingCount counts only people who work that day, not days off or blank days", () => {
+  const off: RosterDay = { employeeId: 2, date: "2026-12-01", code: "OFF", note: null, kind: "off", segments: [] }
+  const days = groupRosterDays([day(1, "2026-12-01", true), off, day(3, "2026-12-02", false)])
+  const people = [{ employeeId: 1 }, { employeeId: 2 }, { employeeId: 3 }]
+  assert.equal(workingCount(people, days, "2026-12-01"), 1)
+  assert.equal(workingCount(people, days, "2026-12-02"), 1)
+  assert.equal(workingCount(people, days, "2026-12-03"), 0)
+})
+
+test("ownDayLabel reads the viewer's own day aloud, marking shifts not yet in force when asked", () => {
+  assert.equal(ownDayLabel(day(1, "2026-12-01", true), true), "我上班 08:00–16:00")
+  assert.equal(ownDayLabel(day(1, "2026-12-01", false), true), "我上班 08:00–16:00（尚未生效）")
+  assert.equal(ownDayLabel(day(1, "2026-12-01", false), false), "我上班 08:00–16:00")
+  assert.equal(ownDayLabel(undefined, true), "我休假")
 })

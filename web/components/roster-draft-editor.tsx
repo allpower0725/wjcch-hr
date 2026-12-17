@@ -14,7 +14,7 @@ import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { ArrowLeftRight, ArrowRight, BadgeCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Download, Eraser, List, Plus, RotateCcw, Save, Trash2, User, Users, X } from "lucide-react"
+  CircleAlert, Download, Eraser, List, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
@@ -25,11 +25,11 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
-import { effectiveDays, mergeUnitDays, rosterMemberStatusLabel, type RosterPeopleScope, type RosterUnitView } from "../lib/roster-view"
+import { effectiveDays, mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { LoadingFeedback } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter } from "./roster-approval-actions"
-import { RosterDateDetails, RosterMonthlyHours, RosterTimeTrack, RosterWeek } from "./roster-overview"
+import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
 import { TimeFields } from "./shift-segment-fields"
 import buttons from "./action-button.module.css"
@@ -44,7 +44,7 @@ const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
 
 export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, initialPerson, monthExplicit, initialOverview, peopleScope, unitView }: {
+  initialView, initialDate, initialPerson, monthExplicit, initialOverview, readsUnit, unitView }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -60,7 +60,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   initialPerson?: number
   monthExplicit: boolean
   initialOverview: "month" | "week"
-  peopleScope?: RosterPeopleScope
+  /** Whether the overview reads the whole unit through the read-only unit view, for people who edit only themselves. */
+  readsUnit: boolean
   unitView?: RosterUnitView
 }) {
   const router = useRouter()
@@ -93,11 +94,12 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const saving = writeMessage !== undefined
   const grouped = useMemo(() => groupRosterDays(current.days), [current.days])
   const editableIds = useMemo(() => people.map((person) => person.employeeId), [people])
-  const shownUnit = peopleScope === "unit" ? unitView : undefined
-  const overviewPeople = shownUnit?.people ?? people
-  // The overview shows colleagues only from the read-only unit view; own days keep notes and the latest saves.
+  // The overview always shows the whole unit with the viewer first; colleagues the viewer cannot edit come from the
+  // read-only unit view, and own days keep notes and the latest saves.
+  const overviewPeople = useMemo(() => ownFirst(unitView?.people ?? people, viewerId), [unitView, people, viewerId])
+  const viewerShown = overviewPeople.some((person) => person.employeeId === viewerId)
   const overviewGrouped = useMemo(() => groupRosterDays(effectiveDays(
-    mergeUnitDays(current.days, shownUnit?.days, editableIds), onlyEffective)), [current.days, shownUnit, editableIds, onlyEffective])
+    mergeUnitDays(current.days, unitView?.days, editableIds), onlyEffective)), [current.days, unitView, editableIds, onlyEffective])
   const hoursGrouped = useMemo(() => onlyEffective ? groupRosterDays(effectiveDays(current.days, true)) : grouped,
     [onlyEffective, current.days, grouped])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
@@ -126,7 +128,6 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
     if (nextView === "edit" && overview === "week") query.set("overview", "week")
     if (employeeId) query.set("person", String(employeeId))
-    if (peopleScope === "unit") query.set("people", "unit")
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
   }
 
@@ -157,13 +158,6 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     } finally {
       setDownloading(false)
     }
-  }
-
-  function changePeopleScope(value: string | null) {
-    if (monthPending || (value !== "self" && value !== "unit") || value === peopleScope) return
-    const query = new URLSearchParams({ unit: String(unit.id), view: overview, month, date: activeDate })
-    if (value === "unit") query.set("people", "unit")
-    startMonthNavigation(() => router.replace(`/roster?${query}`, { scroll: false }))
   }
 
   function navigate(date: string) {
@@ -334,15 +328,6 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           </div>
           {!editMode && (
             <div className={styles.overviewFilters}>
-              {peopleScope && <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="人員範圍"
-                value={peopleScope} onValueChange={changePeopleScope}>
-                <SegmentedControlItem value="self">
-                  <User className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>只看自己</span>
-                </SegmentedControlItem>
-                <SegmentedControlItem value="unit">
-                  <Users className={styles.filterIcon} size={18} aria-hidden="true" /><span className={styles.filterText}>全單位</span>
-                </SegmentedControlItem>
-              </SegmentedControl>}
               <SegmentedControl className={`${styles.switch} ${styles.filterSwitch}`} aria-label="班次範圍"
                 value={onlyEffective ? "effective" : "all"} onValueChange={(value) => {
                   if (value === "all" || value === "effective") setOnlyEffective(value === "effective")
@@ -359,7 +344,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                 <Download size={18} aria-hidden="true" /><span className={styles.downloadText}>班表下載</span>
               </Button>}
               <p className={styles.overviewNote}>班表一覽含尚未生效的草稿與送審中班表，出勤以已生效班表為準。</p>
-              {peopleScope === "unit" && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
+              {readsUnit && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
               {downloadError && <p className={`notice error ${styles.downloadError}`} role="alert">{downloadError}</p>}
             </div>
           )}
@@ -399,7 +384,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             </div>
           )}
           {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-            navigationPending={monthPending} selectDate={navigate} showEffect /> : (
+            navigationPending={monthPending} selectDate={navigate} showEffect ownId={viewerId} /> : (
             <Calendar key={batch ?? view} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={datesValue} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false}
               unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : undefined}
@@ -408,12 +393,15 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                 <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
                 <CalendarWeeks>{(cell) => {
                   const entry = personDays?.get(cell.date)
-                  const count = editMode ? 0 : overviewPeople.filter((person) => overviewGrouped.get(person.employeeId)?.has(cell.date)).length
-                  const lanes = editMode ? [] : overviewPeople.map((person) => workWindow(overviewGrouped.get(person.employeeId), cell.date, 0, dayMinutes))
-                    .filter((slots) => slots.length)
+                  const count = editMode ? 0 : workingCount(overviewPeople, overviewGrouped, cell.date)
+                  const lanes = editMode ? [] : overviewPeople.map((person) => ({
+                    own: person.employeeId === viewerId,
+                    slots: workWindow(overviewGrouped.get(person.employeeId), cell.date, 0, dayMinutes),
+                  })).filter((lane) => lane.slots.length)
+                  const self = viewerShown ? `${ownDayLabel(overviewGrouped.get(viewerId)?.get(cell.date), true)}，` : ""
                   return (
                     <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${count}/${overviewPeople.length} 人已填，${lanes.length} 人排定工作時段`}`}>
+                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${self}${count}/${overviewPeople.length} 人上班`}`}>
                       <span className={styles.dayContent}>
                         <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
                         {editMode ? <>
@@ -426,8 +414,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
                             {draft ? <>{count}<span className={styles.dayCountTotal}>/{overviewPeople.length}</span></> : "—"}
                           </span>
                           <span className={styles.dayTracks} aria-hidden="true">
-                            {lanes.slice(0, 4).map((slots, index) =>
-                              <RosterTimeTrack key={index} slots={slots} start={0} end={dayMinutes} showEffect />,
+                            {lanes.slice(0, 4).map((lane, index) =>
+                              <RosterTimeTrack key={index} slots={lane.slots} start={0} end={dayMinutes} showEffect own={lane.own} />,
                             )}
                           </span>
                         </>}
@@ -438,6 +426,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
               </CalendarGrid>
             </Calendar>
           )}
+          {!editMode && !weekly && draft && <RosterOwnLegend own={viewerShown} showEffect />}
           {batch && (
             <div className={styles.batchPanel}>
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
@@ -479,7 +468,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
         </section>
         {!editMode && <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} personStatus={(person) => {
+          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} ownId={viewerId}
+          countText={draft ? `${workingCount(overviewPeople, overviewGrouped, activeDate)}/${overviewPeople.length} 人上班` : undefined}
+          personStatus={(person) => {
             const member = approval?.members?.[person.employeeId]
             return member ? rosterMemberStatusLabel(member.status) : undefined
           }} />}

@@ -10,6 +10,12 @@
   --paper: #f4f8fd;
   --white: #fff;
   --line: #cfdfed;
+  /* The viewer's own shifts on roster calendars: a soft coral red, a deeper shade for text and a pale tint. */
+  --own: #cf5c55;
+  --own-text: #b94a43;
+  --own-tag-text: #a8433c;
+  --own-pale: #fbeceb;
+  --own-light: #efc2be;
   --focus: #326aab;
   --radius: 22px;
   --text-small: 1rem;

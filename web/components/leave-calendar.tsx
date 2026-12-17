@@ -8,13 +8,12 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react"
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
-import {
-  dateWeekday, dayMinutes, groupRosterDays, offsetMonth, rangeLabel, rosterDateLabel, segmentRanges, workWindow,
-} from "../lib/roster-calendar"
+import { dateWeekday, dayMinutes, groupRosterDays, offsetMonth, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { validRosterMonth } from "../lib/roster-draft"
+import { ownDayLabel, ownFirst, workingCount } from "../lib/roster-view"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback } from "./loading-state"
-import { RosterDateDetails, RosterTimeTrack } from "./roster-overview"
+import { RosterDateDetails, RosterOwnLegend, RosterTimeTrack } from "./roster-overview"
 import panel from "./roster-workspace.module.css"
 import roster from "./roster-draft.module.css"
 import look from "./punch-corrections.module.css"
@@ -40,8 +39,7 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
   const viewerId = unit?.viewerId
   const grouped = useMemo(() => groupRosterDays(unit?.days ?? []), [unit])
   // The viewer comes first, in the day's tracks and in its list.
-  const people = useMemo(() => [...unit?.people ?? []].sort((first, second) =>
-    Number(second.employeeId === viewerId) - Number(first.employeeId === viewerId)), [unit, viewerId])
+  const people = useMemo(() => ownFirst(unit?.people ?? [], viewerId), [unit, viewerId])
   const previous = offsetMonth(month, -1)
   const next = offsetMonth(month, 1)
 
@@ -99,13 +97,12 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
             <CalendarGrid className={roster.calendar} aria-label={`${month} 單位班表`}>
               <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
               <CalendarWeeks>{(cell) => {
-                const working = people.filter((person) => grouped.get(person.employeeId)?.get(cell.date)?.kind === "work").length
+                const working = workingCount(people, grouped, cell.date)
                 const lanes = people.map((person) => ({
                   own: person.employeeId === viewerId,
                   slots: workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes),
                 })).filter((lane) => lane.slots.length)
-                const mine = viewerId === undefined ? undefined : grouped.get(viewerId)?.get(cell.date)
-                const self = mine?.kind === "work" ? `我上班 ${segmentRanges(mine.segments).map(rangeLabel).join("、")}` : "我休假"
+                const self = ownDayLabel(viewerId === undefined ? undefined : grouped.get(viewerId)?.get(cell.date), false)
                 return (
                   <CalendarDay value={cell.date} className={roster.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
                     aria-label={`${rosterDateLabel(cell.date)}，${self}，${working}/${people.length} 人上班`}>
@@ -125,15 +122,12 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
               }}</CalendarWeeks>
             </CalendarGrid>
           </Calendar>
-          <p className={styles.legend} aria-hidden="true">
-            <span className={styles.swatch} data-own="true" />我的班
-            <span className={styles.swatch} />同事的班
-          </p>
+          <RosterOwnLegend />
         </> : <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>目前沒有可顯示的單位班表。</p></div>}
       </section>
       {unit && <RosterDateDetails date={date} people={people} days={grouped} shifts={unit.shifts} weekly={false} draftAvailable
         viewerId={unit.viewerId} ownId={unit.viewerId}
-        countText={`${people.filter((person) => grouped.get(person.employeeId)?.get(date)?.kind === "work").length}/${people.length} 人上班`} />}
+        countText={`${workingCount(people, grouped, date)}/${people.length} 人上班`} />}
     </div>
   )
 }
