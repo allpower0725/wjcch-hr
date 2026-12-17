@@ -330,6 +330,27 @@ def test_leaves_lists_the_month(isolated_db):
     assert (quote_result["minutes"], quote_result["late"]) == (480, False)
 
 
+def test_leaves_lists_the_days_leave_can_start(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    early, first = today() - timedelta(days=8), today() - timedelta(days=7)
+    day, night, rest, blank = (today() + timedelta(days=offset) for offset in (1, 2, 3, 4))
+    later = (today().replace(day=1) + timedelta(days=62)).replace(day=3)
+    for shift_day in (early, first, day, later):
+        org.ward.day_shift(org.staff, shift_day)
+    org.ward.shift(org.staff, night, (at(night, 22), at(night, 30)))
+    org.ward.preset(org.staff, rest, "R")
+    result = leave(conn, org.staff, "leaves", month=first.strftime("%Y-%m"))
+    days = {item["date"]: item for item in result["leaveDays"]}
+    assert list(days) == [first.isoformat(), day.isoformat(), night.isoformat(), later.isoformat()]
+    assert blank.isoformat() not in days and rest.isoformat() not in days
+    assert [(when(s["start"]), when(s["end"])) for s in days[day.isoformat()]["segments"]] == [
+        (at(day, 8), at(day, 12)), (at(day, 13), at(day, 17))]
+    assert days[day.isoformat()]["day"]["kind"] == "work"
+    assert [(when(s["start"]), when(s["end"])) for s in days[night.isoformat()]["segments"]] == [
+        (at(night, 22), at(night, 30))]
+
+
 def test_final_approval_rechecks_the_annual_balance(isolated_db):
     conn = isolated_db
     org = Org(conn)
