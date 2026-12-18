@@ -5,6 +5,7 @@ import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
 import { AnimatedMain } from "../../components/animated-main"
+import { AttentionSeen } from "../../components/home-attention"
 import { HospitalCalendar } from "../../components/hospital-calendar"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
@@ -13,7 +14,7 @@ import { calendarFeature } from "../../lib/features"
 import { initialCalendarDate, validCalendarDate, validCalendarMonth } from "../../lib/hospital-calendar"
 import { readCalendar } from "../../lib/hospital-calendar-db"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
-import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
+import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate } from "../../lib/roster-draft"
 import styles from "../../components/roster-workspace.module.css"
 
@@ -54,6 +55,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             : <HospitalCalendar key={calendar.month} overview={calendar}
               selectedDate={initialCalendarDate(calendar.month, calendar.today,
                 typeof requestedDate === "string" ? requestedDate : undefined)} />}
+          {/* Opening the calendar clears its 關注標籤 on the home page, for the actual sign-in. */}
+          {!("error" in calendar) && canUseRosterDrafts(mode) && <AttentionSeen feature="calendar" />}
         </div>
       </AnimatedMain>
     </AppShell>

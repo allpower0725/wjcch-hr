@@ -342,6 +342,19 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 資料庫測試為 `database/tests/test_home_layout.py`，使用合成資料。回復時先切回不含首頁排序的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-home-layout.sql`：刪除兩個函式、`hr.home_layout` 與 journal 列。儲存的順序只是顯示偏好，需要保存時先匯出；回復後首頁回到預設順序。
 
+## 首頁關注標籤
+
+`20261218180000_add_home_attention_counts` migration 計算首頁「主管簽核」以外各卡片的關注標籤件數，並記錄員工上次開啟全院行事曆的時間。除 journal 列外不寫入任何資料；件數規則見 [開發規範 §2.4](../docs/development-requirements.md#24-行動優先與共用介面)。
+
+- 資料表 `hr.home_feature_seen`（啟用 RLS）：每位員工每個功能一列，主鍵為 (`employee_id`, `feature`)，`feature` 目前只限 `calendar`，另記 `seen_at`。員工列刪除時一併刪除。
+- `hr.home_attention_counts(個人員工, 登入員工, 截止日)`：內部函式，只讀取，回傳 `{ corrections?, leave?, roster?, profile?, calendar?, "admin/punch-roster"?, "admin/email-log"? }`。個人員工為空值時不算補打卡、請假/調班與我的班表；登入員工為空值時不算我的資料、全院行事曆與管理卡片；截止日不在 1–31 時不算我的班表。管理卡片只對系統管理者計算。
+- `hr.my_home_attention(登入雜湊, 截止日, 含個人卡片)`：`STABLE`、`SECURITY DEFINER`，依實際登入計算，未登入回傳 401。有身分切換時網頁傳入「不含個人卡片」，改由身分切換計算。
+- `hr.my_calendar_seen(登入雜湊)`：`SECURITY DEFINER`，把登入者本人的行事曆開啟時間更新為現在（時間只往後），未登入回傳 401。
+- `hr.admin_identity_switch_request` 新增唯讀動作 `homeAttention`：依驗收對象計算補打卡、請假/調班與我的班表，其他動作不變。
+- 權限：資料表與三個新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再只授予 `hr_web_pilot` `hr.my_home_attention` 與 `hr.my_calendar_seen` 的 EXECUTE。
+
+資料庫測試為 `database/tests/test_home_attention.py`，使用合成資料。回復時先切回不含各卡片標籤的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-home-attention.sql`：移除身分切換的 `homeAttention` 動作、刪除三個函式、`hr.home_feature_seen` 與 journal 列。開啟時間只用來計算標籤，回復後不需保存。
+
 ## 組織架構
 
 `20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。

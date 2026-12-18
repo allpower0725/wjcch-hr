@@ -95,7 +95,7 @@ export function LineEntry({ scenario, feature, database = false }: { scenario: s
 }
 
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showEmployeeMaintenance = false, showAdminTools = false, identitySwitch, announcements, homeLayout = {} }: {
+  showEmployeeMaintenance = false, showAdminTools = false, showAttention = false, identitySwitch, announcements, homeLayout = {} }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
@@ -103,6 +103,8 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   showRosterApproval?: boolean
   showEmployeeMaintenance?: boolean
   showAdminTools?: boolean
+  /** Whether the cards read their 關注標籤: only where the counts can be read. */
+  showAttention?: boolean
   identitySwitch?: IdentitySwitchView
   announcements?: HomeAnnouncements
   homeLayout?: HomeLayout
@@ -119,8 +121,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
         <HomeAnnouncementBoard data={announcements} />
-        {/* 關注標籤 are read only when a card that can carry one is shown: for now 主管簽核. */}
-        <HomeAttentionProvider enabled={showRosterApproval}>
+        <HomeAttentionProvider enabled={showAttention}>
           {showRoster && (
             <section className="features" aria-labelledby="personal-title">
               <h2 id="personal-title">個人服務</h2>

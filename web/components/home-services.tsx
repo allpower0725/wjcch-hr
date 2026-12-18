@@ -52,7 +52,7 @@ export function HomeServices({ section, features, saved }: { section: HomeSectio
               render={<PortalLink href={`/${slug}`} prefetch={false} />}>
               <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
               <div>
-                <h3>{feature.title}{count > 0 && <span className="sr-only">{attentionText(count)}</span>}</h3>
+                <h3>{feature.title}{count > 0 && <span className="sr-only">{attentionText(count, slug as AttentionSlug)}</span>}</h3>
                 <p>{feature.description}</p>
               </div>
               <ArrowRight size={18} className="feature-arrow" aria-hidden="true" />

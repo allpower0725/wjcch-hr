@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { approvalsAttention, attentionText, parseHomeAttention } from "./home-attention"
+import { approvalsAttention, attentionText, parseHomeAttention, pickSwitched } from "./home-attention"
 
 test("主管簽核 counts what its four tabs count", () => {
   assert.equal(approvalsAttention({
@@ -26,6 +26,23 @@ test("parses only known non-negative counts", () => {
   for (const value of [null, undefined, "approvals", 3, [5]]) assert.deepEqual(parseHomeAttention(value), {})
 })
 
+test("parses every card that can carry a label", () => {
+  const all = {
+    approvals: 1, profile: 2, corrections: 3, leave: 4, roster: 5, calendar: 6, "admin/punch-roster": 7,
+    "admin/email-log": 8,
+  }
+  assert.deepEqual(parseHomeAttention({ ...all, attendance: 9, "org-chart": 1, status: 401, error: "請重新登入。" }), all)
+  assert.deepEqual(parseHomeAttention({ status: 401, error: "請重新登入。" }), {})
+})
+
+test("an identity switch answers only for its own cards", () => {
+  assert.deepEqual(pickSwitched({ corrections: 2, leave: 0, roster: 1, profile: 4, calendar: 3 }),
+    { corrections: 2, leave: 0, roster: 1 })
+  assert.deepEqual(pickSwitched({}), {})
+})
+
 test("names the count for screen readers", () => {
   assert.equal(attentionText(12), "，待處理 12 件")
+  assert.equal(attentionText(3, "leave"), "，待處理 3 件")
+  assert.equal(attentionText(2, "calendar"), "，有 2 項更新")
 })

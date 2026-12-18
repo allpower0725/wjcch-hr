@@ -33,6 +33,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
           identitySwitch={switchView} showAdminTools={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
           showRosterApproval={Boolean(canReview)} showEmployeeMaintenance={showEmployeeMaintenance}
+          showAttention={canUseRosterDrafts(mode)}
           announcements={announcements} homeLayout={homeLayout} />
       : <PortalEntry database hosted={hosted} />
   }

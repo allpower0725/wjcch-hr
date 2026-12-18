@@ -49,3 +49,22 @@ export function HomeAttentionProvider({ enabled, children }: { enabled: boolean;
 }
 
 export const useHomeAttention = () => useContext(AttentionContext)
+
+/**
+ * Tells the server that the page behind a card counting what changed since it was last opened (for now 全院行事曆) has
+ * been opened, so its label is gone on the way back. Sent once, at low priority, and finished even if the page is left
+ * at once; a failure only leaves the label as it was.
+ */
+export function AttentionSeen({ feature }: { feature: "calendar" }) {
+  useEffect(() => {
+    fetch("/api/home-attention", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seen: feature }),
+      keepalive: true,
+      priority: "low",
+    }).catch(() => undefined)
+  }, [feature])
+  return null
+}
