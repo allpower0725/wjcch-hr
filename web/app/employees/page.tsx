@@ -9,7 +9,7 @@ import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { readEmployeeList } from "../../lib/employee-maintenance-db"
-import { employeeMaintenanceFeature, punchRosterFeature } from "../../lib/features"
+import { emailLogFeature, employeeMaintenanceFeature, punchRosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../lib/roster-db"
 import styles from "../../components/roster-workspace.module.css"
@@ -29,9 +29,9 @@ export default async function EmployeeMaintenancePage({ searchParams }: PageProp
   if ("error" in overview && overview.status === 403) notFound()
   if ("error" in overview && overview.status === 401) return <PortalEntry feature={employeeMaintenanceFeature} database hosted={hosted} />
 
-  // 卡機名單查核 links here to open an employee or search a name, with the back button returning to the check.
+  // 卡機名單查核 and 發信紀錄 link here to open an employee or search a name, with the back button returning to them.
   const { employee, q, from } = await searchParams
-  const fromCheck = from === "punch-roster"
+  const returnTo = from === "punch-roster" ? punchRosterFeature : from === "email-log" ? emailLogFeature : null
   const employeeId = typeof employee === "string" && /^[1-9][0-9]{0,9}$/.test(employee) && Number(employee) <= 2147483647
     ? Number(employee) : undefined
   const query = typeof q === "string" ? q.trim().slice(0, 50) || undefined : undefined
@@ -41,8 +41,8 @@ export default async function EmployeeMaintenancePage({ searchParams }: PageProp
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href={fromCheck ? `/${punchRosterFeature.slug}` : "/"} />}
-              aria-label={fromCheck ? `返回${punchRosterFeature.title}` : "返回工作台"}>
+            <Button className={styles.back} render={<PortalLink href={returnTo ? `/${returnTo.slug}` : "/"} />}
+              aria-label={returnTo ? `返回${returnTo.title}` : "返回工作台"}>
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
             <h1 className={styles.title}>{employeeMaintenanceFeature.title}</h1>

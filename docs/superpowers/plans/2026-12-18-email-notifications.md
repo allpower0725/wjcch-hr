@@ -271,3 +271,40 @@
   4. 其他七種信件以本機 `.local/email-outbox/` 的預覽核對版面。
 
   附上實際套用的環境、資料庫異動與結果。
+
+## 第二步：發信紀錄
+
+使用者確認的做法：系統管理者在首頁「管理服務」開啟「發信紀錄」，觀察寄送結果並可「立即檢查」。依實際登入判斷，身分切換不影響。
+
+### Task 5: 讀取發信紀錄的資料庫函式
+
+**Files:**
+- Create: `database/migrations/20261218150000_add_email_log.sql`
+- Create: `database/tools/rollback-email-log.sql`
+- Modify: `database/tools/rollback-email-notifications.sql`（註明先執行 rollback-email-log.sql）
+- Test: `database/tests/test_email_log.py`
+
+**Interfaces:**
+- Produces: `hr.admin_email_log(p_login bytea, p_filter jsonb) RETURNS jsonb`，`p_filter` 為 `{part: all|messages, status: all|sent|failed, before: 數字字串|null}`。`part='all'` 回傳 `checkedAt`、`today{sent,failed}`、`runs`（最近 24 次）、`messages`、`nextCursor`、`missing`；`part='messages'` 只回傳 `messages` 與 `nextCursor`。未登入 401、非系統管理者 403、篩選錯誤 400。
+- Consumes: Task 1 的 `hr.email_run`、`hr.email_message`、`hr.email_notification`、`hr.email_due_items()`；立即檢查沿用 `hr.email_dispatch_begin`。
+
+- [x] **Step 1: 測試**：權限與篩選檢查、兩種 part 的鍵、檢查紀錄與信件與事項、24 次上限、每頁 50 封與游標、重試後的事項歸屬、未留信箱的人、函式屬性與權限（只授權 `hr_web_pilot`）。
+- [x] **Step 2: 實作並套用本機** `wjcch_db_test`，`test_email_log.py` 與全套資料庫測試通過。
+
+### Task 6: 發信紀錄頁面
+
+**Files:**
+- Create: `web/lib/email-log.ts`、`web/lib/email-log.test.ts`、`web/lib/email-log-db.ts`
+- Create: `web/app/api/admin/email-log/route.ts`（POST：`log`、`messages`、`check`）
+- Create: `web/app/admin/email-log/page.tsx`、`web/components/email-log.tsx`、`web/components/email-log.module.css`、`web/components/email-log-art.tsx`
+- Modify: `web/lib/email-sender.ts`（共用 `dispatchMailer`）、`web/app/api/cron/email-notifications/route.ts`、`web/lib/email-notifications.ts`（匯出 `emailCards`、`emailCardLabels`）、`web/lib/features.ts`、`web/components/portal.tsx`、`web/components/feature-icons.ts`、`web/app/employees/page.tsx`（`from=email-log` 返回）
+
+- [x] **Step 1: 單元測試**：請求解析、台北時間、檢查方式與結果文字、重試文字。
+- [x] **Step 2: 介面**：摘要卡（今日寄出大字、失敗與未留信箱、最近一次檢查、信封插圖）、立即檢查與結果對話框、檢查紀錄（預設收合）、發信清單（全部／已寄出／失敗、載入更多、展開信中事項）、未留電子郵件。按鈕依 §2.5，動效以 GSAP 並支援減少動態。
+- [x] **Step 3: 驗證**：`npm.cmd test`、`typecheck`、`build`；本機以合成資料在 320 px、200% 文字與鍵盤操作核對，立即檢查寫入本機 outbox；清除合成資料。
+
+### Task 7: 正式環境上線
+
+- [ ] **Step 1**：`apply_migration` 套用 `20261218150000_add_email_log` 並寫入 journal；比對 `md5(pg_get_functiondef)` 與本機相同，確認 EXECUTE 只授權 `hr_web_pilot`。
+- [ ] **Step 2**：推送 `main`，確認 Vercel production 為 READY。
+- [ ] **Step 3: 交付驗收**：P271 開啟「管理服務 → 發信紀錄」，查看今日的檢查紀錄，按一次「立即檢查」（會真的寄出尚未通知的事項）。

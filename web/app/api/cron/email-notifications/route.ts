@@ -1,9 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto"
-import { resolve } from "node:path"
 import { NextRequest, NextResponse } from "next/server"
 import { runEmailDispatch, type Mailer } from "../../../../lib/email-dispatch"
 import { dispatchStore } from "../../../../lib/email-dispatch-db"
-import { gmailConfigured, gmailMailer, outboxMailer } from "../../../../lib/email-sender"
+import { dispatchMailer } from "../../../../lib/email-sender"
 import { localLineTestEnabled } from "../../../../lib/line-test-db"
 
 export const dynamic = "force-dynamic"
@@ -21,12 +20,11 @@ function target(request: NextRequest): Target | null {
   if (process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production" && host
     && process.env.HR_LINE_PILOT_DATABASE_URL && process.env.HR_LINE_PILOT_DATABASE_CA) {
     const origin = `https://${host}`
-    return { mode: "cloud-pilot", origin, mailer: () => gmailMailer(origin) }
+    return { mode: "cloud-pilot", origin, mailer: () => dispatchMailer("cloud-pilot", origin) }
   }
   if (localLineTestEnabled(request.headers.get("host"))) {
     const origin = request.nextUrl.origin
-    return { mode: "local", origin, mailer: () => gmailConfigured() ? gmailMailer(origin)
-      : outboxMailer(resolve("../.local/email-outbox"), origin) }
+    return { mode: "local", origin, mailer: () => dispatchMailer("local", origin) }
   }
   return null
 }

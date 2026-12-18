@@ -38,7 +38,8 @@ const kindLabels: Record<EmailItemKind, string> = {
   leave_confirm: "代班待您確認",
   swap_confirm: "調班待您確認",
 }
-const cardTitles: Record<EmailItemKind, string> = {
+/** The short name of each kind, as a card's label in the email and in 發信紀錄. */
+export const emailCardLabels: Record<EmailItemKind, string> = {
   punch_correction: "補打卡", leave: "請假", shift_swap: "調班", profile_change: "個人資料",
   roster_approve: "班表簽核", roster_send: "班表送出", leave_confirm: "代班確認", swap_confirm: "調班確認",
 }
@@ -50,8 +51,10 @@ const sections: { title: string; kinds: EmailItemKind[] }[] = [
 const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
 const font = "'Noto Sans TC','Microsoft JhengHei','PingFang TC','Heiti TC',Arial,sans-serif"
 
-/** One card of the email: a case, or one unit's rosters for a month however many members sent theirs. */
-type Card = { kind: EmailItemKind; path: string; title: string; facts: string[]; note: string | null }
+/** One card of the email: a case, or one unit's rosters for a month however many members sent theirs. `who` is the
+ * applicant and unit, or the unit and month of a roster; the title is the kind's label and who. */
+export type EmailCard = { kind: EmailItemKind; path: string; who: string; title: string; facts: string[]; note: string | null }
+type Card = EmailCard
 
 const text = (value: unknown) => (typeof value === "string" ? value : "")
 const hour = 60 * 60 * 1000
@@ -126,7 +129,8 @@ function noteOf(item: EmailItem) {
   return null
 }
 
-function cardsOf(items: EmailItem[]): Card[] {
+/** The email's cards for these items, in order: 發信紀錄 lists a message's items the same way. */
+export function emailCards(items: EmailItem[]): EmailCard[] {
   const cards: Card[] = []
   const rosters = new Map<string, { card: Card; members: string[] }>()
   for (const item of items) {
@@ -137,14 +141,15 @@ function cardsOf(items: EmailItem[]): Card[] {
       if (known) {
         known.members.push(member)
       } else {
-        const card: Card = { kind: item.kind, path: item.path, title: `${cardTitles[item.kind]} · ${subjectOf(item)}`, facts: [], note: null }
+        const who = subjectOf(item)
+        const card: Card = { kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: [], note: null }
         rosters.set(group, { card, members: [member] })
         cards.push(card)
       }
       continue
     }
     const who = item.kind === "roster_approve" ? subjectOf(item) : `${item.applicant ?? ""}（${item.unit}）`
-    cards.push({ kind: item.kind, path: item.path, title: `${cardTitles[item.kind]} · ${who}`, facts: factsOf(item), note: noteOf(item) })
+    cards.push({ kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: factsOf(item), note: noteOf(item) })
   }
   for (const { card, members } of rosters.values()) card.facts = [`已送出個人班表：${members.join("、")}`]
   return cards
@@ -175,7 +180,7 @@ function groupsOf(cards: Card[]) {
 
 /** The email for one person: every item waiting on them, grouped, with a link to each and the home page QR code. */
 export function composeEmail(batch: EmailBatch, origin: string, now: Date): ComposedEmail {
-  const cards = cardsOf(batch.items)
+  const cards = emailCards(batch.items)
   const subject = subjectFor(batch.items, cards)
   const time = new Date(now.getTime() + 8 * hour).toISOString()
   const checked = `${time.slice(0, 10).replaceAll("-", "/")} ${time.slice(11, 16)}`

@@ -64,6 +64,10 @@ export const punchRosterFeature = {
   slug: "admin/punch-roster", title: "卡機名單查核", description: "比對卡機名單與打卡帳號，列出待處理的異常", icon: "scan", group: "admin",
 } as const
 
+export const emailLogFeature = {
+  slug: "admin/email-log", title: "發信紀錄", description: "查看通知信的寄送結果，或立即檢查並寄出", icon: "mail", group: "admin",
+} as const
+
 export const employeeMaintenanceFeature = {
   slug: "employees", title: "員工資料維護", description: "新增與編輯所屬單位員工的資料", icon: "card", group: "management",
 } as const
@@ -81,7 +85,7 @@ export const features = [
 
 export type Feature = (typeof features)[number] | typeof calendarFeature | typeof orgChartFeature | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
   | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature | typeof employeeMaintenanceFeature
-  | typeof punchRosterFeature
+  | typeof punchRosterFeature | typeof emailLogFeature
 
 export function featureForPath(path: string) {
   if (path === "/calendar") return calendarFeature
@@ -94,6 +98,7 @@ export function featureForPath(path: string) {
   if (path === "/admin/line-bindings") return lineBindingFeature
   if (path === "/admin/feature-access") return featureAccessFeature
   if (path === "/admin/punch-roster") return punchRosterFeature
+  if (path === "/admin/email-log") return emailLogFeature
   return features.find((feature) => path === `/${feature.slug}`)
 }
 

@@ -7,7 +7,7 @@ import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, profileFeature,
-  punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
+  emailLogFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import type { HomeLayout } from "../lib/home-layout"
 import type { HomeAnnouncements } from "../lib/hospital-calendar"
@@ -111,7 +111,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
     ...(showRosterApproval ? [rosterApprovalFeature] : []),
     ...(showEmployeeMaintenance ? [employeeMaintenanceFeature] : []),
     ...(showAdminTools ? [identitySwitchFeature, dataInitializationFeature, shiftTypeSettingsFeature, lineBindingFeature, featureAccessFeature,
-      punchRosterFeature] : []),
+      punchRosterFeature, emailLogFeature] : []),
   ]
   return (
     <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>

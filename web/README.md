@@ -158,6 +158,8 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁。回復時先從 `web/vercel.json` 移除排程並重新部署，再以 `psql -1` 執行 `database/tools/rollback-email-notifications.sql`，發信紀錄會一併刪除。
 
+系統管理者在首頁管理服務的「發信紀錄」（`/admin/email-log`）查看今日寄出與失敗封數、最近 24 次檢查、每封信件與信中事項，以及有待辦卻未留電子郵件的人。「立即檢查」執行一次和排程相同的檢查並真的寄出，記錄執行人；本機同樣寫入 `.local/email-outbox/`。讀取由 `add_email_log` migration 的 `hr.admin_email_log` 提供，只讀資料，限系統管理者。回復時先回復網頁部署，再以 `psql -1` 執行 `database/tools/rollback-email-log.sql`；要連同排程一起移除時，先執行此檔，再執行 `rollback-email-notifications.sql`。
+
 ## 先前的雲端 LIFF 合成資料測試
 
 Vercel 的 `wjcch-hr-liff-test` 是前期使用的獨立測試專案，以下保留歷史驗收方式。當開發用 LIFF 的 Endpoint 設為 [Vercel HTTPS 入口](https://wjcch-hr-liff-test.vercel.app/liff) 時，使用 LINE 開發頻道的管理員或測試者帳號驗收。兩端使用同一 LINE 帳號時，完成一次綁定後都應顯示相同的合成員工帳號。

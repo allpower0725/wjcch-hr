@@ -1,7 +1,7 @@
 import "server-only"
 
 import { mkdir, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import nodemailer from "nodemailer"
 import QRCode from "qrcode"
 import type { Mailer } from "./email-dispatch"
@@ -61,4 +61,10 @@ export function outboxMailer(directory: string, origin: string): Mailer {
       return `outbox:${name}`
     },
   }
+}
+
+/** Production sends by Gmail; a developer's machine sends by Gmail only when the variables are set, else to the outbox. */
+export function dispatchMailer(mode: "cloud-pilot" | "local", origin: string): Mailer {
+  if (mode === "cloud-pilot" || gmailConfigured()) return gmailMailer(origin)
+  return outboxMailer(resolve("../.local/email-outbox"), origin)
 }
