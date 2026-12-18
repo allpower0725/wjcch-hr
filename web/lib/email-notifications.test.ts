@@ -1,0 +1,132 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+
+import { composeEmail, failureReason, qrContentId, type EmailBatch, type EmailItem } from "./email-notifications"
+import { leaveTypeLabels } from "./leave-request"
+
+const origin = "https://hr.example.test"
+const now = new Date("2026-12-18T02:05:00Z")
+
+const item = (fields: Partial<EmailItem> & Pick<EmailItem, "key" | "kind" | "details">): EmailItem => ({
+  caseId: "1", path: "/approvals?type=leave&case=1", applicant: "王小明", unit: "資訊組",
+  submittedAt: "2026-12-17T09:00:00+08:00", ...fields,
+})
+
+const leaveItem = item({
+  key: "case:1:1", kind: "leave", caseId: "1", path: "/approvals?type=leave&case=1",
+  details: { type: "personal", startsAt: "2026-12-25T08:00:00+08:00", endsAt: "2026-12-25T12:00:00+08:00", minutes: 240,
+    late: false, substitute: "李小華" },
+})
+const correctionItem = item({
+  key: "case:2:1", kind: "punch_correction", caseId: "2", path: "/approvals?type=corrections&case=2",
+  details: { date: "2026-12-17", shift: { kind: "work", name: "白班", segments: [
+    { start: "2026-12-17T08:00:00+08:00", end: "2026-12-17T17:00:00+08:00" }] },
+  inAt: "2026-12-17T08:05:00+08:00", outAt: null },
+})
+const swapItem = item({
+  key: "case:3:2", kind: "shift_swap", caseId: "3", path: "/approvals?type=leave&case=3",
+  details: { date: "2026-12-25", targetDate: "2026-12-27", target: "李小華" },
+})
+const profileItem = item({
+  key: "case:4:1", kind: "profile_change", caseId: "4", path: "/approvals?type=profile&case=4", details: { section: "contact" },
+})
+const confirmItem = item({
+  key: "case:5:1", kind: "leave_confirm", caseId: "5", path: "/leave?case=5",
+  details: { shifts: [{ date: "2026-12-25", day: { kind: "work", code: "D", name: "白班",
+    start: "2026-12-25T08:00:00+08:00", end: "2026-12-25T17:00:00+08:00" } }] },
+})
+const rosterSend = (key: string, member: string) => item({
+  key, kind: "roster_send", caseId: null, path: "/approvals?month=2027-01&unit=15#review-stage-title", applicant: member,
+  details: { unitId: 15, month: "2027-01", member },
+})
+const rosterApprove = item({
+  key: "roster_case:9:2", kind: "roster_approve", caseId: "9", path: "/approvals?month=2027-01&case=9&from=inbox",
+  applicant: "陳組長", unit: "護理部", details: { month: "2027-01", units: ["內科病房", "外科病房"] },
+})
+
+const batch = (...items: EmailItem[]): EmailBatch => ({ messageId: "7", to: "head@example.test", name: "林主任", items })
+
+test("uses the item label for a single item", () => {
+  assert.equal(composeEmail(batch(leaveItem), origin, now).subject, "【人資工作台】請假申請待您簽核：王小明")
+  assert.equal(composeEmail(batch(rosterSend("roster_submission:1", "王小明")), origin, now).subject,
+    "【人資工作台】班表待您送出：資訊組 2027 年 1 月")
+  assert.equal(composeEmail(batch(rosterApprove), origin, now).subject, "【人資工作台】班表待您簽核：護理部 2027 年 1 月")
+  assert.equal(composeEmail(batch(confirmItem), origin, now).subject, "【人資工作台】代班待您確認：王小明")
+  const email = composeEmail(batch(leaveItem), origin, now)
+  assert.match(email.text, /^林主任 您好：/)
+  assert.ok(email.text.includes("以下事項等待您處理（台北時間 2026/12/18 10:05）"))
+})
+
+test("counts cards after merging roster submissions", () => {
+  const email = composeEmail(batch(rosterSend("roster_submission:1", "王小明"), correctionItem,
+    rosterSend("roster_submission:2", "李小華"), rosterSend("roster_submission:3", "陳大文")), origin, now)
+  assert.equal(email.subject, "【人資工作台】有 2 件事項待您處理")
+  assert.ok(email.html.includes("王小明、李小華、陳大文"))
+  assert.equal(email.html.split("開啟這件").length - 1, 2)
+})
+
+test("orders the sections", () => {
+  const email = composeEmail(batch(rosterSend("roster_submission:1", "王小明"), confirmItem, leaveItem), origin, now)
+  const positions = ["待您簽核", "待您確認", "待您送出班表"].map((title) => email.html.indexOf(title))
+  assert.ok(positions.every((position) => position >= 0))
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions)
+  const only = composeEmail(batch(confirmItem), origin, now)
+  assert.ok(!only.html.includes("待您簽核") && !only.html.includes("待您送出班表") && only.html.includes("待您確認"))
+})
+
+test("writes each kind's key facts", () => {
+  const leave = composeEmail(batch(leaveItem), origin, now).text
+  for (const fact of ["事假", "12/25（五）08:00–12:00", "4 小時", "李小華"]) assert.ok(leave.includes(fact), fact)
+  assert.ok(composeEmail(batch(swapItem), origin, now).text.includes("12/25（五）王小明 ↔ 12/27（日）李小華"))
+  assert.ok(composeEmail(batch(profileItem), origin, now).text.includes("聯絡方式"))
+  const correction = composeEmail(batch(correctionItem), origin, now).text
+  assert.ok(correction.includes("12/17（四）") && correction.includes("補上班 08:05") && !correction.includes("補下班"))
+  const roster = composeEmail(batch(rosterApprove), origin, now).text
+  assert.ok(roster.includes("內科病房、外科病房") && roster.includes("陳組長"))
+})
+
+test("hides the leave type from a substitute", () => {
+  const email = composeEmail(batch(confirmItem), origin, now)
+  for (const label of Object.values(leaveTypeLabels)) {
+    assert.ok(!email.html.includes(label) && !email.text.includes(label), label)
+  }
+  assert.ok(email.text.includes("12/25（五）白班 08:00–17:00"))
+})
+
+test("links to the case and the home page", () => {
+  const email = composeEmail(batch(leaveItem, profileItem), origin, now)
+  for (const href of [`${origin}/approvals?type=leave&amp;case=1`, `${origin}/approvals?type=profile&amp;case=4`, `${origin}/`]) {
+    assert.ok(email.html.includes(`href="${href}"`), href)
+  }
+  for (const url of [`${origin}/approvals?type=leave&case=1`, `${origin}/approvals?type=profile&case=4`, `${origin}/`]) {
+    assert.ok(email.text.includes(url), url)
+  }
+  assert.ok(email.html.includes(`src="cid:${qrContentId}"`))
+  for (const words of ["人資工作台首頁", "用手機掃描開啟人資工作台", "此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「我的資料」修改。"]) {
+    assert.ok(email.html.includes(words) && email.text.includes(words), words)
+  }
+})
+
+test("escapes names in the HTML", () => {
+  const email = composeEmail({ ...batch({ ...leaveItem, applicant: "<b>&王</b>" }), name: "林\"主任\"" }, origin, now)
+  assert.ok(email.html.includes("&lt;b&gt;&amp;王&lt;/b&gt;") && !email.html.includes("<b>&王</b>"))
+  assert.ok(email.html.includes("林&quot;主任&quot;"))
+  assert.ok(email.text.includes("<b>&王</b>"))
+  assert.equal(email.subject, "【人資工作台】請假申請待您簽核：<b>&王</b>")
+})
+
+test("explains failures in Chinese", () => {
+  const failure = (fields: Record<string, unknown>) => failureReason(Object.assign(new Error("app password abcd efgh ijkl mnop"), fields))
+  assert.equal(failure({ code: "EAUTH", responseCode: 535 }), "Gmail 帳號驗證失敗，請檢查 GMAIL_USER 與 GMAIL_APP_PASSWORD（EAUTH 535）")
+  assert.equal(failure({ code: "EENVELOPE" }), "收件地址無效（EENVELOPE）")
+  assert.equal(failure({ code: "EMESSAGE", responseCode: 550, command: "RCPT TO", response: "550 5.1.1 The email account does not exist" }),
+    "收件地址無效（EMESSAGE 550）")
+  assert.equal(failure({ code: "EMESSAGE", responseCode: 550, command: "DATA", response: "550 5.4.5 Daily user sending limit exceeded" }),
+    "已達 Gmail 每日寄信上限（EMESSAGE 550）")
+  for (const code of ["ETIMEDOUT", "ECONNECTION", "ESOCKET"]) assert.equal(failure({ code }), `無法連線到 Gmail（${code}）`)
+  assert.equal(failure({ code: "ECONFIG" }), "尚未設定 GMAIL_USER 或 GMAIL_APP_PASSWORD（ECONFIG）")
+  assert.equal(failure({ code: "EPROTOCOL", responseCode: 451 }), "寄送失敗（EPROTOCOL 451）")
+  assert.equal(failureReason("boom"), "寄送失敗")
+  assert.equal(failure({ code: "abcd efgh ijkl mnop" }), "寄送失敗")
+  assert.ok(!failure({ code: "EAUTH" }).includes("abcd"))
+})

@@ -1,0 +1,249 @@
+import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
+import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
+import { profileSectionLabels, type ProfileSection } from "./profile-change"
+import { rosterDateLabel } from "./roster-calendar"
+import { dayLabelText } from "./shift-swap"
+
+export type EmailItemKind = "punch_correction" | "leave" | "shift_swap" | "profile_change" | "roster_approve" | "roster_send"
+  | "leave_confirm" | "swap_confirm"
+
+/** One thing waiting on the recipient, as hr.email_dispatch_begin gives it. */
+export type EmailItem = {
+  key: string
+  kind: EmailItemKind
+  caseId: string | null
+  path: string
+  applicant: string | null
+  unit: string
+  submittedAt: string | null
+  details: Record<string, unknown>
+}
+
+export type EmailBatch = { messageId: string; to: string; name: string; items: EmailItem[] }
+export type ComposedEmail = { subject: string; html: string; text: string }
+
+/** The content id of the home page QR code the HTML shows. */
+export const qrContentId = "home-qr"
+/** The error code the sender gives when the Gmail variables are missing. */
+export const missingConfigCode = "ECONFIG"
+
+const brand = "人資工作台"
+const kindLabels: Record<EmailItemKind, string> = {
+  punch_correction: "補打卡申請待您簽核",
+  leave: "請假申請待您簽核",
+  shift_swap: "調班申請待您簽核",
+  profile_change: "個人資料申請待您審核",
+  roster_approve: "班表待您簽核",
+  roster_send: "班表待您送出",
+  leave_confirm: "代班待您確認",
+  swap_confirm: "調班待您確認",
+}
+const cardTitles: Record<EmailItemKind, string> = {
+  punch_correction: "補打卡", leave: "請假", shift_swap: "調班", profile_change: "個人資料",
+  roster_approve: "班表簽核", roster_send: "班表送出", leave_confirm: "代班確認", swap_confirm: "調班確認",
+}
+const sections: { title: string; kinds: EmailItemKind[] }[] = [
+  { title: "待您簽核", kinds: ["punch_correction", "leave", "shift_swap", "profile_change", "roster_approve"] },
+  { title: "待您確認", kinds: ["leave_confirm", "swap_confirm"] },
+  { title: "待您送出班表", kinds: ["roster_send"] },
+]
+const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
+const font = "'Noto Sans TC','Microsoft JhengHei','PingFang TC','Heiti TC',Arial,sans-serif"
+
+/** One card of the email: a case, or one unit's rosters for a month however many members sent theirs. */
+type Card = { kind: EmailItemKind; path: string; title: string; facts: string[]; note: string | null }
+
+const text = (value: unknown) => (typeof value === "string" ? value : "")
+const hour = 60 * 60 * 1000
+/** A moment in Taipei as YYYY-MM-DDTHH:MM. */
+const taipeiStamp = (value: string) => new Date(Date.parse(value) + 8 * hour).toISOString().slice(0, 16)
+const monthText = (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`
+
+export function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]!)
+}
+
+function rangeText(startsAt: string, endsAt: string) {
+  const [startDate, startTime] = taipeiStamp(startsAt).split("T")
+  const [endDate, endTime] = taipeiStamp(endsAt).split("T")
+  return startDate === endDate ? `${rosterDateLabel(startDate)}${startTime}–${endTime}`
+    : `${rosterDateLabel(startDate)}${startTime} – ${rosterDateLabel(endDate)}${endTime}`
+}
+
+/** Who the item is about: the applicant, or the unit and month of a roster. */
+function subjectOf(item: EmailItem) {
+  if (item.kind === "roster_approve" || item.kind === "roster_send") return `${item.unit} ${monthText(text(item.details.month))}`
+  return item.applicant ?? item.unit
+}
+
+function factsOf(item: EmailItem): string[] {
+  const details = item.details
+  switch (item.kind) {
+    case "punch_correction": {
+      const date = text(details.date)
+      const shift = details.shift as AttendanceShift | null | undefined
+      const facts = [shift ? `${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim()
+        : rosterDateLabel(date)]
+      if (text(details.inAt)) facts.push(`補上班 ${taipeiStamp(text(details.inAt)).slice(11)}`)
+      if (text(details.outAt)) facts.push(`補下班 ${taipeiStamp(text(details.outAt)).slice(11)}`)
+      return facts
+    }
+    case "leave": {
+      const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`,
+        `時間：${rangeText(text(details.startsAt), text(details.endsAt))}`,
+        `時數：${formatLeaveHours(Number(details.minutes) || 0)}`]
+      if (text(details.substitute)) facts.push(`代班人：${text(details.substitute)}`)
+      if (details.late === true) facts.push("此為補申請")
+      return facts
+    }
+    case "shift_swap":
+    case "swap_confirm":
+      return [`${rosterDateLabel(text(details.date))}${item.applicant ?? ""} ↔ ${rosterDateLabel(text(details.targetDate))}${text(details.target)}`]
+    case "profile_change":
+      return [`申請修改：${profileSectionLabels[details.section as ProfileSection] ?? "個人資料"}`]
+    case "roster_approve": {
+      const units = Array.isArray(details.units) ? details.units.filter((unit) => typeof unit === "string") : []
+      const facts = [`送審單位：${units.length ? units.join("、") : item.unit}`]
+      if (item.applicant) facts.push(`送出人：${item.applicant}`)
+      return facts
+    }
+    case "roster_send":
+      return []
+    case "leave_confirm": {
+      const shifts = Array.isArray(details.shifts) ? details.shifts as { date?: unknown; day?: unknown }[] : []
+      return shifts.map((shift) => {
+        const date = text(shift.date)
+        const day = shift.day as Parameters<typeof dayLabelText>[0] | null | undefined
+        return day ? `${rosterDateLabel(date)}${dayLabelText(day, date)}` : rosterDateLabel(date)
+      })
+    }
+  }
+}
+
+function noteOf(item: EmailItem) {
+  if (item.kind === "leave_confirm") return `${item.applicant ?? "同仁"}請您代以下班次，請確認是否同意。`
+  if (item.kind === "swap_confirm") return `${item.applicant ?? "同仁"}想和您調班，請確認是否同意。`
+  return null
+}
+
+function cardsOf(items: EmailItem[]): Card[] {
+  const cards: Card[] = []
+  const rosters = new Map<string, { card: Card; members: string[] }>()
+  for (const item of items) {
+    if (item.kind === "roster_send") {
+      const group = `${String(item.details.unitId)}|${text(item.details.month)}`
+      const member = text(item.details.member) || item.applicant || ""
+      const known = rosters.get(group)
+      if (known) {
+        known.members.push(member)
+      } else {
+        const card: Card = { kind: item.kind, path: item.path, title: `${cardTitles[item.kind]} · ${subjectOf(item)}`, facts: [], note: null }
+        rosters.set(group, { card, members: [member] })
+        cards.push(card)
+      }
+      continue
+    }
+    const who = item.kind === "roster_approve" ? subjectOf(item) : `${item.applicant ?? ""}（${item.unit}）`
+    cards.push({ kind: item.kind, path: item.path, title: `${cardTitles[item.kind]} · ${who}`, facts: factsOf(item), note: noteOf(item) })
+  }
+  for (const { card, members } of rosters.values()) card.facts = [`已送出個人班表：${members.join("、")}`]
+  return cards
+}
+
+function subjectFor(items: EmailItem[], cards: Card[]) {
+  if (cards.length === 1) return `【${brand}】${kindLabels[items[0].kind]}：${subjectOf(items[0])}`
+  return `【${brand}】有 ${cards.length} 件事項待您處理`
+}
+
+function cardHtml(card: Card, origin: string) {
+  const href = escapeHtml(`${origin}${card.path}`)
+  const note = card.note ? `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:${colors.text};">${escapeHtml(card.note)}</p>` : ""
+  const facts = card.facts.map((fact) =>
+    `<p style="margin:0 0 4px;font-size:15px;line-height:1.6;color:${colors.text};">${escapeHtml(fact)}</p>`).join("")
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px;background:${colors.soft};border-left:4px solid ${colors.action};border-radius:8px;">
+<tr><td style="padding:14px 16px;">
+<p style="margin:0 0 8px;font-size:16px;line-height:1.5;font-weight:700;color:${colors.primary};">${escapeHtml(card.title)}</p>
+${note}${facts}
+<p style="margin:12px 0 0;"><a href="${href}" style="display:inline-block;padding:12px 20px;background:${colors.action};color:#ffffff;font-size:15px;font-weight:700;line-height:1.2;text-decoration:none;border-radius:8px;">開啟這件</a></p>
+</td></tr></table>`
+}
+
+function groupsOf(cards: Card[]) {
+  return sections.map((section) => ({ title: section.title, cards: cards.filter((card) => section.kinds.includes(card.kind)) }))
+    .filter((group) => group.cards.length > 0)
+}
+
+/** The email for one person: every item waiting on them, grouped, with a link to each and the home page QR code. */
+export function composeEmail(batch: EmailBatch, origin: string, now: Date): ComposedEmail {
+  const cards = cardsOf(batch.items)
+  const subject = subjectFor(batch.items, cards)
+  const time = new Date(now.getTime() + 8 * hour).toISOString()
+  const checked = `${time.slice(0, 10).replaceAll("-", "/")} ${time.slice(11, 16)}`
+  const greeting = `${batch.name} 您好：`
+  const lead = `以下事項等待您處理（台北時間 ${checked}）`
+  const home = `${origin}/`
+  const footer = ["此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「我的資料」修改。"]
+  const groups = groupsOf(cards)
+
+  const html = `<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background:${colors.page};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${colors.page};">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;font-family:${font};color:${colors.text};">
+<tr><td style="padding:18px 24px;background:${colors.primary};border-radius:12px 12px 0 0;">
+<p style="margin:0;font-size:18px;line-height:1.4;font-weight:700;color:#ffffff;">WJCCH ${brand}</p>
+</td></tr>
+<tr><td style="padding:24px 24px 8px;">
+<p style="margin:0 0 8px;font-size:16px;line-height:1.6;">${escapeHtml(greeting)}</p>
+<p style="margin:0;font-size:15px;line-height:1.6;color:${colors.muted};">${escapeHtml(lead)}</p>
+</td></tr>
+${groups.map((group) => `<tr><td style="padding:16px 24px 4px;">
+<h2 style="margin:0 0 12px;font-size:17px;line-height:1.4;color:${colors.primary};">${escapeHtml(group.title)}</h2>
+${group.cards.map((card) => cardHtml(card, origin)).join("\n")}
+</td></tr>`).join("\n")}
+<tr><td style="padding:16px 24px 24px;border-top:1px solid ${colors.soft};text-align:center;">
+<p style="margin:0 0 12px;font-size:15px;line-height:1.6;"><a href="${escapeHtml(home)}" style="color:${colors.action};font-weight:700;">人資工作台首頁</a></p>
+<img src="cid:${qrContentId}" width="160" height="160" alt="人資工作台首頁 QR Code" style="display:block;margin:0 auto 8px;width:160px;height:160px;border:0;">
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${colors.muted};">用手機掃描開啟人資工作台</p>
+${footer.map((line) => `<p style="margin:0;font-size:13px;line-height:1.6;color:${colors.muted};">${escapeHtml(line)}</p>`).join("\n")}
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`
+
+  const textBody = [greeting, lead, "",
+    ...groups.flatMap((group) => [`■ ${group.title}`, ...group.cards.flatMap((card) => [
+      `・${card.title}`, ...(card.note ? [`  ${card.note}`] : []), ...card.facts.map((fact) => `  ${fact}`),
+      `  開啟這件：${origin}${card.path}`, ""])]),
+    `人資工作台首頁：${home}`, "用手機掃描開啟人資工作台（見 HTML 信件中的 QR Code）", "", ...footer].join("\n")
+
+  return { subject, html, text: textBody }
+}
+
+const reasons = {
+  auth: "Gmail 帳號驗證失敗，請檢查 GMAIL_USER 與 GMAIL_APP_PASSWORD",
+  address: "收件地址無效",
+  limit: "已達 Gmail 每日寄信上限",
+  connection: "無法連線到 Gmail",
+  config: "尚未設定 GMAIL_USER 或 GMAIL_APP_PASSWORD",
+  other: "寄送失敗",
+}
+
+/** Why a send failed, in Chinese with the error's code; never the error's own message, which may quote a credential. */
+export function failureReason(error: unknown): string {
+  const fields = error !== null && typeof error === "object" ? error as Record<string, unknown> : {}
+  const code = typeof fields.code === "string" && /^[A-Z][A-Z0-9_]{1,30}$/.test(fields.code) ? fields.code : null
+  const responseCode = typeof fields.responseCode === "number" && Number.isInteger(fields.responseCode) ? fields.responseCode : null
+  const response = typeof fields.response === "string" ? fields.response : ""
+  const command = typeof fields.command === "string" ? fields.command : ""
+  const reason = code === missingConfigCode ? reasons.config
+    : code === "EAUTH" ? reasons.auth
+    : /5\.4\.5|Daily user sending limit/i.test(response) ? reasons.limit
+    : code === "EENVELOPE" || ((responseCode === 550 || responseCode === 553)
+      && (/RCPT/i.test(command) || /recipient|address|account/i.test(response))) ? reasons.address
+    : code === "ETIMEDOUT" || code === "ECONNECTION" || code === "ESOCKET" ? reasons.connection
+    : reasons.other
+  const marks = [code, responseCode].filter((mark) => mark !== null)
+  return (marks.length ? `${reason}（${marks.join(" ")}）` : reason).slice(0, 500)
+}
