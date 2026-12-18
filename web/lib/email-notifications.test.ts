@@ -62,7 +62,8 @@ test("counts cards after merging roster submissions", () => {
     rosterSend("roster_submission:2", "李小華"), rosterSend("roster_submission:3", "陳大文")), origin, now)
   assert.equal(email.subject, "【人資工作台】有 2 件事項待您處理")
   assert.ok(email.html.includes("王小明、李小華、陳大文"))
-  assert.equal(email.html.split("開啟這件").length - 1, 2)
+  assert.equal(email.html.split(">開啟這件</a>").length - 1, 2)
+  assert.ok(email.html.includes("aria-label=\"開啟這件：補打卡 · 王小明（資訊組）\""))
 })
 
 test("orders the sections", () => {
@@ -83,6 +84,8 @@ test("writes each kind's key facts", () => {
   assert.ok(correction.includes("12/17（四）") && correction.includes("補上班 08:05") && !correction.includes("補下班"))
   const roster = composeEmail(batch(rosterApprove), origin, now).text
   assert.ok(roster.includes("內科病房、外科病房") && roster.includes("陳組長"))
+  const bare = composeEmail(batch({ ...correctionItem, details: {} }), origin, now).text
+  assert.ok(bare.includes("補打卡 · 王小明（資訊組）") && !bare.includes("NaN") && !bare.includes("undefined"))
 })
 
 test("hides the leave type from a substitute", () => {

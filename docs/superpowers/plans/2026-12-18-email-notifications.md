@@ -198,9 +198,9 @@
   - `type DispatchBegin = { runId: string; found: number; noEmail: number; failure: string | null; messages: EmailBatch[] } | { status: number; error: string }`
   - `type DispatchResult = { messageId: string; ok: true; subject: string; providerId: string | null } | { messageId: string; ok: false; subject: string; error: string }`
   - `type DispatchSummary = { runId: string; found: number; sent: number; failed: number; noEmail: number; failure: string | null }`
-  - `type DispatchStore = { begin(failure: string | null): Promise<DispatchBegin>; finish(runId: string, results: DispatchResult[]): Promise<DispatchSummary> }`
-  - `runEmailDispatch(store: DispatchStore, mailer: Mailer, origin: string, now: () => Date): Promise<DispatchSummary | { status: number; error: string }>`
-  - `dispatchStore(mode: "cloud-pilot" | "local", login: Buffer | null): DispatchStore`：cloud-pilot 用 `queryCloudPilot`；local 用 `rosterPool("local")`，在 `BEGIN READ WRITE` … `COMMIT` 內呼叫。第 2 步的立即檢查會傳入登入 hash。
+  - `type DispatchStore = { begin(failure: string | null): Promise<DispatchBegin>; finish(runId: string, results: DispatchResult[]): Promise<DispatchSummary | { status: number; error: string }> }`
+  - `runEmailDispatch(store: DispatchStore, mailer: Mailer, origin: string, now: () => Date, budgetMs?: number): Promise<DispatchSummary | { status: number; error: string }>`：超過 `budgetMs`（排程網址為 45 秒）後，其餘信件記為失敗「本次檢查時間不足，下次檢查再寄」，避免函式逾時留下已領取卻未回報的信。
+  - `dispatchStore(mode: "cloud-pilot" | "local", login: Buffer | null): DispatchStore`：cloud-pilot 用新增的 `queryCloudPilotLong`（單一交易內以 `set_config('statement_timeout', '30s', true)` 放寬連線池的 5 秒上限，正式庫 begin 實測約 0.6 秒）；local 用 `rosterPool("local")`，在 `BEGIN READ WRITE` … `COMMIT` 內呼叫。第 2 步的立即檢查會傳入登入 hash。
 
 - [ ] **Step 1: 寫測試 `web/lib/email-dispatch.test.ts`**（假的 store 與 mailer）：
   - `stops before begin when Gmail refuses the login`：`verify` 丟 `EAUTH` → `begin` 只以 failure 呼叫一次，沒有寄信、沒有 finish，回傳的 `failure` 為 Gmail 驗證失敗的中文原因。
@@ -264,9 +264,10 @@
   1. 等下一個整點後 15 分鐘，或請使用者在 Vercel 專案的 Schedules 按「Run」。
   2. 以唯讀查詢 `hr.email_run`、`hr.email_message`、`hr.email_notification`，回報找到件數、寄出、失敗與未留信箱。
   3. 以 `get_runtime_logs` 確認沒有錯誤。
-- [ ] **Step 4: 交付驗收**：說明 P271 的驗收方式：
-  1. 以身分切換成資訊組同仁，送出一件指定 P271 為代班人的請假。
-  2. 下一次檢查後，P271 應收到「代班待您確認」，確認內容、連結與 QR Code。
-  3. 驗收完畢後，取回該件申請。
+- [ ] **Step 4: 交付驗收**：資訊組只有 P271 一人，無法被指定為代班人（代班人須同單位），改以跨單位調班驗收（調班不限同單位）：
+  1. 以身分切換成其他單位、與 P271 同一天都有班的同仁，送出一件與 P271 同一天互換的調班。
+  2. 下一次檢查後，P271 應收到「調班待您確認」，確認內容、連結與 QR Code。
+  3. 切回本人，在「請假/調班」的「待我確認」按「不同意」並填原因，案件不會送到主管，班表也不變。案件仍會留在該同仁的申請紀錄，事先與對方說明。
+  4. 其他七種信件以本機 `.local/email-outbox/` 的預覽核對版面。
 
   附上實際套用的環境、資料庫異動與結果。

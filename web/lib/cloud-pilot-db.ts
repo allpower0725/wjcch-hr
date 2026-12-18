@@ -40,3 +40,22 @@ export async function queryCloudPilot<T extends QueryResultRow>(sql: string, par
   const pool = shared.hrCloudPilotPool ??= makeCloudPilotPool()
   return (await pool.query<T>(sql, params)).rows[0] as T | undefined
 }
+
+/** One statement in its own transaction, allowed `seconds` instead of the pool's 5: the hourly email check. */
+export async function queryCloudPilotLong<T extends QueryResultRow>(sql: string, params: unknown[], seconds: number) {
+  const pool = shared.hrCloudPilotPool ??= makeCloudPilotPool()
+  const client = await pool.connect()
+  let broken: Error | undefined
+  try {
+    await client.query("BEGIN")
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [`${Math.trunc(seconds)}s`])
+    const row = (await client.query<T>(sql, params)).rows[0] as T | undefined
+    await client.query("COMMIT")
+    return row
+  } catch (error) {
+    await client.query("ROLLBACK").catch((rollback: Error) => { broken = rollback })
+    throw error
+  } finally {
+    client.release(broken)
+  }
+}

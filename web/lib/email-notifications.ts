@@ -82,7 +82,7 @@ function factsOf(item: EmailItem): string[] {
     case "punch_correction": {
       const date = text(details.date)
       const shift = details.shift as AttendanceShift | null | undefined
-      const facts = [shift ? `${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim()
+      const facts = !date ? [] : [shift ? `${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim()
         : rosterDateLabel(date)]
       if (text(details.inAt)) facts.push(`補上班 ${taipeiStamp(text(details.inAt)).slice(11)}`)
       if (text(details.outAt)) facts.push(`補下班 ${taipeiStamp(text(details.outAt)).slice(11)}`)
@@ -164,7 +164,7 @@ function cardHtml(card: Card, origin: string) {
 <tr><td style="padding:14px 16px;">
 <p style="margin:0 0 8px;font-size:16px;line-height:1.5;font-weight:700;color:${colors.primary};">${escapeHtml(card.title)}</p>
 ${note}${facts}
-<p style="margin:12px 0 0;"><a href="${href}" style="display:inline-block;padding:12px 20px;background:${colors.action};color:#ffffff;font-size:15px;font-weight:700;line-height:1.2;text-decoration:none;border-radius:8px;">開啟這件</a></p>
+<p style="margin:12px 0 0;"><a href="${href}" aria-label="開啟這件：${escapeHtml(card.title)}" style="display:inline-block;padding:12px 20px;background:${colors.action};color:#ffffff;font-size:15px;font-weight:700;line-height:1.2;text-decoration:none;border-radius:8px;">開啟這件</a></p>
 </td></tr></table>`
 }
 
@@ -204,7 +204,7 @@ ${group.cards.map((card) => cardHtml(card, origin)).join("\n")}
 </td></tr>`).join("\n")}
 <tr><td style="padding:16px 24px 24px;border-top:1px solid ${colors.soft};text-align:center;">
 <p style="margin:0 0 12px;font-size:15px;line-height:1.6;"><a href="${escapeHtml(home)}" style="color:${colors.action};font-weight:700;">人資工作台首頁</a></p>
-<img src="cid:${qrContentId}" width="160" height="160" alt="人資工作台首頁 QR Code" style="display:block;margin:0 auto 8px;width:160px;height:160px;border:0;">
+<img src="cid:${qrContentId}" width="160" height="160" alt="開啟人資工作台首頁的 QR Code" style="display:block;margin:0 auto 8px;width:160px;height:160px;border:0;">
 <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:${colors.muted};">用手機掃描開啟人資工作台</p>
 ${footer.map((line) => `<p style="margin:0;font-size:13px;line-height:1.6;color:${colors.muted};">${escapeHtml(line)}</p>`).join("\n")}
 </td></tr>

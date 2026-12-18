@@ -142,6 +142,22 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 
+## Email 通知
+
+每小時檢查一次輪到誰處理的事項，以 Gmail 寄信通知。通知對象包括各類簽核的主管、請假代班與調班的確認人，以及可送出單位班表的主管。收件地址取自員工資料的電子郵件，沒有留信箱的人不寄。同一件事同一人只寄一次，失敗最多重試 3 次。每人每次合併成一封信，逐件說明事項並附開啟連結，頁尾附首頁連結與 QR Code。判定規則與資料表見 `add_email_notifications` migration。
+
+`web/vercel.json` 的 Vercel Schedules 排程 `email-notifications` 每小時以 GET 呼叫 `/api/cron/email-notifications`，只在 Production 執行。Vercel Production 需設定以下伺服器端變數，值不得寫入程式或紀錄：
+
+- `GMAIL_USER`：寄件的 Gmail 帳號，信件寄件人顯示為「WJCCH 人資工作台」。
+- `GMAIL_APP_PASSWORD`：該帳號的應用程式密碼，需先開啟兩步驟驗證；空白會自動去除。
+- `CRON_SECRET`：排程呼叫時以 `Authorization: Bearer` 帶入，不符時回 401。
+
+應用程式密碼錯誤或未設定時，該次檢查記為失敗並寫明原因，不消耗重試次數，更正後下一次照常寄出。Vercel Hobby 方案的排程會在整點後 15 分鐘內執行。也可在 Vercel 專案的 Schedules 頁按「Run」立即執行一次。
+
+本機以 `HR_LINE_TEST=1` 與暫設的 `CRON_SECRET` 啟動後，呼叫 `/api/cron/email-notifications` 會檢查 `wjcch_db_test.hr`。本機沒有設定 Gmail 變數時不寄信，改把每封信存成 `.local/email-outbox/` 的 HTML 檔，可直接用瀏覽器開啟預覽版面與 QR Code。
+
+部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁。回復時先從 `web/vercel.json` 移除排程並重新部署，再以 `psql -1` 執行 `database/tools/rollback-email-notifications.sql`，發信紀錄會一併刪除。
+
 ## 先前的雲端 LIFF 合成資料測試
 
 Vercel 的 `wjcch-hr-liff-test` 是前期使用的獨立測試專案，以下保留歷史驗收方式。當開發用 LIFF 的 Endpoint 設為 [Vercel HTTPS 入口](https://wjcch-hr-liff-test.vercel.app/liff) 時，使用 LINE 開發頻道的管理員或測試者帳號驗收。兩端使用同一 LINE 帳號時，完成一次綁定後都應顯示相同的合成員工帳號。
