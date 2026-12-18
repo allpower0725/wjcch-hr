@@ -7,9 +7,11 @@ import { ArrowRight } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { createParts, usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive"
 import { featureIcons } from "./feature-icons"
+import { useHomeAttention } from "./home-attention"
 import { PortalLink } from "./loading-state"
 import { serviceGrid } from "./service-grid"
 import type { Feature } from "../lib/features"
+import { attentionText, type AttentionSlug } from "../lib/home-attention"
 import { orderBySaved, orderToSave, type HomeSection } from "../lib/home-layout"
 
 gsap.registerPlugin(useGSAP, Flip)
@@ -31,6 +33,7 @@ export function HomeServices({ section, features, saved }: { section: HomeSectio
   const order = useMemo(() => orderBySaved(slugs, ranking), [slugs.join(), ranking]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useQuietSave(section, saved)
   const bySlug = new Map(features.map((feature) => [feature.slug as string, feature]))
+  const attention = useHomeAttention()
   const grid = usePrimitive(serviceGrid, { order, onOrderChange: (next) => { setRanking(next); save(next) } })
 
   return usePart(grid, "root", {}, {
@@ -43,15 +46,17 @@ export function HomeServices({ section, features, saved }: { section: HomeSectio
           const feature = bySlug.get(slug)
           if (!feature) return null
           const Icon = featureIcons[feature.icon]
+          const count = attention[slug as AttentionSlug] ?? 0
           return (
             <ServiceGridItem key={slug} value={slug} title={feature.title} className="feature-card" data-reveal
               render={<PortalLink href={`/${slug}`} prefetch={false} />}>
               <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
               <div>
-                <h3>{feature.title}</h3>
+                <h3>{feature.title}{count > 0 && <span className="sr-only">{attentionText(count)}</span>}</h3>
                 <p>{feature.description}</p>
               </div>
               <ArrowRight size={18} className="feature-arrow" aria-hidden="true" />
+              <AttentionLabel count={count} />
             </ServiceGridItem>
           )
         })}
@@ -61,6 +66,33 @@ export function HomeServices({ section, features, saved }: { section: HomeSectio
       </>
     ),
   }, "div")
+}
+
+/**
+ * 關注標籤: the number on a card's top right corner, in the style of a Fomantic UI floating label. It pops in when work
+ * appears and gives a small bump when the number changes, unless reduced motion is preferred. Screen readers hear the
+ * count after the card's title instead.
+ */
+function AttentionLabel({ count }: { count: number }) {
+  const label = useRef<HTMLSpanElement>(null)
+  // The number shown before this one, kept with the render so a repeated effect sees the same change.
+  const [change, setChange] = useState({ count, before: 0 })
+  if (change.count !== count) setChange({ count, before: change.count })
+  const { before } = change
+
+  useGSAP(() => {
+    const el = label.current
+    if (!el || !count || count === before) return
+    const media = gsap.matchMedia()
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      if (before) gsap.fromTo(el, { scale: 1.2 }, { scale: 1, duration: 0.3, ease: "power2.out", clearProps: "transform" })
+      else gsap.from(el, { scale: 0.4, autoAlpha: 0, duration: 0.35, ease: "back.out(2)", clearProps: "transform,opacity,visibility" })
+    })
+    return () => media.revert()
+  }, { dependencies: [count], revertOnUpdate: true })
+
+  if (!count) return null
+  return <span ref={label} className="feature-attention" aria-hidden="true">{count}</span>
 }
 
 /** Slides the other cards to their new places when the order changes, unless reduced motion is preferred. */

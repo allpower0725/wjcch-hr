@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronRight, IdCard, M
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { featureIcons } from "./feature-icons"
+import { HomeAttentionProvider } from "./home-attention"
 import { HomeServices } from "./home-services"
 import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
@@ -118,20 +119,23 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
       <AnimatedMain className="site-width workspace" scene="dashboard">
         <h1 className="dashboard-title">工作台首頁</h1>
         <HomeAnnouncementBoard data={announcements} />
-        {showRoster && (
-          <section className="features" aria-labelledby="personal-title">
-            <h2 id="personal-title">個人服務</h2>
-            <HomeServices section="personal" saved={homeLayout.personal}
-              features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, rosterFeature, calendarFeature, orgChartFeature]} />
-          </section>
-        )}
-        {management.length > 0 && (
-          <section className="features" aria-labelledby="management-title">
-            <h2 id="management-title">管理服務</h2>
-            {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
-            <HomeServices section="management" features={management} saved={homeLayout.management} />
-          </section>
-        )}
+        {/* 關注標籤 are read only when a card that can carry one is shown: for now 主管簽核. */}
+        <HomeAttentionProvider enabled={showRosterApproval}>
+          {showRoster && (
+            <section className="features" aria-labelledby="personal-title">
+              <h2 id="personal-title">個人服務</h2>
+              <HomeServices section="personal" saved={homeLayout.personal}
+                features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, rosterFeature, calendarFeature, orgChartFeature]} />
+            </section>
+          )}
+          {management.length > 0 && (
+            <section className="features" aria-labelledby="management-title">
+              <h2 id="management-title">管理服務</h2>
+              {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
+              <HomeServices section="management" features={management} saved={homeLayout.management} />
+            </section>
+          )}
+        </HomeAttentionProvider>
       </AnimatedMain>
     </AppShell>
   )

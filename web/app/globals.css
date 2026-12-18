@@ -496,6 +496,7 @@ p { text-wrap: pretty; }
 .section-note { margin: -7px 0 13px; color: #3d5267; font-size: var(--text-small); }
 .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
 .feature-card {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -512,6 +513,30 @@ p { text-wrap: pretty; }
 .feature-card h3 { font-size: 1.0625rem; }
 .feature-card p { margin-top: 4px; color: var(--muted); font-size: var(--text-small); line-height: 1.4; }
 .feature-arrow { color: var(--blue); }
+/* 關注標籤: a solid red Fomantic UI floating label astride the card's top right corner. What sticks out stays inside the
+   section's padding, so even the narrowest page does not scroll sideways; rem units follow the browser's text size. */
+.feature-attention {
+  position: absolute;
+  inset-block-start: -0.7rem;
+  inset-inline-end: -0.6rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+  background: #db2828;
+  box-shadow: 0 0 0 2px var(--white);
+  color: #fff;
+  font-size: var(--text-small);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
 /* 首頁排序: the grid keeps its columns at every width; only a card being moved looks different. The lifted card stays
    in place, since the arrow keys find the rows from where the cards stand. */
 .feature-grid .feature-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -546,6 +571,7 @@ p { text-wrap: pretty; }
   .feature-card { border-color: LinkText; }
   .feature-card:is([data-held], [data-grabbed], [data-drag-preview]) { outline: 2px solid Highlight; }
   .feature-card[data-dragging] { border-color: Highlight; }
+  .feature-attention { border: 2px solid CanvasText; }
 }
 @media (max-width: 960px) {
   .site-width { width: calc(100% - 48px); }
