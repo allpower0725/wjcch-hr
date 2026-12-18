@@ -95,8 +95,13 @@ export type ApprovalFailure = { error: string; status: number }
 export type ReviewUnitStatus = ApprovalMemberStatus | "ready" | "awaitingUnit"
 export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number; batchSize?: number }
 
+/** A month with roster work waiting on the viewer: units ready to send and cases at their step, not notices. */
+export type WaitingMonth = { month: string; count: number }
+
 export type ReviewIndex = {
   canOpen: boolean
+  /** Every month with roster work waiting on the viewer, earliest first, whichever month was asked for. */
+  waitingMonths: WaitingMonth[]
   units: ReviewUnit[]
   cards: (ApprovalCard & { sourceUnits: string[] })[]
 }
@@ -130,6 +135,21 @@ export const approvalCaseId = (value: unknown): value is string =>
   typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n
 
 export const isHospitalAction = (value: unknown): value is HospitalAction => value === "approve" || value === "notify"
+
+/** The roster work waiting on the viewer across every month, for the 班表 tab. */
+export const rosterWaitingTotal = (waiting: WaitingMonth[]) => waiting.reduce((total, item) => total + item.count, 0)
+
+/** The month 主管簽核 opens on when none is asked for: the earliest with work waiting, or else next month. */
+export const reviewDefaultMonth = (waiting: WaitingMonth[], nextMonth: string) => waiting[0]?.month ?? nextMonth
+
+/** The months with work waiting besides the one on screen, each with its label and its name for a link. */
+export const otherWaitingMonths = (waiting: WaitingMonth[], current: string) => waiting
+  .filter((item) => item.month !== current)
+  .map((item) => {
+    // Written out rather than taken from attendance's monthLabel, which would close an import cycle through 請假.
+    const label = `${item.month.slice(0, 4)} 年 ${Number(item.month.slice(5, 7))} 月`
+    return { ...item, label, name: `${label}，待處理 ${item.count} 件` }
+  })
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return

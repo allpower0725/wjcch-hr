@@ -114,6 +114,8 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 個人班表送出及逐級彙整使用 `add_roster_member_submissions` 與 `aggregate_roster_approval` migration。「我的班表」頁顯示個人簽核進度，主管簽核頁依月份顯示人員及下層單位的收件進度。最後一位院級以下主管在彙整送出時選擇院級簽核或知會。部署前在 `wjcch_db_test.hr` 驗證後端權限、彙整及生效，再依確認更新 Supabase `wjcch.hr` 與 Vercel。若需回復，先暫停新版送出，保留已送快照、鎖定及處理紀錄，再切至能讀取既有資料的相容版本。
 
+主管簽核的班表待處理件數使用 `count_roster_waiting_across_months` migration：`hr.roster_review_waiting` 以單月畫面的同一套判定列出每個月份可送出的單位與待本人簽核的單位班表案件（知會不算），`hr.roster_review_list` 多回傳 `waitingMonths`。「班表」分頁的件數合計所有月份；未指定月份時先讀下個月，再依 `waitingMonths` 開啟最早有待處理事項的月份（不同月份才再讀一次），月份列下方的「其他月份待處理」連到其他月份。部署時先套用 migration 再推送網頁，舊網頁不讀新欄位。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-roster-review-waiting.sql`。
+
 「班別設定」與單位班別選單使用 `add_unit_shift_types` migration。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 備份班別相關的五張表、套用 migration 並寫入 journal，接著以 `node -e "process.stdout.write(require('./database/tools/render-line-web-pilot.cjs').rosterWebPilotDraftFunctions())"` 產生的 SQL 更新 `hr.roster_web_pilot_shift_options`。舊網頁在這段期間仍可讀取選單。推送 `main` 並確認 Vercel 部署完成後，才匯入初始單位班別，避免舊網頁遇到 `P:6-10` 這類代號。匯入、撤回與回復的 SQL 見 [資料庫說明](../database/README.md#班別時段版本)。若需回復網頁，切回先前的部署即可，相容版 `hr.roster_shift_options()` 仍保留。
 
 「我的班表」的班表一覽使用 `add_roster_unit_view` migration：每筆班次標示是否已生效，一般使用者一律唯讀查看所屬單位的全部人員，本人排第一並以紅色標示。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，接著以同一個產生指令更新雲端函式，新增的 `hr.roster_web_pilot_unit_view` 會一併授權給 `hr_web_pilot`。回復時以 `psql -1` 執行 `database/tools/rollback-roster-unit-view.sql`，再切回先前的網頁部署。

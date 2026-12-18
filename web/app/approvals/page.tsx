@@ -23,7 +23,10 @@ import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import type { ProfileCase, ProfileInbox } from "../../lib/profile-change"
 import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure } from "../../lib/punch-correction"
 import { approvalCases } from "../../lib/punch-correction-db"
-import { approvalCaseId, approvalRoleLabel, approvalStatusLabels, type ReviewCase, type ReviewIndex, type ReviewMonth } from "../../lib/roster-approval"
+import {
+  approvalCaseId, approvalRoleLabel, approvalStatusLabels, otherWaitingMonths, reviewDefaultMonth, rosterWaitingTotal,
+  type ReviewCase, type ReviewIndex, type ReviewMonth, type WaitingMonth,
+} from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
@@ -44,11 +47,6 @@ type SharedCase = CorrectionCase | ProfileCase | LeaveCase | SwapCase
 type SharedType = "corrections" | "leave" | "profile"
 const sharedCaseTypes = { corrections: ["punch_correction"], leave: ["leave", "shift_swap"], profile: ["profile_change"] } as const
 const sharedUnavailable = { corrections: correctionsUnavailable, leave: leaveUnavailable, profile: profileUnavailable }
-
-/** What waits on the viewer in a month of rosters: units ready to send and cases at their step, not notices. */
-const rosterWaiting = (index: ReviewIndex) =>
-  index.units.filter((unit) => unit.status === "ready").length +
-  index.cards.filter((card) => !card.notice && card.status === "submitted").length
 
 export async function generateMetadata({ searchParams }: PageProps<"/approvals">): Promise<Metadata> {
   const { case: caseId, from } = await searchParams
@@ -77,9 +75,18 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
   if (unit !== undefined && (typeof unit !== "string" || !/^[1-9][0-9]{0,9}$/.test(unit) || Number(unit) > 2147483647)) notFound()
   const today = taipeiDate()
-  const defaultMonth = requestedMonth ?? offsetMonth(today.slice(0, 7), 1)
+  const nextMonth = offsetMonth(today.slice(0, 7), 1)
+  const askedMonth = requestedMonth ?? nextMonth
   const employeeNo = identity.employee.employeeNo
-  const readIndex = () => rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month: defaultMonth }, employeeNo).catch(() => unavailable)
+  const readMonthIndex = (month: string) => rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month }, employeeNo)
+    .catch(() => unavailable)
+  // Without a month asked for, the page opens on the earliest month with roster work waiting, or else next month: the
+  // first read lists those months, and only a different month is read again.
+  const readIndex = async () => {
+    const first = await readMonthIndex(askedMonth)
+    const month = requestedMonth ?? ("error" in first ? nextMonth : reviewDefaultMonth(first.waitingMonths, nextMonth))
+    return { month, result: month === askedMonth ? first : await readMonthIndex(month) }
+  }
   const shell = (back: string, backLabel: string, children: ReactNode) => (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
@@ -121,12 +128,13 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         approvalCases<ProfileInbox>(mode, { action: "approvalInbox", type: "profile_change" }).catch(() => profileUnavailable),
       ])
       : [undefined, undefined, undefined, undefined]
-  if (indexFirst && ("error" in indexFirst ? indexFirst.status === 403 || indexFirst.status === 404 : !indexFirst.canOpen)) notFound()
+  const firstIndex = indexFirst?.result
+  if (firstIndex && ("error" in firstIndex ? firstIndex.status === 403 || firstIndex.status === 404 : !firstIndex.canOpen)) notFound()
   if ([inbox, leaveInbox, profileInbox].some((result) => result && "error" in result && result.status === 401)) {
     return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   }
   const counts = {
-    roster: indexFirst && !("error" in indexFirst) ? rosterWaiting(indexFirst) : 0,
+    roster: firstIndex && !("error" in firstIndex) ? rosterWaitingTotal(firstIndex.waitingMonths) : 0,
     corrections: inbox && !("error" in inbox) ? inbox.waiting.length : 0,
     leave: leaveInbox && !("error" in leaveInbox) ? leaveInbox.waiting.length : 0,
     profile: profileInbox && !("error" in profileInbox) ? profileInbox.waiting.length : 0,
@@ -165,12 +173,13 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     caseId ? 0 : leaveInbox ? counts.leave : waitingCount(mode, "leave"),
     caseId ? 0 : profileInbox ? counts.profile : waitingCount(mode, "profile_change"),
   ])
-  if ((list && ("error" in list ? list.status === 403 || list.status === 404 : !list.canOpen)) ||
+  const listed = list?.result
+  if ((listed && ("error" in listed ? listed.status === 403 || listed.status === 404 : !listed.canOpen)) ||
       (details && "error" in details && (details.status === 403 || details.status === 404))) notFound()
 
   const detail = details && !("error" in details) ? details : null
-  const index = list && !("error" in list) ? list : null
-  const month = detail?.month ?? defaultMonth
+  const index = listed && !("error" in listed) ? listed : null
+  const month = detail?.month ?? list?.month ?? askedMonth
   const units = detail?.units ?? index?.units ?? []
   const requestedUnit = unit === undefined ? undefined : units.find((item) => item.id === Number(unit))
   if (detail && unit !== undefined && !requestedUnit) notFound()
@@ -190,7 +199,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId: assignedCaseId }, employeeNo).catch(() => unavailable)
     : null
   const shownCase = detail ?? (assigned && !("error" in assigned) ? assigned : null)
-  const error = [details, list, overview, assigned].find((result) => result && "error" in result)
+  const error = [details, listed, overview, assigned].find((result) => result && "error" in result)
   const back = caseId ? `/approvals?month=${month}` : "/"
 
   return (
@@ -204,7 +213,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
             <h1 className={panel.title}>{title}</h1>
           </header>
           {!caseId && <ApprovalTypeTabs current="roster" counts={{
-            roster: index ? rosterWaiting(index) : 0,
+            roster: index ? rosterWaitingTotal(index.waitingMonths) : 0,
             corrections: correctionsWaiting,
             leave: leaveWaiting,
             profile: profileWaiting,
@@ -213,6 +222,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
             {selected && <RosterUnitSelect units={units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />}
             {!caseId ? <ApprovalMonthNavigation key={month} month={month} unitId={selected?.id} />
               : <p className={styles.caseMonth}><strong className={panel.label}>班表月份</strong><time dateTime={month}>{month.replace("-", "年")}月</time></p>}
+            {!caseId && index && <WaitingMonths waiting={index.waitingMonths} month={month} />}
           </section>}
           {error && "error" in error && <p className="notice error" role="alert">{error.error}</p>}
           {index && !selected && <p className={`${panel.panel} ${styles.meta}`}>這個月份沒有您需要送出或簽核的單位。</p>}
@@ -230,6 +240,24 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
 async function waitingCount(mode: RosterMode, type: "punch_correction" | "leave" | "profile_change") {
   const inbox = await approvalCases<{ waiting: unknown[] }>(mode, { action: "approvalInbox", type }).catch(() => null)
   return inbox && !("error" in inbox) ? inbox.waiting.length : 0
+}
+
+/** The other months with roster work waiting on the viewer, so all that the 班表 tab counts can be found. */
+function WaitingMonths({ waiting, month }: { waiting: WaitingMonth[]; month: string }) {
+  const others = otherWaitingMonths(waiting, month)
+  if (!others.length) return null
+  return (
+    <div className={styles.waitingMonths}>
+      <span className={`${panel.label} ${styles.waitingTitle}`} id="other-waiting-months">其他月份待處理</span>
+      <ul role="list" aria-labelledby="other-waiting-months">
+        {others.map((item) => <li key={item.month}>
+          <PortalLink className={styles.waitingLink} href={`/approvals?month=${item.month}`} aria-label={item.name}>
+            <span>{item.label}</span><span className={styles.waitingCount} aria-hidden="true">{item.count}</span>
+          </PortalLink>
+        </li>)}
+      </ul>
+    </div>
+  )
 }
 
 function ApprovalInbox({ index: { units, cards }, month }: { index: ReviewIndex; month: string }) {
