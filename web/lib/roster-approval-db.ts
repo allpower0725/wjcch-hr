@@ -33,7 +33,8 @@ export async function rosterApproval<T>(mode: RosterMode, request: ApprovalReque
     JOIN hr.employee AS e USING (employee_id) WHERE e.employee_no = $4
   `
   if (request.action === "state" || request.action === "queue" || request.action === "detail" ||
-      request.action === "reviewAccess" || request.action === "reviewUnits" || request.action === "reviewMonth" || request.action === "reviewCase") {
+      request.action === "reviewAccess" || request.action === "reviewUnits" || request.action === "reviewMonth" || request.action === "reviewCase" ||
+      request.action === "reviewInbox") {
     const { rows: [row] } = await pool.query<{ body: T | ApprovalFailure }>(sql, localParams)
     return row?.body ?? { status: 401, error: "請重新登入。" }
   }

@@ -8,7 +8,7 @@
 .workflow { gap: 0.875rem; }
 .reviewFilters, .reviewOverview { display: grid; gap: 0.625rem; align-items: start; min-inline-size: 0; }
 .reviewFilters { grid-template-columns: minmax(0, 1fr); background: #f8fbff; }
-.reviewUnitField, .monthField, .caseMonth {
+.reviewUnitField {
   display: flex;
   flex-flow: row wrap;
   align-items: center;
@@ -16,7 +16,7 @@
   gap: 0.375rem 0.625rem;
   min-inline-size: 0;
 }
-.reviewUnitField > [data-slot="select-label"], .monthField > [data-slot="field-label"], .caseMonth > strong {
+.reviewUnitField > [data-slot="select-label"] {
   margin: 0;
 }
 .reviewUnitField > [data-slot="select-trigger"] { flex: 1 1 min(100%, 8rem); inline-size: auto; }
@@ -122,44 +122,6 @@
 .subject, .subheading { font-weight: 700; }
 .subheading { margin: 0; }
 
-.monthField { column-gap: 0.375rem; }
-.monthControls { flex: 0 1 min(15.75rem, calc(100% - 4.875rem)); min-inline-size: min(100%, 12rem); }
-
-@container roster (max-width: 40rem) {
-  .monthControls { flex: 1 0 100%; }
-}
-
-/* The other months with work waiting, under the month on screen: links with the 班表 tab's count badge. */
-.waitingMonths {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center;
-  gap: 0 0.625rem;
-  min-inline-size: 0;
-}
-.waitingMonths > .waitingTitle { margin: 0; }
-.waitingMonths > ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.waitingLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-block-size: 3rem;
-  padding-inline: 0.25rem;
-  color: var(--blue-hover);
-  font-weight: 700;
-  text-decoration: none;
-}
-.waitingLink:hover > span:first-child { text-decoration: underline; }
-.waitingLink:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 0.375rem; }
-.waitingCount { composes: count from "./approval-type-tabs.module.css"; }
-
 .steps {
   display: grid;
   gap: 0.375rem;
@@ -191,11 +153,4 @@
   overflow-wrap: anywhere;
 }
 .item > p { color: var(--muted); }
-.item > a {
-  display: flex;
-  align-items: center;
-  min-block-size: 3rem;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
 .meta { color: var(--muted); overflow-wrap: anywhere; }

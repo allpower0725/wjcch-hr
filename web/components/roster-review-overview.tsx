@@ -1,17 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
-import { approvalMemberStatusLabels, reviewUnitStatusLabels, type ReviewMonth } from "../lib/roster-approval"
+import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-approval"
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
-import { PortalLink } from "./loading-state"
 import { ApprovalAction } from "./roster-approval-actions"
 import { RosterDateDetails, RosterTimeTrack } from "./roster-overview"
 import panel from "./roster-workspace.module.css"
 import calendar from "./roster-draft.module.css"
 import styles from "./roster-approval.module.css"
 
+/** A unit's roster for one month: a calendar of who works each day, and the chosen day with each person's state. */
 export function RosterReviewOverview({ month, today, initialDate, overview }: {
   month: string
   today: string
@@ -19,19 +18,14 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
   overview: ReviewMonth
 }) {
   const [date, setDate] = useState(initialDate)
-  const { people, unit, stage } = overview
+  const { people, unit } = overview
   const grouped = useMemo(() => groupRosterDays(overview.days), [overview.days])
   const byPerson = useMemo(() => new Map(people.map((person) => [person.employeeId, person])), [people])
-  const received = people.filter((person) => person.status === "submitted" || person.status === "effective").length
 
   return (
-    <>
       <div className={styles.reviewOverview}>
         <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-month-title">
-          <div className={styles.heading}>
-            <h2 className={styles.title} id="review-month-title">{unit.name}月班表一覽</h2>
-            {stage && <span className={panel.count}>{received}/{people.length} 人已送出</span>}
-          </div>
+          <h2 className={styles.title} id="review-month-title">{unit.name}每日班表</h2>
           <Calendar mode="single" month={month} today={today} value={date} locale="zh-TW" weekdayFormat="narrow"
             showOutsideDays={false} onValueChange={(value) => {
               if (typeof value === "string" && value.startsWith(`${month}-`)) setDate(value)
@@ -71,22 +65,5 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
               subject={person.name} outlined />
           }} />
       </div>
-      {stage && <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-stage-title">
-        <div className={styles.heading}>
-          <h2 className={styles.title} id="review-stage-title">{unit.name}班表簽核</h2>
-          <span className={panel.count}>{reviewUnitStatusLabels[stage.status]}</span>
-        </div>
-        {stage.reason && <p className={styles.meta}>{stage.reason}</p>}
-        {(stage.canSubmit || stage.caseId) && <div className={styles.actions}>
-          {stage.canSubmit && <ApprovalAction
-            request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined,
-              approveOnSubmit: stage.canApproveOnSubmit ? true : undefined }}
-            needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
-            subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} outlined />}
-          {stage.caseId && <Button className={styles.action}
-            render={<PortalLink href={`/approvals?month=${month}&case=${stage.caseId}&unit=${unit.id}`} />}>查看簽核紀錄</Button>}
-        </div>}
-      </section>}
-    </>
   )
 }

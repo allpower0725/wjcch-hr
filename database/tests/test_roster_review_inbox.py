@@ -91,3 +91,13 @@ def test_inbox_is_read_only_through_the_request(org):
         FROM aclexplode(p.proacl) AS a WHERE a.grantee <> p.proowner), '{}')
       FROM pg_proc AS p WHERE p.oid = 'hr.roster_review_inbox(integer)'::regprocedure""").fetchone()
     assert acl == (True, [])
+
+
+def test_case_roster_opens_first_on_a_connection(org):
+    conn, _, pediatrics, _, acting, manager, first, _, _ = org
+    submit_off_day(conn, pediatrics, first, DECEMBER)
+    case = send(conn, manager, pediatrics, "2026-12")
+    # A case page reads its roster without having read the unit's month on the same connection first.
+    month = request(conn, acting, "reviewMonth", unitId=pediatrics, month="2026-12", caseId=case)
+    assert month["caseId"] == case and month["assignedCaseId"] is None and month["stage"] is None
+    assert [person["employeeId"] for person in month["people"] if person["status"] == "submitted"] == [first]

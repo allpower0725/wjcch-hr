@@ -4,8 +4,7 @@ import { correctionStatusLabels, correctionStatusTones } from "../lib/punch-corr
 import { profileSectionLabels, type ProfileCard, type ProfileCase, type ProfileInbox, type ProfileSection } from "../lib/profile-change"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalEvents } from "./approval-events"
-import { EmptyDayArt } from "./calendar-art"
-import { PortalLink } from "./loading-state"
+import { ApprovalCardList } from "./approval-card-list"
 import { ProfileDiff } from "./profile-diff"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import approval from "./roster-approval.module.css"
@@ -33,33 +32,18 @@ export function ProfileApprovals({ inbox }: { inbox: ProfileInbox }) {
 }
 
 function CardList({ id, title, cards, empty, status }: { id: string; title: string; cards: ProfileCard[]; empty: string; status?: boolean }) {
-  return (
-    <section className={`${panel.panel} ${styles.section}`} aria-labelledby={id}>
-      <div className={styles.heading}>
-        <h2 id={id} className={styles.title}>{title}</h2>
-        <span className={panel.count}>{cards.length} 件</span>
-      </div>
-      {cards.length === 0
-        ? <div className={styles.empty}><EmptyDayArt className={styles.emptyArt} /><p>{empty}</p></div>
-        : <ul className={styles.items}>{cards.map((card) => {
-          const Icon = status ? ClipboardCheck : sectionIcons[card.section]
-          return <li key={card.caseId} className={styles.item}>
-            <span className={styles.itemIcon}><Icon size={20} aria-hidden="true" /></span>
-            <div className={styles.itemBody}>
-              <h3 className={styles.itemTitle}>
-                <PortalLink href={`/approvals?type=profile&case=${card.caseId}`}>{card.applicant} {card.employeeNo} · {card.unit}</PortalLink>
-              </h3>
-              {status && <ul className={styles.badges}>
-                <li className={styles.badge} data-tone={correctionStatusTones[card.status]}>{correctionStatusLabels[card.status]}</li>
-              </ul>}
-              <p className={styles.itemMeta}>修改{profileSectionLabels[card.section]}</p>
-              <p className={styles.itemMeta}><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</p>
-              {card.blockReason && card.status === "submitted" && <p className={styles.warning}>{card.blockReason}</p>}
-            </div>
-          </li>
-        })}</ul>}
-    </section>
-  )
+  return <ApprovalCardList id={id} title={title} empty={empty} items={cards.map((card) => ({
+    key: card.caseId,
+    href: `/approvals?type=profile&case=${card.caseId}`,
+    Icon: status ? ClipboardCheck : sectionIcons[card.section],
+    title: `${card.applicant} ${card.employeeNo} · ${card.unit}`,
+    badges: status ? [{ label: correctionStatusLabels[card.status], tone: correctionStatusTones[card.status] }] : undefined,
+    meta: [
+      `修改${profileSectionLabels[card.section]}`,
+      <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
+    ],
+    warning: card.status === "submitted" ? card.blockReason : null,
+  }))} />
 }
 
 /** One personal data request as its reviewer sees it: what changes, row by row, with the review actions in turn. */

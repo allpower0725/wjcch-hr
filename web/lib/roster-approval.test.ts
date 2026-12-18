@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { otherWaitingMonths, reviewDefaultMonth, rosterWaitingTotal, type WaitingMonth } from "./roster-approval"
+import {
+  rosterCaseUnits, rosterInboxHref, rosterMonthLabel, rosterWaitingTotal, type InboxCase, type InboxUnit, type WaitingMonth,
+} from "./roster-approval"
 
 const waiting: WaitingMonth[] = [
   { month: "2026-12", count: 1 },
@@ -9,21 +11,30 @@ const waiting: WaitingMonth[] = [
   { month: "2027-02", count: 1 },
 ]
 
+const unit: InboxUnit = {
+  kind: "unit", unitId: 15, unit: "資訊組", month: "2027-01", batchSize: 3, received: 3, total: 5,
+  since: "2026-12-16T06:20:00Z", late: false,
+}
+const card = { caseId: "9", unit: "資訊組", sourceUnits: ["資訊組"] } as InboxCase
+
 test("counts the roster work waiting in every month", () => {
   assert.equal(rosterWaitingTotal(waiting), 4)
   assert.equal(rosterWaitingTotal([]), 0)
 })
 
-test("opens on the earliest month with work waiting, or else next month", () => {
-  assert.equal(reviewDefaultMonth(waiting, "2027-01"), "2026-12")
-  assert.equal(reviewDefaultMonth([{ month: "2027-03", count: 1 }], "2027-01"), "2027-03")
-  assert.equal(reviewDefaultMonth([], "2027-01"), "2027-01")
+test("names a roster month", () => {
+  assert.equal(rosterMonthLabel("2027-01"), "2027 年 1 月")
+  assert.equal(rosterMonthLabel("2026-12"), "2026 年 12 月")
 })
 
-test("lists the other months with work waiting under their names", () => {
-  assert.deepEqual(otherWaitingMonths(waiting, "2027-01"), [
-    { month: "2026-12", count: 1, label: "2026 年 12 月", name: "2026 年 12 月，待處理 1 件" },
-    { month: "2027-02", count: 1, label: "2027 年 2 月", name: "2027 年 2 月，待處理 1 件" },
-  ])
-  assert.deepEqual(otherWaitingMonths([{ month: "2027-01", count: 2 }], "2027-01"), [])
+test("opens units and cases at the addresses 通知信 links use", () => {
+  assert.equal(rosterInboxHref(unit), "/approvals?month=2027-01&unit=15")
+  assert.equal(rosterInboxHref({ ...card, kind: "case" }), "/approvals?case=9")
+  assert.equal(rosterInboxHref(card), "/approvals?case=9")
+})
+
+test("names a case by the units it carries", () => {
+  assert.equal(rosterCaseUnits(card), "資訊組")
+  assert.equal(rosterCaseUnits({ unit: "內外科", sourceUnits: ["病房組", "外科組"] }), "病房組、外科組")
+  assert.equal(rosterCaseUnits({ unit: "資訊組", sourceUnits: [] }), "資訊組")
 })

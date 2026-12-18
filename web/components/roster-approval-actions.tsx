@@ -5,21 +5,17 @@ import { useRouter } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
-import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { Ban, Check, ChevronLeft, ChevronRight, CornerUpLeft, Send, Undo2, X } from "lucide-react"
+import { Ban, Check, CornerUpLeft, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
   approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStepLabel, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
-import { offsetMonth } from "../lib/roster-calendar"
-import { validRosterMonth } from "../lib/roster-draft"
 import { LoadingFeedback } from "./loading-state"
 import buttons from "./action-button.module.css"
-import monthStyles from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
 
@@ -263,64 +259,5 @@ export function ApprovalSteps({ steps, aggregation }: { steps: ApprovalStep[]; a
         </li>
       })}
     </ol>
-  )
-}
-
-export function ApprovalMonthNavigation({ month, unitId }: { month: string; unitId?: number }) {
-  const router = useRouter()
-  const issueId = useId()
-  const [value, setValue] = useState(month)
-  const [invalid, setInvalid] = useState(false)
-  const [pending, startNavigation] = useTransition()
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
-
-  function navigate(target: string) {
-    if (validRosterMonth(target) && target !== month && !pending) {
-      const search = new URLSearchParams({ month: target })
-      if (unitId !== undefined) search.set("unit", String(unitId))
-      startNavigation(() => router.push(`/approvals?${search}`))
-    }
-  }
-
-  return (
-    <div className={styles.monthToolbar} aria-busy={pending}>
-      <LoadingFeedback message={pending ? "正在讀取單位簽核進度…" : undefined} />
-      <form action="/approvals" method="get" aria-label="選擇班表月份" onSubmit={(event) => {
-        event.preventDefault()
-        if (validRosterMonth(value)) navigate(value)
-        else setInvalid(true)
-      }}>
-        {unitId !== undefined && <input type="hidden" name="unit" value={unitId} />}
-        <Field className={styles.monthField}>
-          <FieldLabel className={panel.label}>班表月份</FieldLabel>
-          <div className={`${monthStyles.monthNav} ${styles.monthControls}`}>
-            <Button type="button" className={monthStyles.navButton} aria-label="上個月"
-              disabled={pending || !validRosterMonth(previous)} onClick={() => navigate(previous)}>
-              <ChevronLeft size={20} aria-hidden="true" />
-            </Button>
-            <Input type="month" name="month" min="1000-01" max="9999-12" pattern="[0-9]{4}-[0-9]{2}"
-              className={monthStyles.monthInput} value={value} placeholder="YYYY-MM" readOnly={pending} required
-              aria-invalid={invalid || undefined} aria-describedby={invalid ? issueId : undefined}
-              onChange={(event) => {
-                const input = event.currentTarget
-                setValue(input.value)
-                setInvalid(false)
-                if (input.type === "month") navigate(input.value)
-              }}
-              onBlur={(event) => {
-                const input = event.currentTarget
-                if (!validRosterMonth(input.value)) setInvalid(true)
-                else if (input.type === "text") navigate(input.value)
-              }} />
-            <Button type="button" className={monthStyles.navButton} aria-label="下個月"
-              disabled={pending || !validRosterMonth(next)} onClick={() => navigate(next)}>
-              <ChevronRight size={20} aria-hidden="true" />
-            </Button>
-          </div>
-        </Field>
-        {invalid && <p id={issueId} className={styles.warning} role="alert">請輸入有效的班表月份，例如 2026-11。</p>}
-      </form>
-    </div>
   )
 }

@@ -6,10 +6,9 @@ import {
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { monthHoursRow, monthHoursText, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
 import { ApprovalEvents } from "./approval-events"
-import { EmptyDayArt } from "./calendar-art"
+import { ApprovalCardList, type ApprovalBadge } from "./approval-card-list"
 import { LeaveContent } from "./leave-requests"
 import look from "./leave-requests.module.css"
-import { PortalLink } from "./loading-state"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import { SwapContent } from "./shift-swaps"
 import approval from "./roster-approval.module.css"
@@ -44,36 +43,25 @@ export function LeaveApprovals({ inbox }: { inbox: LeaveInbox }) {
 }
 
 function CardList({ id, title, cards, empty, status }: { id: string; title: string; cards: InboxCard[]; empty: string; status?: boolean }) {
-  return (
-    <section className={`${panel.panel} ${styles.section}`} aria-labelledby={id}>
-      <div className={styles.heading}>
-        <h2 id={id} className={styles.title}>{title}</h2>
-        <span className={panel.count}>{cards.length} 件</span>
-      </div>
-      {cards.length === 0
-        ? <div className={styles.empty}><EmptyDayArt className={styles.emptyArt} /><p>{empty}</p></div>
-        : <ul className={styles.items}>{cards.map((card) => <li key={card.caseId} className={styles.item}>
-          <span className={styles.itemIcon}>{status ? <ClipboardCheck size={20} aria-hidden="true" />
-            : card.kind === "swap" ? <ArrowLeftRight size={20} aria-hidden="true" /> : <CalendarMinus size={20} aria-hidden="true" />}</span>
-          <div className={styles.itemBody}>
-            <h3 className={styles.itemTitle}>
-              <PortalLink href={`/approvals?type=leave&case=${card.caseId}`}>{card.applicant} {card.employeeNo} · {card.unit}</PortalLink>
-            </h3>
-            {(status || card.kind === "swap" || card.late) && <ul className={styles.badges}>
-              {card.kind === "swap" && <li className={styles.badge} data-tone="notice">調班</li>}
-              {status && <li className={styles.badge} data-tone={leaveStatusTones[card.status]}>{leaveStatusLabels[card.status]}</li>}
-              {card.kind === "leave" && card.late && <li className={styles.badge} data-tone="neutral">補申請</li>}
-            </ul>}
-            <p className={styles.itemMeta}>{card.kind === "swap"
-              ? `調班 ${dayLabel(card.date)} ↔ ${card.target} ${dayLabel(card.targetDate)}`
-              : `${leaveTypeLabels[card.type]} ${formatLeaveHours(card.minutes)} · ${leaveRangeLabel(card.startsAt, card.endsAt)}`
-                + (card.substitute ? ` · 代班：${card.substitute}` : "")}</p>
-            <p className={styles.itemMeta}><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</p>
-            {card.blockReason && card.status === "submitted" && <p className={styles.warning}>{card.blockReason}</p>}
-          </div>
-        </li>)}</ul>}
-    </section>
-  )
+  return <ApprovalCardList id={id} title={title} empty={empty} items={cards.map((card) => ({
+    key: card.caseId,
+    href: `/approvals?type=leave&case=${card.caseId}`,
+    Icon: status ? ClipboardCheck : card.kind === "swap" ? ArrowLeftRight : CalendarMinus,
+    title: `${card.applicant} ${card.employeeNo} · ${card.unit}`,
+    badges: [
+      ...card.kind === "swap" ? [{ label: "調班", tone: "notice" } satisfies ApprovalBadge] : [],
+      ...status ? [{ label: leaveStatusLabels[card.status], tone: leaveStatusTones[card.status] } satisfies ApprovalBadge] : [],
+      ...card.kind === "leave" && card.late ? [{ label: "補申請", tone: "neutral" } satisfies ApprovalBadge] : [],
+    ],
+    meta: [
+      card.kind === "swap"
+        ? `調班 ${dayLabel(card.date)} ↔ ${card.target} ${dayLabel(card.targetDate)}`
+        : `${leaveTypeLabels[card.type]} ${formatLeaveHours(card.minutes)} · ${leaveRangeLabel(card.startsAt, card.endsAt)}`
+          + (card.substitute ? ` · 代班：${card.substitute}` : ""),
+      <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
+    ],
+    warning: card.status === "submitted" ? card.blockReason : null,
+  }))} />
 }
 
 /** One leave request or 調班 as someone on its route sees it, with the review actions when it is their turn. */

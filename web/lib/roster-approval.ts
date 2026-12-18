@@ -87,6 +87,7 @@ export type ApprovalRequest = ApprovalPost
   | { action: "reviewUnits"; month: string }
   | { action: "reviewMonth"; month: string; unitId: number; caseId?: string }
   | { action: "reviewCase"; caseId: string }
+  | { action: "reviewInbox" }
   | { action: "state"; unitId: number; month: string }
   | { action: "queue"; month?: string }
   | { action: "detail"; caseId: string }
@@ -107,6 +108,20 @@ export type ReviewIndex = {
 }
 
 export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: ReviewUnit[] }
+
+/** A unit with personal rosters ready to send in one month. */
+export type InboxUnit = {
+  kind: "unit"; unitId: number; unit: string; month: string; batchSize: number; received: number; total: number
+  since: string; late: boolean
+}
+/** A unit roster case in one of the 班表 tab's lists; at is when it reached the list, lastAction what the viewer did. */
+export type InboxCase = ApprovalCard & {
+  kind?: "case"; sourceUnits: string[]; at: string; lastAction?: "submit" | "approve" | "return" | "reject"
+}
+export type InboxItem = InboxUnit | (InboxCase & { kind: "case" })
+/** 主管簽核's 班表 tab, across every month: what waits on the viewer, the notices of the last 30 days and the cases
+ * they handled in the last 30 days. */
+export type ReviewInbox = { waiting: InboxItem[]; notices: InboxCase[]; recent: InboxCase[] }
 
 export type ReviewMonth = {
   unit: RosterUnit
@@ -139,17 +154,18 @@ export const isHospitalAction = (value: unknown): value is HospitalAction => val
 /** The roster work waiting on the viewer across every month, for the 班表 tab. */
 export const rosterWaitingTotal = (waiting: WaitingMonth[]) => waiting.reduce((total, item) => total + item.count, 0)
 
-/** The month 主管簽核 opens on when none is asked for: the earliest with work waiting, or else next month. */
-export const reviewDefaultMonth = (waiting: WaitingMonth[], nextMonth: string) => waiting[0]?.month ?? nextMonth
+/** A roster month as the 班表 tab names it, e.g. 2027 年 1 月. */
+// Written out rather than taken from attendance's monthLabel, which would close an import cycle through 請假.
+export const rosterMonthLabel = (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`
 
-/** The months with work waiting besides the one on screen, each with its label and its name for a link. */
-export const otherWaitingMonths = (waiting: WaitingMonth[], current: string) => waiting
-  .filter((item) => item.month !== current)
-  .map((item) => {
-    // Written out rather than taken from attendance's monthLabel, which would close an import cycle through 請假.
-    const label = `${item.month.slice(0, 4)} 年 ${Number(item.month.slice(5, 7))} 月`
-    return { ...item, label, name: `${label}，待處理 ${item.count} 件` }
-  })
+/** Where a 班表 item opens: a unit ready to send by its month, a case by its number; the formats 通知信 links use. */
+export const rosterInboxHref = (item: InboxUnit | InboxCase) => item.kind === "unit"
+  ? `/approvals?month=${item.month}&unit=${item.unitId}`
+  : `/approvals?case=${item.caseId}`
+
+/** A roster case is named by the units it carries, or by its own unit when none can be found any more. */
+export const rosterCaseUnits = (card: Pick<InboxCase, "sourceUnits" | "unit">) =>
+  card.sourceUnits.length ? card.sourceUnits.join("、") : card.unit
 
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return

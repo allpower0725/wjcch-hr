@@ -6,8 +6,7 @@ import {
 } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalEvents } from "./approval-events"
-import { EmptyDayArt } from "./calendar-art"
-import { PortalLink } from "./loading-state"
+import { ApprovalCardList } from "./approval-card-list"
 import { CorrectionContent } from "./punch-corrections"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import approval from "./roster-approval.module.css"
@@ -38,30 +37,18 @@ export function CorrectionApprovals({ inbox }: { inbox: ApprovalInbox }) {
 }
 
 function CardList({ id, title, cards, empty, status }: { id: string; title: string; cards: CorrectionCard[]; empty: string; status?: boolean }) {
-  return (
-    <section className={`${panel.panel} ${styles.section}`} aria-labelledby={id}>
-      <div className={styles.heading}>
-        <h2 id={id} className={styles.title}>{title}</h2>
-        <span className={panel.count}>{cards.length} 件</span>
-      </div>
-      {cards.length === 0
-        ? <div className={styles.empty}><EmptyDayArt className={styles.emptyArt} /><p>{empty}</p></div>
-        : <ul className={styles.items}>{cards.map((card) => <li key={card.caseId} className={styles.item}>
-          <span className={styles.itemIcon}>{status ? <ClipboardCheck size={20} aria-hidden="true" /> : <Fingerprint size={20} aria-hidden="true" />}</span>
-          <div className={styles.itemBody}>
-            <h3 className={styles.itemTitle}>
-              <PortalLink href={`/approvals?type=corrections&case=${card.caseId}`}>{card.applicant} {card.employeeNo} · {card.unit}</PortalLink>
-            </h3>
-            {status && <ul className={styles.badges}>
-              <li className={styles.badge} data-tone={correctionStatusTones[card.status]}>{correctionStatusLabels[card.status]}</li>
-            </ul>}
-            <p className={styles.itemMeta}>{dayLabel(card.date)} {shiftName(card.shift)} · {asked(card).join("、")}</p>
-            <p className={styles.itemMeta}><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</p>
-            {card.blockReason && card.status === "submitted" && <p className={styles.warning}>{card.blockReason}</p>}
-          </div>
-        </li>)}</ul>}
-    </section>
-  )
+  return <ApprovalCardList id={id} title={title} empty={empty} items={cards.map((card) => ({
+    key: card.caseId,
+    href: `/approvals?type=corrections&case=${card.caseId}`,
+    Icon: status ? ClipboardCheck : Fingerprint,
+    title: `${card.applicant} ${card.employeeNo} · ${card.unit}`,
+    badges: status ? [{ label: correctionStatusLabels[card.status], tone: correctionStatusTones[card.status] }] : undefined,
+    meta: [
+      `${dayLabel(card.date)} ${shiftName(card.shift)} · ${asked(card).join("、")}`,
+      <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
+    ],
+    warning: card.status === "submitted" ? card.blockReason : null,
+  }))} />
 }
 
 /** One punch correction as someone on its route sees it, with the review actions when it is their turn. */

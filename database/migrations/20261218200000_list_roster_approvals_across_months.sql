@@ -9,6 +9,8 @@ SET LOCAL lock_timeout = '10s';
 --   through for the switched person. Nothing else in either changes.
 -- * hr.roster_review_case_access also opens a case to whoever returned it at their step while their assignment holds,
 --   as it already does for whoever approved it.
+-- * hr.roster_review_month opens a case's roster even when it is the first call on a connection; before, PL/pgSQL
+--   could not find case_id in the case's record and the page could not read the roster.
 -- No table, column, index, constraint, view, trigger or row changes.
 
 CREATE FUNCTION hr.roster_review_inbox(p_actor integer)
@@ -317,6 +319,79 @@ BEGIN
   RETURN hr.roster_approval_error(400,'無法執行此驗收操作。');
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format OR datetime_field_overflow THEN
   RETURN hr.roster_approval_error(422,'驗收操作資料格式有誤。');
+END;
+$function$;
+
+-- As in 20261204135542, and a case's unit also carries an empty case_id: a case could not be opened by the first call
+-- on a connection, since the record had no such field when the returned object was first parsed.
+CREATE OR REPLACE FUNCTION hr.roster_review_month(p_actor integer, p_unit integer, p_month date, p_case bigint)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+  selected record;
+  stage jsonb;
+  members jsonb;
+  days jsonb;
+  source_case bigint;
+  case_status text;
+  legacy_version bigint;
+  unit_case boolean:=false;
+BEGIN
+  IF p_case IS NULL THEN
+    SELECT * INTO selected FROM hr.roster_review_units(p_actor,p_month) AS u WHERE u.unit_id=p_unit;
+    IF NOT FOUND THEN RETURN hr.roster_approval_error(404,'找不到目前可簽核的單位。'); END IF;
+    source_case:=selected.case_id;
+    IF selected.stage_id IS NOT NULL THEN stage:=hr.roster_unit_stage(p_actor,p_unit,p_month); END IF;
+  ELSE
+    SELECT d.department_id AS unit_id,d.name::text AS unit,hr.roster_review_unit_label(d.department_id) AS label,
+      NULL::integer AS stage_id,NULL::bigint AS case_id INTO selected
+    FROM hr.department AS d JOIN hr.roster_review_case_units(p_case) AS u ON u.unit_id=d.department_id
+    JOIN hr.roster_approval_case AS a ON a.case_id=p_case JOIN hr.roster_version AS v USING(version_id)
+    WHERE d.department_id=p_unit AND v.month_start=p_month AND hr.roster_review_case_access(p_actor,p_case);
+    IF NOT FOUND THEN RETURN hr.roster_approval_error(404,'找不到這筆案件的單位班表。'); END IF;
+    source_case:=p_case;
+  END IF;
+
+  IF source_case IS NOT NULL THEN
+    SELECT v.status,CASE WHEN a.workflow_mode='legacy' THEN v.version_id END,a.workflow_mode='unit'
+    INTO case_status,legacy_version,unit_case
+    FROM hr.roster_approval_case AS a JOIN hr.roster_version AS v USING(version_id) WHERE a.case_id=source_case;
+  END IF;
+
+  WITH frozen AS (
+    SELECT DISTINCT ON (m.employee_id) m.employee_id,m.snapshot
+    FROM hr.roster_packet_tree(source_case,true) AS tree JOIN hr.roster_approval_case_member AS link USING(case_id)
+    JOIN hr.roster_member_submission AS m USING(submission_id)
+    WHERE m.department_id=p_unit ORDER BY m.employee_id,m.submission_id DESC
+  ), roster AS (
+    SELECT e.employee_id,e.employee_no,e.name,j.name AS title,m.submission_id,
+      CASE WHEN source_case IS NULL THEN m.status
+        WHEN f.snapshot IS NULL AND legacy_version IS NULL THEN 'draft'
+        WHEN case_status IN ('effective','superseded') THEN 'effective'
+        WHEN case_status='returned' THEN 'returned' ELSE 'submitted' END AS status,
+      CASE WHEN source_case IS NULL THEN hr.roster_member_snapshot(m.version_id,e.employee_id)
+        ELSE coalesce(f.snapshot,hr.roster_member_snapshot(legacy_version,e.employee_id)) END AS snapshot
+    FROM hr.employee AS e LEFT JOIN hr.job_title AS j USING(job_title_id)
+    LEFT JOIN frozen AS f USING(employee_id)
+    LEFT JOIN hr.roster_packet_members(p_unit,p_month,true) AS m ON source_case IS NULL AND m.employee_id=e.employee_id
+    WHERE m.employee_id IS NOT NULL OR f.employee_id IS NOT NULL
+      OR (source_case IS NOT NULL AND NOT unit_case AND e.department_id=p_unit AND e.employment_status='active')
+      OR EXISTS(SELECT 1 FROM hr.roster_day AS d WHERE d.version_id=legacy_version AND d.employee_id=e.employee_id)
+  )
+  SELECT coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+    'employeeId',r.employee_id,'employeeNo',r.employee_no,'name',r.name,'jobTitle',r.title,'status',r.status,
+    'returnSubmissionId',CASE WHEN r.status='submitted' AND r.submission_id IS NOT NULL AND NOT hr.roster_member_is_aggregated(r.submission_id)
+      AND selected.stage_id IS NOT NULL AND hr.roster_unit_can_submit(p_actor,p_unit) THEN r.submission_id::text END
+  )) ORDER BY r.employee_no,r.employee_id) FROM roster AS r),'[]'),
+  coalesce((SELECT jsonb_agg(day ORDER BY day->>'date',r.employee_id)
+    FROM roster AS r CROSS JOIN LATERAL jsonb_array_elements(r.snapshot) AS day),'[]') INTO members,days;
+
+  RETURN jsonb_build_object('unit',jsonb_build_object('id',selected.unit_id,'name',selected.unit,'label',selected.label),
+    'people',members,'days',days,'shifts',hr.roster_shift_options(p_unit),'stage',stage,'caseId',source_case::text,
+    'assignedCaseId',CASE WHEN p_case IS NULL AND selected.stage_id IS NULL THEN selected.case_id::text END);
 END;
 $function$;
 
