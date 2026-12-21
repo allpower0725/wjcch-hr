@@ -23,6 +23,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Feature pages keep their title bar at the top; scrolling to a field or result leaves room for it. */
+html { scroll-padding-block-start: 4.5rem; }
 body {
   display: flex;
   flex-direction: column;
@@ -66,7 +68,7 @@ p { text-wrap: pretty; }
   background: var(--white);
 }
 .site-width { width: min(100% - 80px, 1200px); margin-inline: auto; }
-.masthead { border-bottom: 1px solid var(--line); background: #ffffffc7; }
+.masthead { position: relative; z-index: 3; border-bottom: 1px solid var(--line); background: #ffffffc7; }
 .masthead-inner, .brand, .header-actions { display: flex; align-items: center; }
 .masthead-inner { min-block-size: 64px; justify-content: space-between; gap: 16px; padding-block: 4px; }
 .brand { gap: 22px; text-decoration: none; }
