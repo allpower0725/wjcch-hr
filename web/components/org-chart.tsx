@@ -187,7 +187,7 @@ export function OrgChart({ data }: { data: OrgChartData }) {
       </section>
 
       <p className={styles.source}>
-        點選單位可查看成員與分機。主管依目前有效的主管指派顯示，成員依同仁的所屬單位排列。分機可在「我的資料」申請修改。
+        點選單位可查看成員與分機。主管依目前有效的主管指派顯示，成員依同仁的所屬單位排列。分機可在「個人資料」申請修改。
       </p>
 
       <Dialog open={open} presentation="auto" onOpenChange={(next) => { if (!next) setOpen(false) }}>

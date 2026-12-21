@@ -9,7 +9,7 @@ export const roleLabels: Record<Role, string> = {
 }
 
 export const attendanceFeature = {
-  slug: "attendance", title: "我的打卡紀錄", description: "比對班表與打卡，查看每日出勤", icon: "clock", group: "personal",
+  slug: "attendance", title: "打卡紀錄", description: "比對班表與打卡，查看每日出勤", icon: "clock", group: "personal",
 } as const
 
 export const correctionFeature = {
@@ -21,11 +21,11 @@ export const leaveFeature = {
 } as const
 
 export const rosterFeature = {
-  slug: "roster", title: "我的班表", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
+  slug: "roster", title: "班表編輯", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
 } as const
 
 export const profileFeature = {
-  slug: "profile", title: "我的資料", description: "查看聯絡方式、學歷、證照與任職資料", icon: "user", group: "personal",
+  slug: "profile", title: "個人資料", description: "查看聯絡方式、學歷、證照與任職資料", icon: "user", group: "personal",
 } as const
 
 export const calendarFeature = {

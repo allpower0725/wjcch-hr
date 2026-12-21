@@ -42,7 +42,7 @@ async function read<T>(mode: RosterMode, request: LeaveRequest): Promise<T | Lea
 }
 
 /**
- * 請假/調班: a month of leave requests with 特休 at a glance, or one request with ?case=. ?date= (from 我的打卡紀錄)
+ * 請假/調班: a month of leave requests with 特休 at a glance, or one request with ?case=. ?date= (from 打卡紀錄)
  * opens a new application for that day's shift, or says why that day cannot take leave.
  */
 export default async function LeavePage({ searchParams }: PageProps<"/leave">) {

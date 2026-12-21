@@ -1,7 +1,7 @@
 import { licenseStatusLabels, type Employment, type EmployeeLicense, type LicenseStatus, type ManagerRole } from "./employee-maintenance"
 import type { ProfileChangeState } from "./profile-change"
 
-/** 我的資料: the signed-in person's own record, as hr.my_profile trims it. The national ID comes masked. */
+/** 個人資料: the signed-in person's own record, as hr.my_profile trims it. The national ID comes masked. */
 export type MyProfile = {
   employeeNo: string
   name: string

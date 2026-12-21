@@ -39,7 +39,7 @@ async function approvals(mode: RosterMode, employeeNo: string): Promise<HomeAtte
 }
 
 /**
- * The other cards' counts for the actual sign-in, in one query. Without personal, 補打卡, 請假/調班 and 我的班表 are left
+ * The other cards' counts for the actual sign-in, in one query. Without personal, 補打卡, 請假/調班 and 班表編輯 are left
  * to the identity switch.
  */
 async function signedIn(mode: RosterMode, personal: boolean): Promise<HomeAttention> {
@@ -53,13 +53,13 @@ async function signedIn(mode: RosterMode, personal: boolean): Promise<HomeAttent
   return parseHomeAttention(row?.body)
 }
 
-/** The switched person's 補打卡, 請假/調班 and 我的班表; nothing once the switch has ended. */
+/** The switched person's 補打卡, 請假/調班 and 班表編輯; nothing once the switch has ended. */
 async function switched(mode: RosterMode, switchHash: Buffer): Promise<HomeAttention> {
   return pickSwitched(parseHomeAttention(await rosterSwitchRequest<unknown>(mode, { action: "homeAttention" }, switchHash)))
 }
 
 /**
- * 關注標籤 for the home page cards. 補打卡, 請假/調班, 我的班表 and 主管簽核 follow an identity switch as their pages do; 我的資料,
+ * 關注標籤 for the home page cards. 補打卡, 請假/調班, 班表編輯 and 主管簽核 follow an identity switch as their pages do; 個人資料,
  * 全院行事曆 and the administrator cards follow the actual sign-in. A card is left out when its part fails.
  */
 export async function readHomeAttention(mode: RosterMode, employeeNo: string): Promise<HomeAttention> {

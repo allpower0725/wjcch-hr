@@ -352,7 +352,7 @@ const trimmed = (value: string | null) => value?.trim() || null
 // Identity numbers, phones and e-mail are read in their plain form, so full-width input from a Chinese keyboard counts.
 const plain = (value: string | null, drop: RegExp) => value?.normalize("NFKC").replace(drop, "") || null
 
-/** The contact fields, which 我的資料 also lets the employee ask to change. */
+/** The contact fields, which 個人資料 also lets the employee ask to change. */
 export type ContactInput = Pick<EmployeeInput, "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt" | "email"
   | "addressCity" | "addressDistrict" | "addressDetail">
 

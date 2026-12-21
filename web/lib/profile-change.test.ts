@@ -85,7 +85,7 @@ test("row changes pair rows by id and name what was added, removed or changed", 
   assert.deepEqual(rowChanges(before, before, ["school", "major", "highest"]).map((row) => row.kind), ["kept", "kept"])
 })
 
-test("a request from 我的資料 carries one section with its JSON types", () => {
+test("a request from 個人資料 carries one section with its JSON types", () => {
   assert.deepEqual(parseProfilePost({ action: "profileSubmit", section: "contact", value: contact({ phoneExt: "12" }),
     note: "  換分機  " }), { action: "profileSubmit", section: "contact", value: contact({ phoneExt: "12" }), note: "換分機" })
   assert.deepEqual(parseProfilePost({ action: "profileSubmit", section: "education", value: [school(null, "甲")], note: " ",

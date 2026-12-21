@@ -5,7 +5,7 @@ import { changeMyProfile } from "../../../lib/profile-db"
 import { isRosterMode } from "../../../lib/roster-db"
 
 /**
- * Sends or withdraws a 我的資料 request as the person signed in; the database checks the rules and the sign-in again.
+ * Sends or withdraws a 個人資料 request as the person signed in; the database checks the rules and the sign-in again.
  * An identity switch never applies here, since the request changes the signed-in person's own record.
  */
 export async function POST(request: NextRequest) {

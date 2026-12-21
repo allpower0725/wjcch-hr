@@ -187,7 +187,7 @@ export function composeEmail(batch: EmailBatch, origin: string, now: Date): Comp
   const greeting = `${batch.name} 您好：`
   const lead = `以下事項等待您處理（台北時間 ${checked}）`
   const home = `${origin}/`
-  const footer = ["此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「我的資料」修改。"]
+  const footer = ["此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「個人資料」修改。"]
   const groups = groupsOf(cards)
 
   const html = `<!DOCTYPE html>

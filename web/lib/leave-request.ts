@@ -96,7 +96,7 @@ export type LeaveApplication =
     }
   | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string }
 
-/** The shift 我的打卡紀錄 asked to take leave from, or why that day cannot take leave. */
+/** The shift 打卡紀錄 asked to take leave from, or why that day cannot take leave. */
 export type LeavePrefill = { date: string; start: string; end: string } | { date: string; problem: string }
 
 export type MyLeaves = {

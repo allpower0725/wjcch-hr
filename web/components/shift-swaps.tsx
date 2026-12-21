@@ -169,7 +169,7 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
   today: string
   workDays: MyLeaves["workDays"]
   route: LeaveRoute | LeaveFailure
-  /** The day 我的打卡紀錄 opened the page for, used when it is one of the work days. */
+  /** The day 打卡紀錄 opened the page for, used when it is one of the work days. */
   prefillDate?: string
   previous?: SwapPrevious
   sending: boolean

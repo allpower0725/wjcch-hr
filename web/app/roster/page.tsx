@@ -30,7 +30,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
     return <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
-      <main id="main-content" className="site-width workspace"><h1>我的班表</h1></main>
+      <main id="main-content" className="site-width workspace"><h1>班表編輯</h1></main>
     </AppShell>
   }
 
@@ -84,7 +84,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               monthExplicit={requestedMonth !== undefined} initialOverview={initialView === "week" || overview === "week" ? "week" : "month"}
               readsUnit={ownOnly} unitView={unitView} />
           ) : <>
-            <header className={styles.pageHeader}>{back}<h1 className={styles.title}>我的班表</h1></header>
+            <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>
             <p className={styles.panel}>目前沒有可排班的單位。</p>
           </>}
         </div>

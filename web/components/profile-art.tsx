@@ -1,4 +1,4 @@
-// 我的資料's pictures, drawn like the calendar's in the site's blues with one warm accent. All of them are decoration,
+// 個人資料's pictures, drawn like the calendar's in the site's blues with one warm accent. All of them are decoration,
 // hidden from assistive technology.
 const ink = "#2b598b"
 const blue = "#386da7"

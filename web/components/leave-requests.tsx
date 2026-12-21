@@ -208,7 +208,7 @@ export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, 
   /** The month a leave starts in. */
   month: string
   route: LeaveRoute | LeaveFailure
-  /** The day chosen on the calendar or by 我的打卡紀錄: a leave opens on its whole shift, a 調班 starts from it. */
+  /** The day chosen on the calendar or by 打卡紀錄: a leave opens on its whole shift, a 調班 starts from it. */
   date?: string
   initiallyOpen?: boolean
   previous?: ({ kind: "leave" } & Previous) | ({ kind: "swap" } & SwapPrevious)

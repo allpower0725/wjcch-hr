@@ -105,7 +105,7 @@ test("links to the case and the home page", () => {
     assert.ok(email.text.includes(url), url)
   }
   assert.ok(email.html.includes(`src="cid:${qrContentId}"`))
-  for (const words of ["人資工作台首頁", "用手機掃描開啟人資工作台", "此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「我的資料」修改。"]) {
+  for (const words of ["人資工作台首頁", "用手機掃描開啟人資工作台", "此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「個人資料」修改。"]) {
     assert.ok(email.html.includes(words) && email.text.includes(words), words)
   }
 })

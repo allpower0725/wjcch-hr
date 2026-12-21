@@ -274,7 +274,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
       <LoadingFeedback message={writeMessage ?? (downloading ? "正在產生班表檔案…" : monthPending ? "正在載入班表…" : undefined)} />
       <header className={panel.pageHeader} inert={saving}>
         {back}
-        <h1 className={panel.title}>我的班表</h1>
+        <h1 className={panel.title}>班表編輯</h1>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={hoursGrouped} effectiveOnly={onlyEffective} />}
       </header>
       <div className={styles.unitControl} inert={saving}>

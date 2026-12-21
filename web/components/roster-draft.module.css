@@ -1276,7 +1276,7 @@
 }
 
 /*
- * The viewer's own shifts on the 我的班表 and 請假/調班 calendars: a soft red, thicker track, listed first and tagged
+ * The viewer's own shifts on the 班表編輯 and 請假/調班 calendars: a soft red, thicker track, listed first and tagged
  * 「我」, so they never rely on the colour alone. Own shifts not yet in force keep the stripes, in red.
  */
 .timeTrack[data-own="true"] .timeBar,

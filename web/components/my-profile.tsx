@@ -24,7 +24,7 @@ const statusIcons: Record<LicenseStatus, Icon> = {
 }
 
 /**
- * 我的資料: the signed-in person's own record. A summary card leads with tenure, licenses and the highest education;
+ * 個人資料: the signed-in person's own record. A summary card leads with tenure, licenses and the highest education;
  * contact details, education and licenses follow, each with 修改 and where its latest request stands, then the data only
  * HR records.
  */

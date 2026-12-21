@@ -167,7 +167,7 @@ function ChangeDialog({ section, view, previous }: { section: ProfileSection; vi
   const [dismissMessage, setDismissMessage] = useState("")
   const [sent, setSent] = useState<Sent>()
   const [formKey, setFormKey] = useState(0)
-  const { feedback, refresh } = useRefresh("正在更新我的資料…")
+  const { feedback, refresh } = useRefresh("正在更新個人資料…")
   const label = profileSectionLabels[section]
 
   // The result stays until the dialog opens again, so it does not flash back to the form while closing and focus can
@@ -710,7 +710,7 @@ function WithdrawAction({ section, caseId }: { section: ProfileSection; caseId: 
   const [error, setError] = useState("")
   const formError = useRef<HTMLParagraphElement>(null)
   const safe = useRef<HTMLButtonElement>(null)
-  const { feedback, refresh } = useRefresh("正在更新我的資料…")
+  const { feedback, refresh } = useRefresh("正在更新個人資料…")
   const label = profileSectionLabels[section]
 
   function show() {

@@ -47,7 +47,7 @@ function AccountInfo({ employee }: { employee: PortalEmployee }) {
           <div><dt>LINE 綁定</dt><dd><span className="binding-status">已綁定</span></dd></div>
         </dl>
         <PortalLink className="account-link" href="/profile" prefetch={false}>
-          <UserRound size={20} aria-hidden="true" /><span>我的資料</span><ArrowRight size={18} aria-hidden="true" />
+          <UserRound size={20} aria-hidden="true" /><span>個人資料</span><ArrowRight size={18} aria-hidden="true" />
         </PortalLink>
       </PopoverContent>
     </Popover>

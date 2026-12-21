@@ -7,7 +7,7 @@ import type { MyProfile } from "./profile"
 import type { CorrectionCase, CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
 
-/** The parts of 我的資料 an employee may ask to change; each is a request of its own. */
+/** The parts of 個人資料 an employee may ask to change; each is a request of its own. */
 export type ProfileSection = "contact" | "education" | "licenses"
 export const profileSections: ProfileSection[] = ["contact", "education", "licenses"]
 export const profileSectionLabels: Record<ProfileSection, string> = { contact: "聯絡方式", education: "學歷", licenses: "證照" }
@@ -20,7 +20,7 @@ export type ContactValue = ContactInput
 export type LicenseValue = LicenseInput & { name?: string }
 export type SectionValue = { contact: ContactValue; education: EducationInput[]; licenses: LicenseValue[] }
 
-/** A request's state as 我的資料 shows it; a withdrawn request is not shown. */
+/** A request's state as 個人資料 shows it; a withdrawn request is not shown. */
 export type ProfileStatus = Exclude<CorrectionStatus, "withdrawn">
 export const profileStatusLabels: Record<ProfileStatus, string> = {
   submitted: "審核中", approved: "已生效", returned: "已退回", rejected: "未通過",
@@ -186,7 +186,7 @@ function parseContact(value: unknown): ContactValue | undefined {
   return Object.fromEntries(contactFields.map((field) => [field, value[field]])) as ContactValue
 }
 
-/** A request from 我的資料 with every value of its JSON type, or null; the database checks the values. */
+/** A request from 個人資料 with every value of its JSON type, or null; the database checks the values. */
 export function parseProfilePost(value: unknown): ProfilePost | null {
   if (!record(value)) return null
   if (value.action === "profileWithdraw") {

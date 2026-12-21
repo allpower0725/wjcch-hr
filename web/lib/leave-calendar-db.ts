@@ -15,7 +15,7 @@ export type LeaveUnitCalendar = {
 }
 
 /**
- * The unit calendar of 請假/調班, read the way 我的班表 reads 全單位: the viewer's own unit, with colleagues' notes and
+ * The unit calendar of 請假/調班, read the way 班表編輯 reads 全單位: the viewer's own unit, with colleagues' notes and
  * employee numbers left in the database. Only effective days are kept. Undefined when the viewer has no unit with a
  * roster or it cannot be read.
  */

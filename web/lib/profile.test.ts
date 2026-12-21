@@ -4,9 +4,9 @@ import test from "node:test"
 import { featureForPath, profileFeature } from "./features"
 import { addressText, highestEducation, licenseBreakdown, tenure, tenureParts } from "./profile"
 
-test("我的資料 is the personal service at /profile", () => {
+test("個人資料 is the personal service at /profile", () => {
   assert.equal(featureForPath("/profile"), profileFeature)
-  assert.deepEqual([profileFeature.title, profileFeature.icon, profileFeature.group], ["我的資料", "user", "personal"])
+  assert.deepEqual([profileFeature.title, profileFeature.icon, profileFeature.group], ["個人資料", "user", "personal"])
 })
 
 test("tenure counts whole years and months up to today in Taipei", () => {

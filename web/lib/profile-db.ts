@@ -29,7 +29,7 @@ type ChangeRow = { body: ProfileChangeResult }
 export type ProfileChangeResult = { caseId: string; effective: boolean } | ProfileFailure
 
 /**
- * Sends or withdraws one of the signed-in person's own 我的資料 requests. Like the page, it follows the actual sign-in,
+ * Sends or withdraws one of the signed-in person's own 個人資料 requests. Like the page, it follows the actual sign-in,
  * never an identity switch. A failure to reach the database is left to the caller, which cannot tell whether it was saved.
  */
 export async function changeMyProfile(mode: RosterMode, post: ProfilePost): Promise<ProfileChangeResult> {
