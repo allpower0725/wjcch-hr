@@ -619,6 +619,22 @@ def test_swap_people_and_dates(isolated_db):
                                                    (ward.unit,)).fetchone()[0]}
     assert people(today() - timedelta(days=1)) == {"status": 422, "error": "調班日期不能早於今天。"}
 
+    # Only the applicant's own unit: neither another unit nor the one above, whoever is on a roster there.
+    south = Ward(conn)
+    outsider = south.person()
+    south.day_shift(outsider, day)
+    ward.day_shift(org.chief, day)
+    assert outsider not in people() and org.chief not in people()
+    refusal = {"status": 422, "error": "只能和同單位的同仁調班，請重新整理後再選。"}
+    for stranger in (outsider, org.chief):
+        asked = {"date": day.isoformat(), "targetId": stranger}
+        assert leave(conn, me, "swapDates", **asked) == refusal
+        assert leave(conn, me, "swapQuote", targetDate=day.isoformat(), **asked) == refusal
+        assert swap_submit(conn, me, day, stranger, day) == refusal
+    assert conn.execute("SELECT count(*) FROM hr.shift_swap WHERE employee_id = %s", (me,)).fetchone()[0] == 0
+    assert leave(conn, me, "swapDates", date=day.isoformat(), targetId=gone) == {
+        "status": 422, "error": "找不到可調班的在職同仁。"}
+
     def dates(target):
         return check(conn, "hr.leave_request_request(%s, %s, NULL)", me,
                      Jsonb({"action": "swapDates", "date": day.isoformat(), "targetId": target}))
@@ -1056,14 +1072,14 @@ def sourced(conn, case):
 def test_swap_end_to_end(isolated_db):
     conn = isolated_db
     org = Org(conn)
-    south = Ward(conn)
-    me, them = org.staff, south.person()
+    ward = org.ward
+    me, them = org.staff, org.other
     day = today() + timedelta(days=2)
     other = (day.replace(day=1) + timedelta(days=32)).replace(day=2)
-    org.ward.day_shift(me, day)
-    south.preset(them, day, "OFF")
-    south.shift(them, other, (at(other, 7), at(other, 15)))
-    org.ward.preset(me, other, "OFF")
+    ward.day_shift(me, day)
+    ward.preset(them, day, "OFF")
+    ward.shift(them, other, (at(other, 7), at(other, 15)))
+    ward.preset(me, other, "OFF")
     case = swap_submit(conn, me, day, them, other, reason="家裡有事")["caseId"]
     assert inbox(conn, org.head)["waiting"] == []
     assert leave(conn, them, "swapConfirm", caseId=case)["effective"] is False
@@ -1074,14 +1090,14 @@ def test_swap_end_to_end(isolated_db):
     assert seen["type"] == "shift_swap" and len(seen["swap"]["changes"]) == 4
     assert approve_route(conn, org, case)["effective"] is True
     assert state(conn, int(case)) == ("approved", True)
-    assert sourced(conn, case) == 4
+    assert sourced(conn, case) == 2
     theirs = by_date(attendance(conn, them, day, day))[day]["shift"]
     assert (when(theirs["start"]), when(theirs["end"])) == (at(day, 8), at(day, 17))
     mine = by_date(attendance(conn, me, other, other))[other]["shift"]
     assert (when(mine["start"]), when(mine["end"])) == (at(other, 7), at(other, 15))
-    for unit, person in ((org.unit, me), (south.unit, them)):
+    for person in (me, them):
         for when_day in (day, other):
-            source = draft_days(conn, unit, when_day.replace(day=1), [person])[(person, when_day)]["source"]
+            source = draft_days(conn, org.unit, when_day.replace(day=1), [person])[(person, when_day)]["source"]
             assert (source["caseId"], source["kind"], source["people"]) == (case, "swap", [me, them])
             assert {org.head, org.chief} <= set(source["reviewers"]) and them not in source["reviewers"]
 

@@ -5,15 +5,18 @@ import { validRosterDate } from "./roster-draft"
 import type { LeaveDay } from "./leave-times"
 import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, type SwapConfirmation, type SwapPerson } from "./shift-swap"
 
-/** The leave types in the order the form lists them. */
+/** The leave types in the order the form lists them, the more often used first. */
 export const leaveTypes = [
-  { key: "personal", label: "事假" },
-  { key: "sick", label: "病假" },
-  { key: "marriage", label: "婚假" },
-  { key: "funeral", label: "喪假" },
-  { key: "maternity", label: "產假" },
-  { key: "official", label: "公假" },
   { key: "annual", label: "特休" },
+  { key: "sick", label: "病假" },
+  { key: "personal", label: "事假" },
+  { key: "official", label: "公假" },
+  { key: "funeral", label: "喪假" },
+  { key: "marriage", label: "婚假" },
+  { key: "prenatal", label: "產檢假" },
+  { key: "injury", label: "公傷假" },
+  { key: "maternity", label: "產假" },
+  { key: "parental", label: "育嬰假" },
 ] as const
 
 export type LeaveType = (typeof leaveTypes)[number]["key"]

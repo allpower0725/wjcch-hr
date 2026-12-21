@@ -375,7 +375,7 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 - 案件類型限制改為 `punch_correction`、`profile_change` 與 `leave`。
 - 資料表（皆啟用 RLS）：
-  - `hr.leave_request`：請假內容，以案件為主鍵，含員工、假別（`personal` 事假、`sick` 病假、`marriage` 婚假、`funeral` 喪假、`maternity` 產假、`official` 公假、`annual` 特休）、開始與結束（整分鐘，結束晚於開始）、時數（分鐘，大於 0）、送出當時受影響班次的快照、請假說明與補申請原因（各 1–200 字）。半小時一格在送出時檢查，班次本身不在格線上的上下班時間仍可使用。代班人欄位留給調班，目前必須為空。索引依員工與開始時間。
+  - `hr.leave_request`：請假內容，以案件為主鍵，含員工、假別（`personal` 事假、`sick` 病假、`marriage` 婚假、`funeral` 喪假、`maternity` 產假、`official` 公假、`annual` 特休，另有 `20261222100000` 新增的 `prenatal` 產檢假、`injury` 公傷假、`parental` 育嬰假）、開始與結束（整分鐘，結束晚於開始）、時數（分鐘，大於 0）、送出當時受影響班次的快照、請假說明與補申請原因（各 1–200 字）。半小時一格在送出時檢查，班次本身不在格線上的上下班時間仍可使用。代班人欄位留給調班，目前必須為空。索引依員工與開始時間。
   - `hr.annual_leave_opening`：每位員工一列的特休起始餘額（分鐘，0 以上且為 30 的倍數）、設定時間與設定人。重新設定即重新起算。
 - 內部函式（不開放給網頁角色）：
   - `hr.annual_leave_grants(員工, 起日, 迄日)`：起日之後到迄日的週年發放。到職滿 6 個月 3 天，滿 N 年依序為 7、10、14、14 天，5 至 9 年 15 天，10 年起每年加 1 天、最多 30 天，1 天以 480 分鐘計。日期以 `date + interval` 計算，沒有對應日期時落在月底；離職日之後與沒有到職日時不發放。
@@ -474,3 +474,15 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試在 `database/tests/test_shift_swaps.py`（`test_parallel_confirmations`、`test_substitutes_by_shift`、`test_one_substitute_on_neighbouring_days`、`test_partial_shift_cover` 等）。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；推送前的舊網頁選了代班人時會收到「頁面已更新」。
 
 回復時先切回逐班代班人之前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-substitutes.sql`：把代班人搬回 `hr.leave_request` 的兩個欄位並恢復限制與索引，確認關限制恢復為只在第 1 關，重建各函式的前一版，刪除 `hr.leave_substitute` 並刪除 journal 列。有請假指定多位代班人、只代部分時段、代班超過一班，或確認關不在第 1 關時，腳本拒絕執行，需先匯出並處理這些案件。
+
+## 調班限同單位與新增假別
+
+`20261222100000_limit_swaps_to_unit_and_add_leave_types` migration 讓調班只能找同單位的同仁，並新增三種假別。不新增資料表或欄位，也不寫入任何資料；`CREATE OR REPLACE` 保留函式的擁有者與權限。
+
+- 限制：`hr.leave_request` 的假別多了 `prenatal` 產檢假、`injury` 公傷假、`parental` 育嬰假，共十種，都依班次計算時數。
+- `hr.shift_swap_request`：找同仁只列申請人所屬單位、在職、那個月在已生效班表上的人；對象日期、試算與送出遇到別單位的同仁時回覆 422「只能和同單位的同仁調班，請重新整理後再選。」。已送出的案件不受影響。
+- `hr.leave_request_request`：送出時接受新假別。
+
+資料庫測試在 `database/tests/test_shift_swaps.py` 的 `test_swap_people_and_dates` 與 `database/tests/test_leave_requests.py` 的 `test_every_leave_type_is_taken`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁只會看到同單位的名單，不受影響。
+
+回復時先切回七種假別的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-swap-unit-and-leave-types.sql`，把兩個函式與假別限制還原為 `20261217200000` 的版本並刪除 journal 列；不刪除任何資料。已有產檢假、公傷假或育嬰假的申請時會拒絕執行，需先處理。若也要回復逐班代班人，先執行這支。

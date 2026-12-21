@@ -10,9 +10,13 @@ const form = (changes: Partial<LeaveForm> = {}): LeaveForm => ({
   type: "personal", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00", reason: "", lateReason: "", ...changes,
 })
 
-test("the seven leave types keep their order and names", () => {
-  assert.deepEqual(leaveTypes.map((item) => item.label), ["事假", "病假", "婚假", "喪假", "產假", "公假", "特休"])
-  assert.deepEqual(leaveTypes.map((item) => item.key), ["personal", "sick", "marriage", "funeral", "maternity", "official", "annual"])
+test("the ten leave types keep their order and names", () => {
+  assert.deepEqual(leaveTypes.map((item) => item.label), [
+    "特休", "病假", "事假", "公假", "喪假", "婚假", "產檢假", "公傷假", "產假", "育嬰假",
+  ])
+  assert.deepEqual(leaveTypes.map((item) => item.key), [
+    "annual", "sick", "personal", "official", "funeral", "marriage", "prenatal", "injury", "maternity", "parental",
+  ])
 })
 
 test("leave minutes read as hours by the half hour", () => {

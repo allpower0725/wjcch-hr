@@ -72,7 +72,7 @@ function useLeaveRead<T extends object>(body: LeavePost | null) {
 
 const personLabel = (person: SwapPerson) => [person.name, person.unit].filter(Boolean).join("・")
 
-/** A colleague to swap with, searched by name or unit among those the database offers for the date. */
+/** A colleague to swap with, searched by name among those of the applicant's unit the database offers for the date. */
 export function PersonPicker({ date, value, onChange, invalid }: {
   date: string | null
   value: SwapPerson | null
@@ -81,7 +81,7 @@ export function PersonPicker({ date, value, onChange, invalid }: {
 }) {
   const people = useLeaveRead<{ people: SwapPerson[] }>(date ? { action: "swapPeople", date } : null)
   const list = people.data?.people
-  const label = value ? personLabel(value) : ""
+  const label = value?.name ?? ""
   const [query, setQuery] = useState(label)
   const [labelShown, setLabelShown] = useState(label)
   if (label !== labelShown) {
@@ -93,16 +93,17 @@ export function PersonPicker({ date, value, onChange, invalid }: {
     if (value && list && !list.some((person) => person.employeeId === value.employeeId)) onChange(null)
   }, [list, value, onChange])
 
-  let placeholder = "輸入同仁姓名或單位"
+  let placeholder = "輸入同仁姓名"
   if (!date) placeholder = "請先選擇調班日期"
   else if (people.loading) placeholder = "正在載入同仁…"
+  else if (list && !list.length) placeholder = "單位內沒有可調班的同仁"
   return (
     <Field name="target" invalid={invalid ? true : undefined} className={shared.field} data-problem={invalid ? "" : undefined}>
       <FieldLabel className={panel.label}>調班對象<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
       <Combobox value={value ? String(value.employeeId) : null} query={query} onQueryChange={setQuery} required
-        disabled={!list} presentation="auto" itemToLabel={(id: string) => {
+        disabled={!list?.length} presentation="auto" itemToLabel={(id: string) => {
           const person = list?.find((entry) => String(entry.employeeId) === id) ?? (value && String(value.employeeId) === id ? value : null)
-          return person ? personLabel(person) : ""
+          return person?.name ?? ""
         }}
         onValueChange={(id) => onChange(list?.find((entry) => String(entry.employeeId) === id) ?? null)}>
         <div className={identityStyles.inputRow}>
@@ -116,8 +117,8 @@ export function PersonPicker({ date, value, onChange, invalid }: {
           <ComboboxList>
             {(list ?? []).map((person) => (
               <ComboboxItem className={panel.option} key={person.employeeId} value={String(person.employeeId)}
-                label={personLabel(person)}>
-                <span className={panel.value}>{personLabel(person)}</span>
+                label={person.name}>
+                <span className={panel.value}>{person.name}</span>
                 <ComboboxItemIndicator className={panel.indicator}><Check size={15} aria-hidden="true" /></ComboboxItemIndicator>
               </ComboboxItem>
             ))}

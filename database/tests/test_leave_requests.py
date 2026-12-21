@@ -3,7 +3,9 @@ wjcch_db_test."""
 
 from datetime import date, datetime, timedelta
 
+import psycopg
 from psycopg.types.json import Jsonb
+import pytest
 
 from test_employee_maintenance import WEB_ROLES, department, detail, employee, isolated_db, make_admin, sign_in, token_hash
 from test_employee_maintenance_edit import editor, lookups, placed, settle
@@ -158,6 +160,20 @@ def leave(conn, actor, action, switch=None, **fields):
 
 def ask(conn, actor, starts, ends, kind="personal", **fields):
     return leave(conn, actor, "leaveSubmit", type=kind, startsAt=stamp(starts), endsAt=stamp(ends), **fields)
+
+
+def test_every_leave_type_is_taken(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    kinds = ["sick", "personal", "official", "funeral", "marriage", "prenatal", "injury", "maternity", "parental"]
+    for number, kind in enumerate(kinds, 1):
+        day = today() + timedelta(days=number)
+        org.ward.day_shift(org.staff, day)
+        case = ask(conn, org.staff, at(day, 8), at(day, 12), kind=kind)["caseId"]
+        assert leave_row_of(conn, case)[0] == kind
+        assert leave(conn, org.staff, "leaveCase", caseId=case)["leave"]["type"] == kind
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute("UPDATE hr.leave_request SET leave_type = 'nap' WHERE employee_id = %s", (org.staff,))
 
 
 def half_hour(moment, up=False):
