@@ -508,4 +508,6 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 資料庫測試在 `database/tests/test_long_leave.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `byDay`，不受影響。
 
-回復時先切回不含長假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`：還原各函式與時數限制，刪除四個新函式、`by_day` 欄位與 journal 列。已有長假申請時會拒絕執行，需先處理。
+`20261222170000_open_leave_months_ahead` 改寫 `hr.leave_request_request` 的 `leaves`：可查的月份由「本月或本人已生效班表的最後一個月」改為往後 12 個月，本人已生效班表或長假（簽核中或已核准）更晚時到那個月。`leaveDays` 仍只列到已生效班表的最後一個月。不修改資料。回復時以 `psql -1` 執行 `database/tools/rollback-leave-months-ahead.sql`，網頁依回傳的月份顯示，不必先切回部署。
+
+回復長假時先切回不含長假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`：還原各函式與時數限制，刪除四個新函式、`by_day` 欄位與 journal 列。已有長假申請時會拒絕執行，需先處理。

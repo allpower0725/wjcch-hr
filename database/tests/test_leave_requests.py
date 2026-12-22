@@ -339,7 +339,7 @@ def test_leaves_lists_the_month(isolated_db):
         "date": rest.isoformat(), "problem": "這天是休假，不需請假。"}
     assert leave(conn, org.staff, "leaves", month=month, date=(rest + timedelta(days=1)).isoformat())["prefill"][
         "problem"] == "這天沒有已生效的班表。"
-    assert leave(conn, org.staff, "leaves", month="2001-01") == {"status": 422, "error": "請假紀錄只能查看近一年與已生效班表的月份。"}
+    assert leave(conn, org.staff, "leaves", month="2001-01") == {"status": 422, "error": "請假紀錄只能查看前後一年內的月份。"}
     approve_all(conn, org, case)
     assert leave(conn, org.staff, "leaves", month=month)["monthMinutes"] == 240
     quote_result = leave(conn, org.staff, "leaveQuote", startsAt=stamp(at(day, 8)), endsAt=stamp(at(day, 17)))

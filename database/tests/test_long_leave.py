@@ -322,6 +322,50 @@ def test_long_leave_is_listed_until_it_ends(isolated_db):
     assert listed(this) == [case] and listed(month_after(this)) == []
 
 
+def test_months_open_a_year_ahead_and_as_far_as_long_leave_goes(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    this = today().replace(day=1)
+    year_ahead = month_after(this, 12)
+    rostered = month_after(this)
+    org.ward.day_shift(org.staff, rostered)
+
+    def months(month, person=org.staff):
+        return leave(conn, person, "leaves", month=month.strftime("%Y-%m"))
+
+    def last(person=org.staff):
+        return months(this, person)["lastMonth"]
+
+    beyond = refusal("請假紀錄只能查看前後一年內的月份。")
+    # Someone without a roster or 長假 opens the same year ahead.
+    assert last(org.other) == last() == year_ahead.strftime("%Y-%m")
+    assert months(year_ahead)["month"] == year_ahead.strftime("%Y-%m")
+    assert months(month_after(year_ahead)) == beyond
+    # Leave by shift still ends with the last effective roster.
+    assert [day["date"] for day in months(this)["leaveDays"]] == [rostered.isoformat()]
+    assert months(month_after(rostered))["leaveDays"] == []
+
+    # 長假 ending on a month's last day opens that month and not the next one.
+    end = month_after(year_ahead, 3) - timedelta(days=1)
+    case = away(conn, org.staff, month_after(this, 2), end)["caseId"]
+    assert last() == end.strftime("%Y-%m") and last(org.other) == year_ahead.strftime("%Y-%m")
+    assert [item["caseId"] for item in months(end)["applications"]] == [case]
+    assert months(month_after(end)) == beyond
+    approve_all(conn, org, case)
+    assert last() == end.strftime("%Y-%m")
+    assert [day["date"] for day in months(this)["leaveDays"]] == [rostered.isoformat()]
+
+    # A withdrawn one no longer counts.
+    late = away(conn, org.staff, month_after(year_ahead, 6), month_after(year_ahead, 7))["caseId"]
+    assert last() == month_after(year_ahead, 7).strftime("%Y-%m")
+    leave(conn, org.staff, "leaveWithdraw", caseId=late)
+    assert last() == end.strftime("%Y-%m")
+
+    # An effective roster further ahead opens its month too.
+    org.ward.day_shift(org.other, month_after(year_ahead, 2))
+    assert last(org.other) == month_after(year_ahead, 2).strftime("%Y-%m")
+
+
 def test_returned_long_leave_is_sent_again(isolated_db):
     conn = isolated_db
     org = Org(conn)

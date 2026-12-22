@@ -23,6 +23,7 @@ import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { approvalCaseId } from "../../lib/roster-approval"
 import { waitingText, type SwapCase } from "../../lib/shift-swap"
 import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
+import { offsetMonth } from "../../lib/roster-calendar"
 import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
 import panel from "../../components/roster-workspace.module.css"
 import approval from "../../components/roster-approval.module.css"
@@ -83,9 +84,9 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
     if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
 
-    // 長假 can start in a month the page does not reach yet; it is listed from the month it was sent.
-    const long = detail.type === "leave" && detail.leave.byDay
-    const month = long && caseDate(detail).slice(0, 7) > thisMonth ? thisMonth : caseDate(detail).slice(0, 7)
+    // 長假 can start after the year ahead the page opens; it is listed from the month it was sent.
+    const caseMonth = caseDate(detail).slice(0, 7)
+    const month = caseMonth > offsetMonth(thisMonth, 12) ? thisMonth : caseMonth
     // Sending a returned request again checks 特休 and the route as they stand now; a leave starts again in its month.
     const [list, route] = detail.canResubmit
       ? await Promise.all([

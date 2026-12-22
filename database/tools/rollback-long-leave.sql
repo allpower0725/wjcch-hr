@@ -1369,3 +1369,5 @@ ALTER TABLE hr.leave_request ADD CONSTRAINT leave_request_minutes_check CHECK (m
 ALTER TABLE hr.leave_request DROP COLUMN by_day;
 
 RESET ROLE;
+
+DELETE FROM db_migrations.hr WHERE version = '20261222140000_add_long_leave';
