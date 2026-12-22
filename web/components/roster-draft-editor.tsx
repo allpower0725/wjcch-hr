@@ -18,7 +18,7 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { rosterAttention, type RosterAttention } from "../lib/attention-items"
 import {
   dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
-  workWindow, type RosterView,
+  weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { annualRoom, plannedDaysOff } from "../lib/roster-days-off"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
@@ -34,6 +34,7 @@ import { ShiftForm, type AnnualChoice } from "./roster-shift-form"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
+import shiftDialog from "./shift-dialog.module.css"
 
 type BatchMode = "add" | "delete"
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
@@ -64,10 +65,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
   const [monthPending, startMonthNavigation] = useTransition()
-  const [employeeId, setEmployeeId] = useState(() =>
-    people.find((person) => person.employeeId === initialPerson)?.employeeId ??
-    people.find((person) => person.employeeId === viewerId)?.employeeId ?? people[0]?.employeeId,
-  )
+  const [employeeId, setEmployeeId] = useState(initialPerson)
   const [view, setView] = useState<RosterView>(initialView)
   const [activeDate, setActiveDate] = useState(initialDate)
   const [monthInput, setMonthInput] = useState(month)
@@ -130,10 +128,10 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     setBatchDates([])
   }
 
-  function loadMonth(date: string, person = employeeId) {
-    const query = new URLSearchParams({
-      unit: String(unit.id), view: resumeWeek ? "week" : view, month: date.slice(0, 7), date,
-    })
+  /** Opens another month in the view its own roster calls for; moving on by the week asks to stay on the week. */
+  function loadMonth(date: string, person = employeeId, keepWeek = false) {
+    const query = new URLSearchParams({ unit: String(unit.id), month: date.slice(0, 7), date })
+    if (keepWeek) query.set("view", "week")
     if (person) query.set("person", String(person))
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
   }
@@ -148,7 +146,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   function navigate(date: string) {
     if (monthPending || !validRosterDate(date)) return
     if (date.startsWith(month + "-")) setActiveDate(date)
-    else loadMonth(date)
+    else loadMonth(date, employeeId, weekly)
   }
 
   function changeView(value: string | null) {
@@ -166,7 +164,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
     const dates = monthDates(target)
     setMonthIssue("")
-    navigate(dates[Math.min(Number(activeDate.slice(8)), dates.length) - 1])
+    const date = dates[Math.min(Number(activeDate.slice(8)), dates.length) - 1]
+    if (target === month) setActiveDate(date)
+    else loadMonth(date)
   }
 
   function openEditor(dates: string[]) {
@@ -207,7 +207,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   function weekCellAction({ employeeId: person }: { employeeId: number }, date: string) {
     if (!draft || !editableIds.includes(person) || !validRosterDate(date)) return undefined
     if (!date.startsWith(month + "-")) {
-      return { label: `切換到 ${Number(date.slice(5, 7))} 月`, run: () => { if (!monthPending) loadMonth(date, person) } }
+      return { label: `切換到 ${Number(date.slice(5, 7))} 月`, run: () => { if (!monthPending) loadMonth(date, person, true) } }
     }
     const filledIn = grouped.get(person)?.has(date)
     if (!canEdit(person) || (longLeaveOn(longLeaves, person, date) && !filledIn)) return undefined
@@ -313,7 +313,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
       </div>}
       <div className={styles.controls} inert={saving}>
         <div className={styles.unitControl}>
-          <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={resumeWeek ? "week" : view} />
+          <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} />
         </div>
         <div className={styles.personControl}>
           <Select items={people.map((person) => ({ value: String(person.employeeId), label: `${person.name} · ${person.employeeNo}` }))}
@@ -505,11 +505,20 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
         }}
         onOpenChange={(open) => { if (!open && !saving) setEditorDates([]) }}>
         <DialogContent className={`${styles.dialog} ${styles.shiftDialog}`}>
-          <div className={styles.dialogStack}>
-            <DialogTitle className={styles.dialogTitle}>{batch ? "批次新增班次" : initialShift ? "編輯班次" : "新增班次"}</DialogTitle>
-            <DialogDescription className={styles.description}>
-              {unit.name} · {employee?.name} · {batch ? `${editorDates.length} 個選取日期` : editorDates[0] && rosterDateLabel(editorDates[0])}
-            </DialogDescription>
+          <div className={`${styles.dialogStack} ${shiftDialog.stack}`}>
+            <header className={shiftDialog.header}>
+              {editorDates.length > 0 && <div className={shiftDialog.date} aria-hidden="true">
+                <span>{Number(editorDates[0].slice(5, 7))} 月</span>
+                <strong>{batch ? `${editorDates.length} 天` : Number(editorDates[0].slice(8))}</strong>
+              </div>}
+              <div>
+                <DialogTitle className={styles.dialogTitle}>{batch ? "批次新增班次" : initialShift ? "編輯班次" : "新增班次"}</DialogTitle>
+                <DialogDescription className={shiftDialog.description}>
+                  {unit.name} · {employee?.name}{editorDates.length > 0 && <> · {batch ? "選取的日期" : `星期${weekdayName(editorDates[0])}`}
+                    <span className="sr-only">，{batch ? `共 ${editorDates.length} 天` : shortRosterDate(editorDates[0])}</span></>}
+                </DialogDescription>
+              </div>
+            </header>
             {editorDates.length > 0 && <ShiftForm key={editorDates.join(",")} initial={initialShift} shifts={current.shifts} saving={saving} dirty={dirty}
               date={batch ? undefined : editorDates[0]}
               batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}

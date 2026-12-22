@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation"
 import { Check, ChevronDown, CircleCheck, Clock3, Hourglass, RotateCcw, ShieldCheck } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { reviewUnitStatusLabels, type ReviewUnit, type ReviewUnitStatus } from "../lib/roster-approval"
-import type { RosterView } from "../lib/roster-calendar"
 import { LoadingFeedback } from "./loading-state"
 import styles from "./roster-workspace.module.css"
 import reviewStyles from "./roster-approval.module.css"
@@ -41,12 +40,11 @@ function orderRosterUnits(units: ReviewUnit[]) {
   }).map(({ unit }) => unit)
 }
 
-export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId }: {
+export function RosterUnitSelect({ units, selectedId, month, date, review = false, caseId }: {
   units: ReviewUnit[]
   selectedId: number
   month: string
   date: string
-  view?: RosterView
   review?: boolean
   caseId?: string
 }) {
@@ -61,7 +59,6 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
         const search = new URLSearchParams({ unit: next, month, date })
-        if (view) search.set("view", view)
         if (caseId) search.set("case", caseId)
         startTransition(() => router.replace(`${review ? "/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>

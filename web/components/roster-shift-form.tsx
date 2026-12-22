@@ -1,30 +1,36 @@
 "use client"
 
-import { Fragment, useId, useRef, useState, type FormEvent } from "react"
+import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { Button } from "@ui-sdk/react/button"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { DialogClose } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
-import { Input } from "@ui-sdk/react/input"
-import { ArrowRight, Check, CircleAlert, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
+import { Textarea } from "@ui-sdk/react/textarea"
+import {
+  ArrowRight, BriefcaseBusiness, Check, CircleAlert, Clock, Info, NotebookPen, Plus, RotateCcw, Save, Sun, Trash2, X,
+} from "lucide-react"
 import { formatLeaveHours } from "../lib/leave-request"
 import {
   durationLabel, presetSegments, rangeLabel, rosterAllowanceNote, rosterEntrySummary, rosterHours, rosterShiftChoices,
-  rosterShiftTitle, segmentRanges,
+  segmentGap, segmentRanges,
 } from "../lib/roster-calendar"
 import { annualDayOff, annualDays, annualPlanProblem, plainDayOff, type AnnualRoom } from "../lib/roster-days-off"
 import { rosterNoteLimit, rosterSegmentIssue, type RosterEntry, type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
 import { TimeFields } from "./shift-segment-fields"
 import buttons from "./action-button.module.css"
-import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
+import dialog from "./shift-dialog.module.css"
 
 gsap.registerPlugin(useGSAP)
 
 const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, endNextDay: false }
-const areas = [{ kind: "off", title: "預排假" }, { kind: "work", title: "預排班" }] as const
+const areas = [
+  { kind: "off", title: "預排假", list: "休假種類", Icon: Sun },
+  { kind: "work", title: "預排班", list: "班別種類", Icon: BriefcaseBusiness },
+] as const
 
 /** What scrolls the form: its fields, or the whole dialog once enlarged text leaves them no room. */
 const scroller = (fields: HTMLElement) =>
@@ -54,7 +60,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   dismissMessage: string
 }) {
   const original = clearOnly ? undefined : initial
-  // 預排假 or 預排班; the list of the other one stays out of use until it is chosen.
+  // 預排假 or 預排班: both lists show, out of use, until one is chosen, and then only its own list stays.
   const [area, setArea] = useState(original?.kind ?? null)
   const [code, setCode] = useState(original?.code ?? null)
   const [segments, setSegments] = useState(() => (initial?.segments ?? []).map((segment, key) => ({ key, ...segment })))
@@ -64,9 +70,11 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const [missing, setMissing] = useState("")
   const [validationAttempt, setValidationAttempt] = useState(0)
   const fields = useRef<HTMLDivElement>(null)
+  const shownArea = useRef(area)
   const errorId = useId()
   const timeErrorId = useId()
   const missingId = useId()
+  const listId = useId()
   const choices = rosterShiftChoices(shifts, initial)
   const selected = choices.find((shift) => shift.code === code)
   const quota = annual(overwrite)
@@ -93,25 +101,49 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     return () => media.revert()
   }, { scope: fields, dependencies: [validationAttempt], revertOnUpdate: true })
 
+  useGSAP(() => {
+    const body = fields.current
+    const before = shownArea.current
+    shownArea.current = area
+    if (!body || !area || before === area) return
+    const media = gsap.matchMedia(body)
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      if (before) {
+        gsap.from(`[data-list="${area}"]`, { autoAlpha: 0, y: 8, duration: 0.22, ease: "power2.out", clearProps: "all" })
+        return
+      }
+      // The list not chosen is hidden already; it is shown once more to fold away together with the space below it.
+      const leaving = body.querySelector<HTMLElement>(`[data-list="${area === "off" ? "work" : "off"}"]`)
+      if (!leaving) return
+      gsap.set(leaving, { display: "block", overflow: "hidden" })
+      gsap.fromTo(leaving, { height: leaving.offsetHeight, autoAlpha: 1, marginBottom: 0 }, {
+        height: 0, autoAlpha: 0, marginBottom: -parseFloat(getComputedStyle(body).rowGap) || 0,
+        duration: 0.24, ease: "power2.inOut", clearProps: "all",
+      })
+    })
+    return () => media.revert()
+  }, { scope: fields, dependencies: [area], revertOnUpdate: true })
+
   function updateForm() {
     markDirty()
     setError("")
   }
 
-  function chooseArea(kind: RosterEntry["kind"], on: boolean) {
+  function chooseArea(kind: string | null) {
+    if (kind !== "off" && kind !== "work") return
     updateForm()
     setMissing("")
     setValidationAttempt(0)
-    setArea(on ? kind : null)
+    setArea(kind)
     setCode(null)
     setSegments([])
   }
 
-  function chooseShift(shift: RosterShiftType, on: boolean) {
-    setCode(on ? shift.code : null)
-    if (on) return applyDefaults(shift)
-    updateForm()
-    setSegments([])
+  function chooseShift(next: string | null) {
+    const shift = choices.find((choice) => choice.code === next)
+    if (!shift) return
+    setCode(shift.code)
+    applyDefaults(shift)
   }
 
   function applyDefaults(shift: RosterShiftType) {
@@ -129,7 +161,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
 
   function choiceDetail(shift: RosterShiftType) {
     if (shift.kind === "work") {
-      return shift.defaults.length ? `${shift.defaults.map(rangeLabel).join("、")}（${durationLabel(rosterHours(shift.defaults).work)}）` : ""
+      return shift.defaults.length ? `${shift.defaults.map(rangeLabel).join("、")}（${durationLabel(rosterHours(shift.defaults).work).replaceAll(" ", "\u00a0")}）` : ""
     }
     if (shift.code === plainDayOff) {
       return `${daysOff.allowed === undefined ? "" : `本月可休 ${daysOff.allowed} 天・`}已排 ${daysOff.planned} 天`
@@ -150,8 +182,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     if (saving) return
     if (!selected) {
       setError("")
-      setMissing(area === "off" ? "請選擇休假類別。" : area === "work" ? "請選擇班別。" : "請先選擇預排假或預排班。")
-      event.currentTarget.querySelector<HTMLElement>(`[data-choices="${area ?? "area"}"] [role="checkbox"]`)?.focus()
+      setMissing(area === "off" ? "請選擇休假種類。" : area === "work" ? "請選擇班別種類。" : "請先選擇預排假或預排班。")
+      event.currentTarget.querySelector<HTMLElement>(`[data-choices="${area ?? "area"}"] [role="radio"]:not(:disabled)`)?.focus()
       return
     }
     if (annualIssue) {
@@ -180,10 +212,12 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const timingButtonClass = batch ? `${styles.timingAction} ${buttons.basic}` : styles.timingAction
   const timingAlert = timeError && <p id={timeErrorId} className={styles.timeError}
     role="alert" tabIndex={-1} data-time-error><CircleAlert size={18} aria-hidden="true" />{timeError}</p>
+  const missingAlert = missing && <p id={missingId} className={styles.timeError} role="alert">
+    <CircleAlert size={18} aria-hidden="true" />{missing}</p>
 
   return (
     <form className={styles.form} method="post" action="/api/roster/draft" onSubmit={submit} noValidate aria-busy={saving}>
-      <div className={styles.fields} ref={fields} inert={saving}>
+      <div className={`${styles.fields} ${dialog.fields}`} ref={fields} inert={saving}>
         {initial && (
           <div className={styles.savedShift + " " + styles.currentShift}>
             <div>
@@ -197,85 +231,111 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
             }}>清為未排</Button>
           </div>
         )}
-        {clearOnly ? <p className={styles.shiftHelp}>這天已核准長假，只能清除班次，不能改排。</p> : <>
-          <div className={styles.shiftChoices} role="group" aria-label="預排類別" data-choices="area"
-            aria-describedby={missing && !area ? missingId : undefined}>
-            {areas.map(({ kind, title }) =>
-              <ShiftChoice key={kind} title={title} checked={area === kind} change={(on) => chooseArea(kind, on)} />)}
-          </div>
-          {missing && <p id={missingId} className={styles.timeError} role="alert">
-            <CircleAlert size={18} aria-hidden="true" />{missing}</p>}
-          {areas.map(({ kind, title }) => <Fragment key={kind}>
-            <fieldset className={`${styles.shiftArea} ${styles.shiftChoices}`} data-choices={kind} disabled={area !== kind}
-              aria-label={title} aria-describedby={missing && area === kind ? missingId : undefined}>
-              {choices.filter((shift) => shift.kind === kind).map((shift) =>
-                <ShiftChoice key={shift.id} title={rosterShiftTitle(shift) + (shift.selectable ? "" : "（原班別）")}
-                  detail={choiceDetail(shift)} checked={shift.code === code} disabled={outOfReach(shift)}
-                  change={(on) => chooseShift(shift, on)} />)}
-            </fieldset>
-            {kind === "off" && annualIssue && <p className={styles.timeError} role="alert" tabIndex={-1} data-annual-issue>
-              <CircleAlert size={18} aria-hidden="true" />{annualIssue}</p>}
-          </Fragment>)}
+        {clearOnly ? <Tip tone="notice">這天已核准長假，只能清除班次，不能改排。</Tip> : <>
+          <RadioGroup className={dialog.areas} data-choices="area" value={area} onValueChange={chooseArea}
+            aria-label="預排類別" aria-describedby={missing && !area ? `${missingId} ${listId}-help` : `${listId}-help`}>
+            {areas.map(({ kind, title, Icon }) => <label key={kind} className={dialog.area} data-kind={kind}>
+              <Radio value={kind}><RadioIndicator /></Radio>
+              <span className={dialog.areaIcon} aria-hidden="true"><Icon size={22} /></span>
+              <span>{title}</span>
+            </label>)}
+          </RadioGroup>
+          {!area && missingAlert}
+          <Tip id={`${listId}-help`}>排假、排班擇一安排即可，視所屬單位的安排方式而定</Tip>
+          {areas.map(({ kind, list }) => {
+            const away = area !== null && area !== kind
+            return <section key={kind} className={dialog.panel} data-kind={kind} data-list={kind} data-idle={!area || undefined}
+              hidden={away} inert={away}>
+              <h3 id={`${listId}-${kind}`} className={dialog.panelTitle}>{list}</h3>
+              <div className={dialog.panelBody}>
+                {area === kind && missingAlert}
+                <RadioGroup className={dialog.choices} data-choices={kind} value={area === kind ? code : null} disabled={area !== kind}
+                  onValueChange={chooseShift} aria-labelledby={`${listId}-${kind}`}
+                  aria-describedby={missing && area === kind ? missingId : undefined}>
+                  {choices.filter((shift) => shift.kind === kind).map((shift) => {
+                    const detail = choiceDetail(shift)
+                    return <label key={shift.id} className={dialog.choice}>
+                      <Radio value={shift.code} disabled={outOfReach(shift)}><RadioIndicator /></Radio>
+                      {kind === "work" && !shift.legacy && <span className={dialog.code}>{shift.code}</span>}
+                      <span className={dialog.choiceText}>
+                        <strong>{shift.name}{!shift.selectable && "（原班別）"}</strong>
+                        {detail && <span>{detail}</span>}
+                      </span>
+                    </label>
+                  })}
+                </RadioGroup>
+                {kind === "off" && annualIssue && <p className={styles.timeError} role="alert" tabIndex={-1} data-annual-issue>
+                  <CircleAlert size={18} aria-hidden="true" />{annualIssue}</p>}
+              </div>
+            </section>
+          })}
         </>}
-        {selected?.note && <p className={styles.shiftHelp}>{selected.note}</p>}
+        {selected?.note && <Tip>{selected.note}</Tip>}
         {selected?.kind === "work" && (
           <>
-            <div className={styles.shiftMetrics}>
-              <div className={styles.savedShift}>
-                <strong>工作時數</strong>
+            <div className={dialog.metrics}>
+              <div>
+                <span>工作時數</span>
                 <output aria-label="工作時數">{totals ? durationLabel(totals.work) : "—"}</output>
               </div>
-              <div className={styles.savedShift}>
-                <strong>加給時數</strong>
+              <div>
+                <span>加給時數</span>
                 <output aria-label="加給時數">{totals ? durationLabel(totals.allowance) : "—"}</output>
               </div>
+              <p>{rosterAllowanceNote}</p>
             </div>
-            <p className={styles.shiftHelp}>{rosterAllowanceNote}</p>
-            {selected.departmentId === null && selected.code === "B" && <p className={styles.shiftHelp} aria-live="polite">
-              兩頭班每段起訖各打卡一次{totals ? "，目前共 " + segments.length * 2 + " 次。" : "。"}
-            </p>}
-            <div className={styles.shiftTiming} data-time-invalid={timeConflict || undefined}>
-              <div className={styles.shiftTimingHeader}>
-                <h3 className={styles.sectionHeading}>排定時段</h3>
+            <section className={dialog.panel} data-kind="work" data-time-invalid={timeConflict || undefined}
+              aria-labelledby={`${listId}-timing`}>
+              <div className={dialog.panelTitle}>
+                <h3 id={`${listId}-timing`}>排定時段</h3>
                 {selected.defaults.length > 0 && <Button type="button" className={timingButtonClass}
                   data-tone={batch ? "neutral" : undefined} onClick={() => applyDefaults(selected)}>
                   {batch && <RotateCcw size={17} aria-hidden="true" />}<span>套用班別預設</span>
                 </Button>}
               </div>
-              <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
-              {firstInvalid === undefined && timingAlert}
-              {segments.map((segment, index) => {
-                const invalid = highlighted?.invalid.has(index)
-                const description = invalid ? timeErrorId : undefined
-                return (
-                  <Fragment key={segment.key}>
-                    {index === firstInvalid && timingAlert}
-                    <fieldset className={styles.segment} data-time-invalid={invalid || undefined}
-                      aria-describedby={description}>
-                      <legend>第 {index + 1} 段</legend>
-                      <TimeFields kind="start" index={index} date={date} segment={segment}
-                        issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      <TimeFields kind="end" index={index} date={date} segment={segment}
-                        issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      {segments.length > 1 && <Button type="button" className={timingButtonClass} data-tone={batch ? "danger" : undefined} onClick={() => {
-                        updateForm()
-                        setSegments((items) => items.filter((item) => item.key !== segment.key))
-                      }}>{batch && <Trash2 size={17} aria-hidden="true" />}<span>移除第 {index + 1} 段</span></Button>}
-                    </fieldset>
-                  </Fragment>
-                )
-              })}
-              <Button type="button" className={styles.timingAction} onClick={() => {
-                updateForm()
-                setSegments((items) => [...items, { key: items[items.length - 1].key + 1, ...blankSegment }])
-              }}><Plus size={18} aria-hidden="true" />新增時段</Button>
-            </div>
+              <div className={dialog.panelBody}>
+                <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
+                {firstInvalid === undefined && timingAlert}
+                {segments.map((segment, index) => {
+                  const invalid = highlighted?.invalid.has(index)
+                  const description = invalid ? timeErrorId : undefined
+                  const gap = timeIssue ? undefined : segmentGap(segments, index)
+                  return (
+                    <Fragment key={segment.key}>
+                      {index === firstInvalid && timingAlert}
+                      {gap && <p className={dialog.gap} data-punch={gap.punch || undefined}>{gap.text}</p>}
+                      <fieldset className={`${styles.segment} ${dialog.segment}`} data-time-invalid={invalid || undefined}
+                        aria-describedby={description}>
+                        <legend>第 {index + 1} 段</legend>
+                        <TimeFields kind="start" index={index} date={date} segment={segment}
+                          issueId={description} change={(value) => changeSegment(segment.key, value)} />
+                        <TimeFields kind="end" index={index} date={date} segment={segment}
+                          issueId={description} change={(value) => changeSegment(segment.key, value)} />
+                        {segments.length > 1 && <Button type="button" className={timingButtonClass} data-tone={batch ? "danger" : undefined} onClick={() => {
+                          updateForm()
+                          setSegments((items) => items.filter((item) => item.key !== segment.key))
+                        }}>{batch && <Trash2 size={17} aria-hidden="true" />}<span>移除第 {index + 1} 段</span></Button>}
+                      </fieldset>
+                    </Fragment>
+                  )
+                })}
+                <Tip tone="notice" id={`${listId}-gap`}>若新增時段的開始時間跟上一時段的結束時間相隔 3 小時以上，就必須打卡</Tip>
+                <Button type="button" className={`${styles.timingAction} ${dialog.add}`} aria-describedby={`${listId}-gap`} onClick={() => {
+                  updateForm()
+                  setSegments((items) => [...items, { key: items[items.length - 1].key + 1, ...blankSegment }])
+                }}><Plus size={18} aria-hidden="true" />新增時段</Button>
+              </div>
+            </section>
           </>
         )}
         {!clearOnly && (
-          <Field>
-            <FieldLabel className={panel.label}>備註（選填）</FieldLabel>
-            <Input className={styles.note} type="text" name="note" value={note} maxLength={rosterNoteLimit}
+          <Field className={dialog.note}>
+            <div className={dialog.noteTitle}>
+              <NotebookPen size={20} aria-hidden="true" /><FieldLabel>備註</FieldLabel>
+              <span aria-hidden="true">{Array.from(note).length}/{rosterNoteLimit}</span>
+            </div>
+            <Textarea className={`${styles.note} ${dialog.noteText}`} name="note" value={note} rows={2} autoResize
+              maxLength={rosterNoteLimit} placeholder={`選填，例如支援其他單位、指定區域，最多 ${rosterNoteLimit} 字`}
               onChange={(event) => { updateForm(); setNote(event.target.value) }} />
           </Field>
         )}
@@ -310,20 +370,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   )
 }
 
-/** One line of the lists, pressed anywhere to choose it; the lists allow one choice, and pressing it again clears it. */
-function ShiftChoice({ title, detail, checked, disabled = false, change }: {
-  title: string
-  detail?: string
-  checked: boolean
-  disabled?: boolean
-  change(checked: boolean): void
-}) {
-  return (
-    <label className={styles.shiftChoice} data-checked={checked || undefined} data-disabled={disabled || undefined}>
-      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => change(value === true)}>
-        <CheckboxIndicator><Check size={16} aria-hidden="true" /></CheckboxIndicator>
-      </Checkbox>
-      <span><strong>{title}</strong>{detail && <span>{detail}</span>}</span>
-    </label>
-  )
+/** What a part of the form asks people to know before they fill it in; amber where it asks something of them. */
+function Tip({ id, tone, children }: { id?: string; tone?: "notice"; children: ReactNode }) {
+  const Icon = tone ? Clock : Info
+  return <p id={id} className={dialog.tip} data-tone={tone}><Icon size={20} aria-hidden="true" /><span>{children}</span></p>
 }

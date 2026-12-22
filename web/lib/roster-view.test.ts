@@ -4,7 +4,8 @@ import test from "node:test"
 import { workWindow, groupRosterDays } from "./roster-calendar"
 import type { RosterDay } from "./roster-draft"
 import {
-  initialRosterView, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge, workingCount,
+  initialRosterView, mergeUnitDays, openingPerson, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge,
+  workingCount,
 } from "./roster-view"
 
 const day = (employeeId: number, date: string, effective?: boolean, note: string | null = null): RosterDay => ({
@@ -22,9 +23,25 @@ test("mergeUnitDays keeps editable people's own days and adds only colleagues fr
   assert.equal(mergeUnitDays(own, undefined, [1]), own)
 })
 
-test("the roster opens on the week unless the month is asked for, old 班表編輯 links included", () => {
-  assert.equal(initialRosterView("month"), "month")
-  for (const value of ["week", "edit", undefined, ["month"]]) assert.equal(initialRosterView(value), "week")
+test("the roster opens on the month until it is sent and on the week from then on", () => {
+  for (const asked of [undefined, "edit", ["week"]]) {
+    for (const status of ["draft", "returned"] as const) assert.equal(initialRosterView(asked, status), "month")
+    for (const status of ["submitted", "effective", "leave", undefined] as const) assert.equal(initialRosterView(asked, status), "week")
+  }
+})
+
+test("a view the address asks for wins over the roster's status", () => {
+  assert.equal(initialRosterView("week", "draft"), "week")
+  assert.equal(initialRosterView("month", "effective"), "month")
+})
+
+test("the roster opens on the person asked for, then the viewer, then the first one listed", () => {
+  const people = [{ employeeId: 1 }, { employeeId: 2 }, { employeeId: 3 }]
+  assert.equal(openingPerson(people, 2, 3), 3)
+  assert.equal(openingPerson(people, 2, 9), 2)
+  assert.equal(openingPerson(people, 2), 2)
+  assert.equal(openingPerson(people, 9), 1)
+  assert.equal(openingPerson([], 9), undefined)
 })
 
 test("shiftBadge names the day's shift, and offers a blank day only when it can be filled in", () => {

@@ -18,7 +18,7 @@ import { readRosterDraft, readRosterUnitView } from "../../lib/roster-draft-db"
 import type { ApprovalState } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
-import { initialRosterView } from "../../lib/roster-view"
+import { initialRosterView, openingPerson } from "../../lib/roster-view"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: rosterFeature.title }
@@ -55,7 +55,8 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const month = requestedMonth ?? today.slice(0, 7)
   const initialDate = validRosterDate(date) && date.startsWith(month + "-") ? date
     : today.startsWith(month + "-") ? today : month + "-01"
-  const initialPerson = typeof person === "string" && /^[1-9][0-9]{0,9}$/.test(person) ? Number(person) : undefined
+  const initialPerson = openingPerson(roster.people, roster.viewerId,
+    typeof person === "string" && /^[1-9][0-9]{0,9}$/.test(person) ? Number(person) : undefined)
   // People who only see themselves read the rest of their unit through the read-only unit view.
   const ownOnly = roster.people.length === 1 && roster.people[0].employeeId === roster.viewerId
   const [draft, result, unitView, attention, calendar] = selected && canUseRosterDrafts(mode)
@@ -68,6 +69,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
       validCalendarMonth(month) ? readCalendar(mode, month) : undefined,
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
+  const openingStatus = initialPerson === undefined ? undefined : approval?.members?.[initialPerson]?.status
   const daysOffAllowed = calendar && "holidays" in calendar
     ? monthStats(month, calendar.holidays.map((holiday) => holiday.date)).off : undefined
   const back = (
@@ -85,7 +87,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               unit={selected} units={roster.units} month={month} today={today} back={back} people={roster.people}
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
-              initialDate={initialDate} initialView={initialRosterView(view)} initialPerson={initialPerson}
+              initialDate={initialDate} initialView={initialRosterView(view, openingStatus)} initialPerson={initialPerson}
               readsUnit={ownOnly} unitView={unitView} daysOffAllowed={daysOffAllowed} attention={attention ?? []} />
           ) : <>
             <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>

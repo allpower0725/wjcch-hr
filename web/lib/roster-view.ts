@@ -14,8 +14,20 @@ export function mergeUnitDays(own: RosterDay[], unit: RosterDay[] | undefined, e
   return own.concat(unit.filter((day) => !editable.includes(day.employeeId)))
 }
 
-/** The week unless the month is asked for; links from before the two calendars merged say `view=edit`. */
-export const initialRosterView = (value: unknown): RosterView => value === "month" ? "month" : "week"
+/**
+ * The month while the person's roster still has to be sent, the week once it is sent or cannot be read, unless the
+ * address asks for one. Links from before the two calendars merged say `view=edit`, which asks for neither.
+ */
+export function initialRosterView(asked: unknown, status: ApprovalMemberStatus | undefined): RosterView {
+  if (asked === "month" || asked === "week") return asked
+  return status === "draft" || status === "returned" ? "month" : "week"
+}
+
+/** Whose roster the page opens on: the person asked for, else the viewer, else the first one listed. */
+export function openingPerson(people: { employeeId: number }[], viewerId: number, asked?: number) {
+  const listed = (id: number | undefined) => people.find((person) => person.employeeId === id)
+  return (listed(asked) ?? listed(viewerId) ?? people[0])?.employeeId
+}
 
 const shiftBadges: Record<string, string> = { R: "休", AL: "特", L: "假", OFF: "休", X: "自" }
 

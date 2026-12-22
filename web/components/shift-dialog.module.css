@@ -1,0 +1,417 @@
+/* The 新增班次 dialog of 班表編輯: a dated heading, 預排假 in green, 預排班 in blue, and what people must know in amber. */
+.stack.stack {
+  --off: #276b5b;
+  --off-pale: #e8f5f1;
+  --notice: #74500a;
+  --notice-line: #c98a12;
+  --notice-pale: #fff6df;
+
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: calc(var(--dialog-padding) * -1);
+  margin-block-end: 0;
+  padding: 0.75rem calc(var(--dialog-padding) + 0.25rem);
+  border-block-end: 1px solid var(--line);
+  background: linear-gradient(100deg, #dcebfd, #f5f9ff);
+}
+
+.header > div:last-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  color: var(--ink);
+  font-size: var(--text-small);
+}
+
+/* The day as a leaf of a wall calendar. */
+.date {
+  flex: none;
+  display: grid;
+  min-inline-size: 3.75rem;
+  overflow: hidden;
+  border: 1px solid #b9d0e8;
+  border-radius: 0.875rem;
+  background: var(--white);
+  line-height: 1.25;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.date > span {
+  padding: 0.0625rem 0.375rem;
+  background: var(--blue);
+  color: var(--white);
+  font-weight: 650;
+}
+
+.date > strong {
+  padding: 0.125rem 0.375rem 0.25rem;
+  font-size: 1.5rem;
+}
+
+/* Rows as tall as they need: the panels clip their corners, which would otherwise let them shrink instead of scroll. */
+.fields.fields {
+  grid-auto-rows: max-content;
+  gap: 0.75rem;
+}
+
+.areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: 0.625rem;
+}
+
+.area,
+.panel {
+  --tone: var(--blue-hover);
+  --tone-pale: var(--blue-pale);
+}
+
+.area[data-kind="off"],
+.panel[data-kind="off"] {
+  --tone: var(--off);
+  --tone-pale: var(--off-pale);
+}
+
+.area.area,
+.choice.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--white);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.area.area {
+  min-block-size: 3.75rem;
+  padding: 0.5rem 0.75rem;
+  border-width: 2px;
+  border-radius: 1rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.choice.choice {
+  min-block-size: 3.5rem;
+  padding: 0.375rem 0.625rem;
+}
+
+.area:hover,
+.choice:hover:not(:has([data-disabled])) {
+  border-color: var(--tone);
+}
+
+.area:has([data-checked]),
+.choice:has([data-checked]) {
+  border-color: var(--tone);
+  background: var(--tone-pale);
+}
+
+.choice:has([data-checked]) {
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+
+.choice:has([data-disabled]) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.area [data-slot="radio"],
+.choice [data-slot="radio"] {
+  --ui-primary: var(--tone);
+
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0;
+  border: 2px solid #71879e;
+  background: var(--white);
+}
+
+.area [data-slot="radio"][data-checked],
+.choice [data-slot="radio"][data-checked] {
+  border-color: var(--tone);
+}
+
+.choice [data-slot="radio"][data-disabled] {
+  opacity: 1;
+}
+
+.area [data-slot="radio-indicator"],
+.choice [data-slot="radio-indicator"] {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+}
+
+.areaIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--tone-pale);
+  color: var(--tone);
+}
+
+.area:has([data-checked]) .areaIcon {
+  background: var(--tone);
+  color: var(--white);
+}
+
+.tip {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 0.3125rem solid var(--blue);
+  border-radius: 0.75rem;
+  background: var(--blue-pale);
+  color: var(--blue-hover);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.tip > svg {
+  flex: none;
+  margin-block-start: 0.1875rem;
+}
+
+.tip[data-tone="notice"] {
+  border-color: var(--notice-line);
+  background: var(--notice-pale);
+  color: var(--notice);
+}
+
+.panel {
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+.panel[data-idle] {
+  background: #f3f5f7;
+}
+
+.panel[data-idle] .panelTitle {
+  background: #e6eaee;
+  color: var(--muted);
+}
+
+.panel[data-time-invalid] {
+  border-color: #a43d41;
+}
+
+.panelTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  background: var(--tone-pale);
+  color: var(--tone);
+  font-size: 1.125rem;
+}
+
+.panelTitle > h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.panelTitle > button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.panelBody {
+  display: grid;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  padding: 0.5rem;
+}
+
+/* Two columns while each can hold a shift with its times on one line, one column on a phone or with enlarged text. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.code {
+  flex: none;
+  min-inline-size: 2.625rem;
+  max-inline-size: 40%;
+  padding: 0.1875rem 0.375rem;
+  border-radius: 0.5rem;
+  background: var(--tone-pale);
+  color: var(--tone);
+  font-weight: 700;
+  text-align: center;
+}
+
+.choice:has([data-checked]) .code {
+  background: var(--tone);
+  color: var(--white);
+}
+
+.choiceText {
+  display: grid;
+  min-inline-size: 0;
+}
+
+/* Breaks between the times and the hours in brackets, not inside them. */
+.choiceText > span {
+  color: var(--muted);
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.metrics > div {
+  display: grid;
+  align-content: start;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #eef5fd;
+}
+
+.metrics output {
+  color: var(--blue-hover);
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink);
+}
+
+/* Between two parts of a shift: how far apart they are, louder where the break is punched. */
+.gap {
+  margin: 0;
+  margin-inline-start: 1rem;
+  padding: 0.25rem 0.75rem;
+  border-inline-start: 3px dashed #a9bdd2;
+  color: var(--muted);
+}
+
+.gap[data-punch] {
+  border-color: var(--notice-line);
+  color: var(--notice);
+  font-weight: 650;
+}
+
+/* The button to remove a part sits level with its times. */
+.segment.segment > button {
+  align-self: end;
+  justify-self: stretch;
+}
+
+@container shift-dialog (min-width: 36rem) {
+  .segment.segment {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+}
+
+.add.add {
+  border: 1px solid var(--blue);
+  background: var(--white);
+}
+
+.note.note {
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid #b9d0e8;
+  border-radius: 1rem;
+  background: #f1f7ff;
+}
+
+.noteTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--blue-hover);
+}
+
+.noteTitle [data-slot="field-label"] {
+  color: inherit;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.noteTitle > span {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.noteText.noteText {
+  min-block-size: 4.5rem;
+  max-block-size: 10rem;
+  padding: 0.5rem 0.625rem;
+  background: var(--white);
+  resize: vertical;
+}
+
+@container shift-dialog (max-width: 21rem) {
+  .areaIcon {
+    display: none;
+  }
+}
+
+/* Text enlarged on a phone, where the whole dialog scrolls: text gets the full width. */
+@container shift-dialog (max-width: 12rem) {
+  .header {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0.25rem 0.375rem;
+    border-radius: 0.5rem;
+  }
+
+  .header > div:last-child {
+    flex: 1 1 100%;
+  }
+
+  .choice.choice {
+    flex-wrap: wrap;
+  }
+
+  .choiceText {
+    flex: 1 1 100%;
+  }
+
+  .tip > svg {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .area:has([data-checked]),
+  .choice:has([data-checked]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

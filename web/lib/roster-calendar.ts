@@ -35,8 +35,9 @@ export function weekDates(date: string) {
 }
 
 export const dateWeekday = (date: string) => utcDate(date).getUTCDay()
+export const weekdayName = (date: string) => weekdays[dateWeekday(date)]
 export const shortRosterDate = (date: string) => `${Number(date.slice(-5, -3))}/${Number(date.slice(-2))}`
-export const rosterDateLabel = (date: string) => `${shortRosterDate(date)}（${weekdays[dateWeekday(date)]}）`
+export const rosterDateLabel = (date: string) => `${shortRosterDate(date)}（${weekdayName(date)}）`
 
 export function groupRosterDays(days: RosterDay[]): RosterDays {
   const groups: RosterDays = new Map()
@@ -74,6 +75,23 @@ export function presetSegments(shift: RosterShiftType): RosterSegment[] {
     startNextDay: start >= dayMinutes,
     endNextDay: end >= dayMinutes,
   }))
+}
+
+/** From this long between two parts of a shift, both leaving and coming back are punched. */
+export const punchGapMinutes = 3 * 60
+
+/**
+ * How long a part of the shift starts after the part before it in time, and whether that calls for punching; undefined
+ * for the first part and for parts that follow on without a break. The parts must have passed rosterSegmentIssue.
+ */
+export function segmentGap(segments: RosterSegment[], index: number) {
+  const { start } = segmentRanges([segments[index]])[0]
+  const end = Math.max(...segmentRanges(segments).map((range) => range.end).filter((value) => value <= start))
+  if (!Number.isFinite(end) || end === start) return undefined
+  const punch = start - end >= punchGapMinutes
+  const time = (minutes: number) => `${minutes > dayMinutes ? "次日 " : ""}${minutes === dayMinutes ? "24:00" : clockTime(minutes)}`
+  const apart = `中間相隔 ${durationLabel(start - end).replace(/^0 小時 /, "")}`
+  return { punch, text: punch ? `${apart}，${time(end)} 下班與 ${time(start)} 上班都要打卡` : `${apart}，不用打卡` }
 }
 
 export const rosterAllowanceNote = "加給：班次工時 8 小時以內為 18:00–次日 08:00；超過 8 小時為 16:00–次日 08:00。"

@@ -3,6 +3,7 @@ import test from "node:test"
 
 import {
   rosterAllowanceNote, rosterHours, rosterMonthHours, rosterShiftChoices, rosterShiftFor, rosterShiftTitle,
+  segmentGap,
 } from "./roster-calendar"
 import { rosterCodePattern, rosterMinutes, type RosterDay, type RosterShiftType } from "./roster-draft"
 
@@ -98,6 +99,25 @@ test("rosterShiftTitle shows the code only when the name does not start with it"
 test("rosterCodePattern accepts colon and dash codes that start with a letter", () => {
   for (const code of ["B3", "NB", "P:5-9", "P:6-10", "A"]) assert.ok(rosterCodePattern.test(code), code)
   for (const code of ["6-10", "d8", "ABCDEFGHIJKLM", "", "P 6"]) assert.ok(!rosterCodePattern.test(code), code)
+})
+
+test("segmentGap asks for punching from 3 hours between two parts of a shift", () => {
+  const part = (start: string, end: string, startNextDay = false, endNextDay = startNextDay) => ({ start, end, startNextDay, endNextDay })
+  const split = [part("08:00", "12:00"), part("18:00", "21:30")]
+  assert.equal(segmentGap(split, 0), undefined)
+  assert.deepEqual(segmentGap(split, 1), { punch: true, text: "中間相隔 6 小時，12:00 下班與 18:00 上班都要打卡" })
+  assert.equal(segmentGap([part("08:00", "12:00"), part("15:00", "17:00")], 1)?.punch, true)
+  assert.deepEqual(segmentGap([part("08:00", "12:00"), part("14:50", "17:00")], 1),
+    { punch: false, text: "中間相隔 2 小時 50 分，不用打卡" })
+  assert.equal(segmentGap([part("08:00", "12:00"), part("12:30", "17:00")], 1)?.text, "中間相隔 30 分，不用打卡")
+  assert.equal(segmentGap([part("08:00", "12:00"), part("12:00", "17:00")], 1), undefined)
+})
+
+test("segmentGap measures from the part before in time, across midnight and in any order", () => {
+  const part = (start: string, end: string, startNextDay = false, endNextDay = startNextDay) => ({ start, end, startNextDay, endNextDay })
+  const late = [part("04:00", "08:00", true), part("16:00", "00:00", false, true)]
+  assert.deepEqual(segmentGap(late, 0), { punch: true, text: "中間相隔 4 小時，24:00 下班與 次日 04:00 上班都要打卡" })
+  assert.equal(segmentGap(late, 1), undefined)
 })
 
 test("rosterAllowanceNote states both allowance windows", () => {
