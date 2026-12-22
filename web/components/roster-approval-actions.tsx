@@ -1,10 +1,13 @@
 "use client"
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react"
+import { useGSAP } from "@gsap/react"
+import gsap from "gsap"
 import { useRouter } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
+import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from "@ui-sdk/react/progress"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { Ban, Check, CornerUpLeft, Send, Undo2, X } from "lucide-react"
@@ -14,10 +17,13 @@ import {
   approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStepLabel, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
+import { monthLabel } from "../lib/attendance"
 import { LoadingFeedback } from "./loading-state"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
+
+gsap.registerPlugin(useGSAP)
 
 const actionIcons: Partial<Record<ApprovalPost["action"], typeof Send>> = {
   approve: Check,
@@ -53,7 +59,7 @@ const hospitalActions: { value: HospitalAction; label: string; recipientLabel: s
   { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
-export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, outlined,
+export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, outlined, prominent,
   endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
   request: ApprovalPost | CaseReview
   disabled?: boolean
@@ -61,6 +67,8 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
   hospitalRecipient?: HospitalRecipient | null
   subject?: string
   outlined?: boolean
+  /** The one thing left to do on the page: a large filled button. */
+  prominent?: boolean
   /** Where the action is sent; noun names the work in progress and error messages; description replaces the default. */
   endpoint?: string
   noun?: string
@@ -142,11 +150,11 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
       else resetDialog()
     }}>
       <LoadingFeedback message={pending ? `正在處理${noun}…` : undefined} />
-      <DialogTrigger render={<Button />} type="button" className={outlined ? buttons.basic : styles.action}
+      <DialogTrigger render={<Button />} type="button" className={outlined ? buttons.basic : prominent ? `${styles.action} ${styles.submitButton}` : styles.action}
         data-primary={outlined ? undefined : primary} data-tone={outlined ? (primary ? "primary" : action === "reject" ? "danger" : "neutral") : undefined}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
         disabled={disabled || pending}>
-        {outlined ? <><Icon size={17} aria-hidden="true" /><span>{label}</span></> : label}
+        {outlined || prominent ? <><Icon size={prominent ? 22 : 17} aria-hidden="true" /><span>{label}</span></> : label}
       </DialogTrigger>
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
@@ -199,7 +207,8 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
 /** The heading 待處理事項 leads to when the roster waiting is the one shown. */
 export const rosterApprovalHeading = "roster-approval"
 
-export function RosterApprovalFooter({ approval, member, unitId, employeeId, employeeName, month, revision, hasEntries, disabled }: {
+export function RosterApprovalFooter({ approval, member, unitId, employeeId, employeeName, month, revision, hasEntries, planned, plannable,
+  arrivals, disabled }: {
   approval: ApprovalState
   member: ApprovalMemberState
   unitId: number
@@ -208,8 +217,26 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
   month: string
   revision: number
   hasEntries: boolean
+  /** Days planned out of those that can be: 長假 days need no shift. */
+  planned: number
+  plannable: number
+  /** Counts the times newly added shifts led here; each one scrolls the page down to this block. */
+  arrivals: number
   disabled: boolean
 }) {
+  const block = useRef<HTMLElement>(null)
+  const seenArrivals = useRef(arrivals)
+
+  useGSAP(() => {
+    if (seenArrivals.current === arrivals || !block.current) return
+    seenArrivals.current = arrivals
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    block.current.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true })
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: calm ? "instant" : "smooth" })
+    if (!calm) gsap.fromTo(block.current, { boxShadow: "0 0 0 0 #386da780" },
+      { boxShadow: "0 0 0 14px #386da700", duration: 0.6, delay: 0.45, repeat: 1, ease: "power2.out", clearProps: "boxShadow" })
+  }, { dependencies: [arrivals] })
+
   if (member.status === "leave") {
     return (
       <section className={`${panel.panel} ${styles.footer}`} aria-label={`${employeeName}的班表送出進度`}>
@@ -224,6 +251,44 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
   const isDraft = member.status === "draft" || member.status === "returned"
   const statusLabel = member.status === "submitted" ? "已送出 · 尚未生效" : approvalMemberStatusLabels[member.status]
 
+  if (isDraft && (member.canEdit || member.canSubmit)) {
+    const left = plannable - planned
+    return (
+      <section ref={block} className={`${panel.panel} ${styles.submit}`} aria-label={`${employeeName}的班表送出進度`}>
+        <header className={styles.submitHeader}>
+          <span className={styles.submitIcon} aria-hidden="true"><Send size={24} /></span>
+          <div>
+            <h2 id={rosterApprovalHeading} tabIndex={-1}>送出班表</h2>
+            <p>{monthLabel(month)} · {employeeName}</p>
+          </div>
+          <span className={styles.submitStatus} data-status={member.status} role="status">{statusLabel}</span>
+        </header>
+        <div className={styles.submitBody}>
+          <div className={styles.stack}>
+            <p className={styles.submitLead}>班表排好後要送出，才會開始簽核。</p>
+            {member.reason && <p className={styles.returned}><strong>退回原因</strong>{member.reason}</p>}
+            <Progress className={styles.progress} value={planned} max={Math.max(plannable, 1)}
+              getValueLabel={() => `${planned}/${plannable} 日`}>
+              <ProgressLabel>已排日數</ProgressLabel>
+              <span className={styles.progressCount} aria-hidden="true"><strong>{planned}</strong>/{plannable} 日</span>
+              <ProgressTrack className={styles.progressTrack}><ProgressIndicator className={styles.progressBar} /></ProgressTrack>
+            </Progress>
+            <p className={styles.meta}>{left > 0 ? `還有 ${left} 日未排` : "整個月都排好了"}</p>
+          </div>
+          <div className={styles.stack}>
+            <h3 className={styles.subheading}>簽核流程</h3>
+            <ApprovalSteps steps={member.steps} aggregation />
+          </div>
+        </div>
+        <div className={styles.submitAction}>
+          {member.canSubmit && !hasEntries && <p>請至少排定一天的班次或休息日。</p>}
+          <ApprovalAction request={{ action: "memberSubmit", unitId, employeeId, month, revision }}
+            disabled={disabled || !hasEntries || !member.canSubmit} subject={employeeName} prominent />
+        </div>
+      </section>
+    )
+  }
+
   return (
     <section className={`${panel.panel} ${styles.footer}`} aria-label={`${employeeName}的班表送出進度`}>
       <div className={styles.heading}>
@@ -235,11 +300,6 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
         <ApprovalSteps steps={member.steps} aggregation />
       </div>
       {member.reason && <p className={styles.warning}>{member.reason}</p>}
-      {isDraft && member.canSubmit && !hasEntries && <p className={styles.meta}>請至少排定一天的班次或休息日。</p>}
-      {isDraft && (member.canEdit || member.canSubmit) && <div className={styles.actions}>
-        <ApprovalAction request={{ action: "memberSubmit", unitId, employeeId, month, revision }}
-          disabled={disabled || !hasEntries || !member.canSubmit} subject={employeeName} outlined />
-      </div>}
       {member.canWithdraw && member.submissionId && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberWithdraw", submissionId: member.submissionId }}
           disabled={disabled} subject={employeeName} />

@@ -80,6 +80,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const [dirty, setDirty] = useState(false)
   const [writeMessage, setWriteMessage] = useState<string>()
   const writeInFlight = useRef(false)
+  // Shifts added since the editor opened: closing it then leads on to sending the roster.
+  const shiftsAdded = useRef(false)
+  const [arrivals, setArrivals] = useState(0)
   const [dismissMessage, setDismissMessage] = useState("")
   const [status, setStatus] = useState("")
   const employee = people.find((person) => person.employeeId === employeeId)
@@ -105,6 +108,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const initialShift = batch ? undefined : personDays?.get(editorDates[0])
   const awayOn = (date: string) => longLeaveOn(longLeaves, employee?.employeeId, date)
   const awayDates = monthDays.filter(awayOn)
+  const plannable = monthDays.filter((date) => !awayOn(date))
   const awayFilled = awayDates.filter((date) => personDays?.has(date))
   const awayNames = [...new Set(awayDates.map((date) => longLeaveLabel(awayOn(date)!)))].join("、")
   const filled = current.days.filter((day) => day.date.startsWith(month + "-") && day.employeeId === employeeId).length
@@ -140,7 +144,11 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   function showApproval(person: number) {
     if (batch) stopBatch()
     setEmployeeId(person)
-    requestAnimationFrame(() => document.getElementById(rosterApprovalHeading)?.focus())
+    requestAnimationFrame(() => {
+      const heading = document.getElementById(rosterApprovalHeading)
+      heading?.focus()
+      heading?.closest("section")?.scrollIntoView({ block: "nearest" })
+    })
   }
 
   function navigate(date: string) {
@@ -266,6 +274,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     if (!targets.length) return "選取的日期都已排班。若要替換，請勾選「覆蓋已排的日期」。"
     const issue = await persist(entry, targets)
     if (issue) return issue
+    if (entry && !initialShift) shiftsAdded.current = true
     const skipped = editorDates.length - targets.length
     if (skipped) setStatus(`已儲存 ${targets.length} 日班次，保留 ${skipped} 日原班次。`)
     const tomorrow = nextEditable(editorDates[0])
@@ -497,13 +506,20 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
       </div>
       {approval && employee && memberApproval && <RosterApprovalFooter key={employee.employeeId}
         approval={approval} member={memberApproval} unitId={unit.id} employeeId={employee.employeeId} employeeName={employee.name}
-        month={month} revision={current.revision} hasEntries={filled > 0} disabled={monthPending || saving || batch !== null} />}
+        month={month} revision={current.revision} hasEntries={filled > 0}
+        planned={plannable.filter((date) => personDays?.has(date)).length} plannable={plannable.length} arrivals={arrivals}
+        disabled={monthPending || saving || batch !== null} />}
       {approvalError && <p className="notice error" role="alert">{approvalError}</p>}
       <Dialog open={editorDates.length > 0} presentation="auto" dismissible={!dirty && !saving}
         onDismissAttempt={() => {
           if (!saving) setDismissMessage("有未儲存的變更。請儲存，或使用「放棄變更」。")
         }}
-        onOpenChange={(open) => { if (!open && !saving) setEditorDates([]) }}>
+        onOpenChange={(open) => { if (!open && !saving) setEditorDates([]) }}
+        onOpenChangeComplete={(open) => {
+          if (open || !shiftsAdded.current) return
+          shiftsAdded.current = false
+          setArrivals((count) => count + 1)
+        }}>
         <DialogContent className={`${styles.dialog} ${styles.shiftDialog}`}>
           <div className={`${styles.dialogStack} ${shiftDialog.stack}`}>
             <header className={shiftDialog.header}>
