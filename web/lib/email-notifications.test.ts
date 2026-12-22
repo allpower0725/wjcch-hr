@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { composeEmail, failureReason, qrContentId, type EmailBatch, type EmailItem } from "./email-notifications"
+import { composeEmail, emailCards, failureReason, qrContentId, type EmailBatch, type EmailItem } from "./email-notifications"
 import { leaveTypeLabels } from "./leave-request"
 
 const origin = "https://hr.example.test"
@@ -137,4 +137,25 @@ test("explains failures in Chinese", () => {
   assert.equal(failureReason("boom"), "寄送失敗")
   assert.equal(failure({ code: "abcd efgh ijkl mnop" }), "寄送失敗")
   assert.ok(!failure({ code: "EAUTH" }).includes("abcd"))
+})
+
+test("銷假 names the leave before and after, and asks a 代班人 to agree without saying why", () => {
+  const details = { type: "maternity", byDay: true, startsAt: "2026-12-22T00:00:00+08:00", endsAt: "2027-01-15T00:00:00+08:00",
+    beforeEndsAt: "2027-02-01T00:00:00+08:00", days: 17, minutes: 0, substitute: null }
+  const sent = item({ key: "case:11:1", kind: "leave_cancel", caseId: "11", path: "/approvals?type=leave&case=11", details })
+  const email = composeEmail(batch(sent), origin, now)
+  assert.equal(email.subject, "【人資工作台】銷假待您簽核：王小明")
+  assert.deepEqual(emailCards([sent])[0].facts, ["假別：產假", "原請假：2026 年 12 月 22 日（二） – 2027 年 1 月 31 日（日）",
+    "銷假後：2026 年 12 月 22 日（二） – 2027 年 1 月 14 日（四）", "取消天數：共 17 天"])
+  const whole = item({ ...sent, details: { type: "sick", byDay: false, startsAt: "2026-12-25T08:00:00+08:00", endsAt: null,
+    beforeEndsAt: "2026-12-25T17:00:00+08:00", days: null, minutes: 480, substitute: "陳美玲" } })
+  assert.deepEqual(emailCards([whole])[0].facts, ["假別：病假", "原請假：12 月 25 日（五）08:00–17:00", "銷假後：全部銷假",
+    "取消時數：8 小時", "代班人：陳美玲"])
+
+  const confirm = item({ ...confirmItem, kind: "leave_cancel_confirm" })
+  const asked = composeEmail(batch(confirm), origin, now)
+  assert.equal(asked.subject, "【人資工作台】銷假待您確認：王小明")
+  assert.ok(asked.text.includes("■ 待您確認"))
+  assert.ok(asked.text.includes("王小明要銷假，不需要您代以下班次，請確認是否同意。"))
+  assert.ok(asked.text.includes("2026 年 12 月 25 日（五）白班 08:00–17:00") || asked.text.includes("白班 08:00–17:00"))
 })

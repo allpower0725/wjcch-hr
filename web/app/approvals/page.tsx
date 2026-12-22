@@ -16,6 +16,7 @@ import { RosterReviewOverview } from "../../components/roster-review-overview"
 import { RosterUnitSelect } from "../../components/roster-unit-select"
 import { AppShell } from "../../components/shell"
 import { rosterApprovalFeature } from "../../lib/features"
+import type { CancelCase } from "../../lib/leave-cancellation"
 import type { LeaveCase } from "../../lib/leave-request"
 import type { SwapCase } from "../../lib/shift-swap"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
@@ -36,9 +37,9 @@ const rosterList = "/approvals?type=roster"
 const correctionsUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取補打卡簽核。" }
 const profileUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取個人資料審核。" }
 const leaveUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取請假簽核。" }
-type SharedCase = CorrectionCase | ProfileCase | LeaveCase | SwapCase
+type SharedCase = CorrectionCase | ProfileCase | LeaveCase | SwapCase | CancelCase
 type SharedType = "corrections" | "leave" | "profile"
-const sharedCaseTypes = { corrections: ["punch_correction"], leave: ["leave", "shift_swap"], profile: ["profile_change"] } as const
+const sharedCaseTypes = { corrections: ["punch_correction"], leave: ["leave", "shift_swap", "leave_cancel"], profile: ["profile_change"] } as const
 const sharedUnavailable = { corrections: correctionsUnavailable, leave: leaveUnavailable, profile: profileUnavailable }
 
 export const metadata: Metadata = { title: rosterApprovalFeature.title }
@@ -96,7 +97,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     return shell(`/approvals?type=${type}`, `返回${title}`, "error" in shared
       ? <p className="notice error" role="alert">{shared.error}</p>
       : shared.type === "punch_correction" ? <CorrectionReviewCase detail={shared} />
-        : shared.type === "leave" || shared.type === "shift_swap" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
+        : shared.type === "leave" || shared.type === "shift_swap" || shared.type === "leave_cancel" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
   }
 
   // A unit roster case, opened from the 班表 list or a 通知信: its summary and actions, the roster it carries and its route.

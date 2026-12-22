@@ -73,6 +73,7 @@ test("a request waiting for me says who asks and what for", () => {
   }
   assert.equal(confirmationSummary(item), "王小明 想和你調班")
   assert.equal(confirmationSummary({ ...item, kind: "substitute" }), "王小明 請你代班")
+  assert.equal(confirmationSummary({ ...item, kind: "cancel" }), "王小明 要銷假，不用你代班了")
 })
 
 test("a 調班 lists both dates and the colleague, and a leave its 代班人", () => {
@@ -86,6 +87,10 @@ test("a 調班 lists both dates and the colleague, and a leave its 代班人", (
   assert.equal(applicationTitle({ ...leave, type: "maternity", minutes: 0, byDay: true, days: 56 }), "產假 56 天")
   assert.equal(applicationTitle({ ...leave, substitute: "陳美玲" }), "事假 8 小時 · 代班：陳美玲")
   assert.equal(applicationTitle({ ...leave, substitute: "陳美玲、林同仁" }), "事假 8 小時 · 代班：陳美玲、林同仁")
+  const cancel: LeaveApplication = { ...base, kind: "cancel", leaveCaseId: "5", type: "personal", startsAt: "2026-12-19T00:00:00Z",
+    endsAt: null, beforeEndsAt: "2026-12-19T08:00:00Z", minutes: 480, byDay: false, days: null, substitute: "陳美玲" }
+  assert.equal(applicationTitle(cancel), "銷假 事假 8 小時 · 代班：陳美玲")
+  assert.equal(applicationTitle({ ...cancel, type: "maternity", minutes: 0, byDay: true, days: 30, substitute: null }), "銷假 產假 30 天")
 })
 
 test("declining needs a reason of at most 500 characters", () => {

@@ -10,12 +10,12 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ArrowLeftRight, ArrowRight, Ban, Check, ChevronDown, CircleAlert, LoaderCircle, Send, UserRoundCheck, X } from "lucide-react"
+import { ArrowLeftRight, ArrowRight, Ban, CalendarX2, Check, ChevronDown, CircleAlert, LoaderCircle, Send, UserRoundCheck, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { dayLabel } from "../lib/attendance"
 import { trimLeaveText, type LeaveFailure, type LeavePost, type LeaveRoute, type MyLeaves } from "../lib/leave-request"
 import {
-  confirmationSummary, dayLabelText, declineProblem, declineTextLimit, swapProblems, swapTextLimit, withConfirmSteps, type RosterChange,
+  confirmationLabels, confirmationSummary, dayLabelText, declineProblem, declineTextLimit, swapProblems, swapTextLimit, withConfirmSteps, type RosterChange,
   type SwapCase, type SwapConfirmation, type SwapDates, type SwapPerson, type SwapProblems, type SwapQuote,
 } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
@@ -52,7 +52,7 @@ export async function postLeave<T>(body: LeavePost, identity: string, signal?: A
 }
 
 /** A read the forms need, sent again whenever what it asks for changes; nothing is sent while body is null. */
-function useLeaveRead<T extends object>(body: LeavePost | null) {
+export function useLeaveRead<T extends object>(body: LeavePost | null) {
   const identity = useRosterIdentity()
   const key = body ? JSON.stringify(body) : ""
   const [loaded, setLoaded] = useState<{ key: string; data?: T; error?: string }>()
@@ -340,7 +340,14 @@ function DaySelect({ name, label, items, value, problem, placeholder, onChange }
   )
 }
 
-/** 待我確認: the 調班 and 代班 colleagues asked this employee to agree to; hidden when there are none. */
+const confirmationIcons = { swap: ArrowLeftRight, substitute: UserRoundCheck, cancel: CalendarX2 }
+const agreedTexts: Record<SwapConfirmation["kind"], string> = {
+  swap: "已同意調班，接著由主管簽核。",
+  substitute: "已同意代班，所有代班人都同意後由主管簽核。",
+  cancel: "已同意銷假，所有代班人都同意後由主管簽核。",
+}
+
+/** 待我確認: the 調班, 代班 and 銷假 colleagues asked this employee to agree to; hidden when there are none. */
 export function SwapConfirmations({ items, onDone }: { items: SwapConfirmation[]; onDone(text: string): void }) {
   if (!items.length) return null
   return (
@@ -352,14 +359,14 @@ export function SwapConfirmations({ items, onDone }: { items: SwapConfirmation[]
       <ul className={look.items}>
         {items.map((item) => {
           const subject = confirmationSummary(item)
-          const Icon = item.kind === "swap" ? ArrowLeftRight : UserRoundCheck
+          const Icon = confirmationIcons[item.kind]
           return (
             <li key={item.caseId} className={`${look.item} ${styles.confirmItem}`} data-confirm>
               <span className={look.itemIcon}><Icon size={20} aria-hidden="true" /></span>
               <div className={look.itemBody}>
                 <h3 className={look.itemTitle}>{subject}</h3>
                 <ul className={look.badges}>
-                  <li className={look.badge} data-tone="notice">{item.kind === "swap" ? "調班" : "代班"}</li>
+                  <li className={look.badge} data-tone="notice">{confirmationLabels[item.kind]}</li>
                 </ul>
                 <p className={look.itemMeta}>{item.applicant.unit} · 送出 <time dateTime={item.submittedAt}>
                   {timestamp.format(new Date(item.submittedAt))}</time></p>
@@ -401,7 +408,7 @@ export function SwapDecision({ caseId, kind, subject, onDone }: {
     const result = await postLeave<object>({ action: "swapConfirm", caseId }, identity)
     setAgreeing(false)
     if ("error" in result) setError(result.error)
-    else finish(kind === "swap" ? "已同意調班，接著由主管簽核。" : "已同意代班，所有代班人都同意後由主管簽核。")
+    else finish(agreedTexts[kind])
   }
 
   return (

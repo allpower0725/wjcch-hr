@@ -144,11 +144,13 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 長假使用 `add_long_leave` migration。請假表單在假別上方以「依班次／長假」單選切換，長假以 UI SDK DateInput 填開始日與結束日（與員工資料的日期欄位相同，離開欄位後才檢查），不列特休。試算與送出以 `byDay`、`firstDate`、`lastDate` 送到 `/api/leave`，不能和 `startsAt`、`endsAt` 混用。長假的共用判斷在 `lib/long-leave.ts`：班表、單位班表與主管簽核用它標示長假並排除上班人數。部署時先套用 migration 再推送網頁；舊網頁搭配新資料庫仍可使用。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`。
 
+銷假使用 `add_leave_cancellation` migration。已核准的請假明細有「申請銷假」，對話框以單選切換「全部銷假／提前結束」（只有一種可用時不顯示切換），提前結束時長假以 DateInput 填最後請假日，依班次以下拉選單選最後請假的班次。試算與送出沿用 `/api/leave` 的 `leaveQuote` 與 `leaveSubmit`，改送 `cancelCaseId`，提前結束另送 `lastDate`，不能和請假欄位混用。代班人在「待我確認」同意或不同意，主管在「主管簽核」的請假/調班分頁處理。元件在 `components/leave-cancellation.tsx`，可用的方式、期限與文字在 `lib/leave-cancellation.ts`。部署時先套用 migration 再推送網頁；舊網頁搭配新資料庫仍可使用。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-cancellation.sql`。
+
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 
 ## Email 通知
 
-每小時檢查一次輪到誰處理的事項，以 Gmail 寄信通知。通知對象包括各類簽核的主管、請假代班與調班的確認人，以及可送出單位班表的主管。收件地址取自員工資料的電子郵件，沒有留信箱的人不寄。同一件事同一人只寄一次，失敗最多重試 3 次。每人每次合併成一封信，逐件說明事項並附開啟連結，頁尾附首頁連結與 QR Code。判定規則與資料表見 `add_email_notifications` migration。
+每小時檢查一次輪到誰處理的事項，以 Gmail 寄信通知。通知對象包括各類簽核的主管、請假代班、調班與銷假的確認人，以及可送出單位班表的主管。收件地址取自員工資料的電子郵件，沒有留信箱的人不寄。同一件事同一人只寄一次，失敗最多重試 3 次。每人每次合併成一封信，逐件說明事項並附開啟連結，頁尾附首頁連結與 QR Code。判定規則與資料表見 `add_email_notifications` migration。
 
 `web/vercel.json` 的 Vercel Schedules 排程 `email-notifications` 每小時以 GET 呼叫 `/api/cron/email-notifications`，只在 Production 執行。Vercel Production 需設定以下伺服器端變數，值不得寫入程式或紀錄：
 

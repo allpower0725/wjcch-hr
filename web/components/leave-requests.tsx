@@ -11,14 +11,14 @@ import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ArrowLeftRight, CalendarMinus, CalendarPlus, CalendarRange, Check, ChevronDown, CircleAlert, ClipboardList, Clock3, Eye, FilePen,
+import { ArrowLeftRight, CalendarMinus, CalendarPlus, CalendarRange, CalendarX2, Check, ChevronDown, CircleAlert, ClipboardList, Clock3, Eye, FilePen,
   LoaderCircle, Send, Undo2, X } from "lucide-react"
 import { dayLabel } from "../lib/attendance"
 import {
   annualProblem, coverStatusLabels, coverStatusTones, formatLeaveHours, isLateLeave, leavePeriodLabel, leaveProblems, leaveRangeLabel,
   leaveShiftLabel, leaveStamp, leaveStatusLabels, leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, longLeaveDates,
-  longLeaveProblems, longLeaveRangeLabel, trimLeaveText, type AnnualLeaveBalance,
-  type LeaveApplication, type LeaveCase, type LeaveCover, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote,
+  longLeaveProblems, longLeaveRangeLabel, taipeiStamp, trimLeaveText, type AnnualLeaveBalance,
+  type LeaveApplication, type LeaveCancellation, type LeaveCase, type LeaveCover, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote,
   type LeaveRequestBody, type LeaveRoute, type LeaveShift, type LeaveSubstitute, type LeaveType, type MyLeaves,
 } from "../lib/leave-request"
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
@@ -26,7 +26,8 @@ import { offsetDate } from "../lib/roster-calendar"
 import {
   chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay, type TimeChoice,
 } from "../lib/leave-times"
-import { applicationTitle, waitingText, withConfirmSteps, type SwapCase, type SwapPerson } from "../lib/shift-swap"
+import { cancelPeriods } from "../lib/leave-cancellation"
+import { applicationTitle, confirmationSummary, waitingText, withConfirmSteps, type SwapCase, type SwapPerson } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
 import { LeaveCalendar } from "./leave-calendar"
@@ -146,9 +147,10 @@ function annualHint(annual: AnnualLeaveBalance) {
 
 function ApplicationItem({ item }: { item: LeaveApplication }) {
   const swap = item.kind === "swap"
-  const range = swap ? "" : leavePeriodLabel(item)
+  const cancel = item.kind === "cancel" ? cancelPeriods(item) : undefined
+  const range = cancel ? `${cancel.before} → ${cancel.after}` : item.kind === "leave" ? leavePeriodLabel(item) : ""
   const title = applicationTitle(item)
-  const Icon = swap ? ArrowLeftRight : ClipboardList
+  const Icon = swap ? ArrowLeftRight : cancel ? CalendarX2 : ClipboardList
   const waiting = item.status === "submitted" ? waitingText(item.assignee, item.confirming) : ""
   return (
     <li className={look.item} data-tone={item.declined ? "issue" : undefined}>
@@ -159,7 +161,7 @@ function ApplicationItem({ item }: { item: LeaveApplication }) {
           {item.declined ? <li className={look.badge} data-tone="issue">對方不同意</li>
             : <li className={look.badge} data-tone={leaveStatusTones[item.status]}>{leaveStatusLabels[item.status]}</li>}
           {!swap && item.byDay && <li className={look.badge} data-tone="neutral">長假</li>}
-          {!swap && item.late && <li className={look.badge} data-tone="neutral">補申請</li>}
+          {item.kind === "leave" && item.late && <li className={look.badge} data-tone="neutral">補申請</li>}
         </ul>
         {range && <p className={look.itemMeta}>{range}</p>}
         <p className={look.itemMeta}>送出 <time dateTime={item.submittedAt}>{timestamp.format(new Date(item.submittedAt))}</time>
@@ -167,7 +169,7 @@ function ApplicationItem({ item }: { item: LeaveApplication }) {
         {item.blockReason && item.status === "submitted" && <p className={look.warning}>{item.blockReason}</p>}
       </div>
       <div className={look.itemAction}>
-        <Button className={buttons.basic} data-tone="neutral" aria-label={swap ? `查看${title}` : `查看${range}的請假申請`}
+        <Button className={buttons.basic} data-tone="neutral" aria-label={swap || cancel ? `查看${title}` : `查看${range}的請假申請`}
           render={<PortalLink href={`/leave?case=${item.caseId}`} />}>
           <Eye size={18} aria-hidden="true" /><span>查看</span>
         </Button>
@@ -206,6 +208,11 @@ const modes = [
   { value: "day", label: "長假", Icon: CalendarRange },
 ] as const
 const nouns: Record<Kind, string> = { leave: "請假申請", swap: "調班申請" }
+const withdrawals: Record<Kind | "cancel", { noun: string; text: string; done: string }> = {
+  leave: { noun: nouns.leave, text: "取回後這件申請不再簽核，這段時間可以重新申請。", done: "這段時間可以修改後重新申請。" },
+  swap: { noun: nouns.swap, text: "取回後這件調班不再處理，可以重新申請。", done: "班表維持原樣，可以修改後重新申請。" },
+  cancel: { noun: "銷假申請", text: "取回後這件銷假不再處理，原請假照常有效。", done: "原請假照常有效，可以重新申請銷假。" },
+}
 
 /**
  * The application dialog, opened from 新增申請 with 請假 and 調班 to choose from, or 修改後重新送出 when previous is a
@@ -633,10 +640,10 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, byDay, setByD
   </>
 }
 
-/** The first or the last day of 長假; any day can be typed, so the check waits until focus leaves the date. */
-function LongDay({ name, label, value, problem, onTouch, onChange }: {
+/** The first or the last day of 長假, or the last one 銷假 leaves; any day can be typed, so the check waits until focus leaves the date. */
+export function LongDay({ name, label, value, problem, onTouch, onChange }: {
   name: string
-  label: "開始日" | "結束日"
+  label: string
   value: string | null
   problem?: string
   onTouch(): void
@@ -686,7 +693,7 @@ function Moment({ id, label, problem, days, date, dayPlaceholder, times, time, o
 }
 
 /** A single choice from a list, as a sheet on small touch screens; without choices it explains why in its placeholder. */
-function Choice({ label, items, value, placeholder, className, required = true, onChange }: {
+export function Choice({ label, items, value, placeholder, className, required = true, onChange }: {
   label: string
   items: { value: string; label: string }[]
   value: string | null
@@ -741,7 +748,7 @@ function QuotePanel({ quoted, period, cover }: { quoted?: Quoted; period?: strin
   )
 }
 
-function QuoteShift({ shift, children }: { shift: LeaveShift; children?: ReactNode }) {
+export function QuoteShift({ shift, children }: { shift: LeaveShift; children?: ReactNode }) {
   return <li>
     <span>{leaveShiftLabel(shift)}</span>
     <span className={look.badge} data-tone={shift.whole ? "notice" : "neutral"}>{shift.whole ? "整班 " : ""}{formatLeaveHours(shift.minutes)}</span>
@@ -781,9 +788,14 @@ function coverAnswers(substitutes: LeaveSubstitute[]) {
 
 /**
  * What a leave asks for: the type, the time, the shifts it took hours from when it was sent, the 代班人 with whether each
- * agreed, and why. A 代班人 sees 請假 for the type, and is told whose shifts they are.
+ * agreed, and why. A 代班人 sees 請假 for the type, and is told whose shifts they are. Shortened by 銷假 it also shows
+ * when it would have ended, and cancellations links its 銷假 cases.
  */
-export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; applicant?: LeaveCase["applicant"] }) {
+export function LeaveContent({ leave, applicant, cancellations = [] }: {
+  leave: LeaveRequestBody
+  applicant?: LeaveCase["applicant"]
+  cancellations?: LeaveCancellation[]
+}) {
   const { annual, substitutes } = leave
   return (
     <dl className={look.facts}>
@@ -792,9 +804,13 @@ export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; ap
       {leave.byDay ? <>
         <div><dt>長假期間</dt><dd>{leavePeriodLabel(leave)}</dd></div>
         <div><dt>天數</dt><dd>共 {leave.days} 天</dd></div>
+        {leave.originalEndsAt && <div><dt>原訂結束</dt><dd>
+          {dayLabel(longLeaveDates({ startsAt: leave.startsAt, endsAt: leave.originalEndsAt }).last)}</dd></div>}
       </> : <>
         <div><dt>時間</dt><dd>{leavePeriodLabel(leave)}</dd></div>
         <div><dt>時數</dt><dd>{formatLeaveHours(leave.minutes)}</dd></div>
+        {leave.originalEndsAt && <div><dt>原訂結束</dt><dd>
+          {dayLabel(taipeiStamp(leave.originalEndsAt).slice(0, 10))}{taipeiStamp(leave.originalEndsAt).slice(11)}</dd></div>}
       </>}
       <div><dt>{leave.byDay ? "送出時已排班次" : "受影響班次"}</dt><dd>{leave.shifts.length
         ? <ul className={styles.quoteShifts}>{leave.shifts.map((shift) => <QuoteShift key={shift.date} shift={shift} />)}</ul> : "沒有"}</dd></div>
@@ -807,6 +823,14 @@ export function LeaveContent({ leave, applicant }: { leave: LeaveRequestBody; ap
         {annual.afterMinutes !== null && `，核准後剩 ${formatLeaveHours(annual.afterMinutes)}`}</dd></div>}
       {leave.reason && <div><dt>請假說明</dt><dd>{leave.reason}</dd></div>}
       {leave.lateReason && <div><dt>補申請原因</dt><dd>{leave.lateReason}</dd></div>}
+      {cancellations.length > 0 && <div><dt>銷假</dt><dd><ul className={styles.quoteShifts}>
+        {cancellations.map((item) => <li key={item.caseId}>
+          <PortalLink href={`/leave?case=${item.caseId}`}>{item.endsAt
+            ? `提前結束，改為 ${cancelPeriods({ byDay: leave.byDay, startsAt: leave.startsAt, endsAt: item.endsAt,
+              beforeEndsAt: item.beforeEndsAt }).after}` : "全部銷假"}</PortalLink>
+          <span className={look.badge} data-tone={leaveStatusTones[item.status]}>{leaveStatusLabels[item.status]}</span>
+        </li>)}
+      </ul></dd></div>}
     </dl>
   )
 }
@@ -844,12 +868,13 @@ export function LeaveCaseActions({ detail, annual, today, workDays, leaveDays, m
       {previous && annual && today && workDays && <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
         route={route} previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
       {detail.canConfirm && <SwapDecision caseId={detail.caseId} kind={kind === "swap" ? "swap" : "substitute"}
-        subject={kind === "swap" ? `${detail.applicant.name} 想和你調班` : `${detail.applicant.name} 請你代班`} onDone={setNotice} />}
+        subject={confirmationSummary({ kind: kind === "swap" ? "swap" : "substitute", applicant: detail.applicant })} onDone={setNotice} />}
     </div>
   )
 }
 
-function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind: Kind; onDone(): void }) {
+export function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind: Kind | "cancel"; onDone(): void }) {
+  const texts = withdrawals[kind]
   const identity = useRosterIdentity()
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -882,10 +907,10 @@ function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind: Kind; 
   }
 
   let content: ReactNode
-  if (done) content = <Done title={`已取回${nouns[kind]}`} text={kind === "swap" ? "班表維持原樣，可以修改後重新申請。" : "這段時間可以修改後重新申請。"} />
+  if (done) content = <Done title={`已取回${texts.noun}`} text={texts.done} />
   else content = <>
     <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-    <DialogDescription className={draft.description}>{kind === "swap" ? "取回後這件調班不再處理，可以重新申請。" : "取回後這件申請不再簽核，這段時間可以重新申請。"}</DialogDescription>
+    <DialogDescription className={draft.description}>{texts.text}</DialogDescription>
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} aria-busy={sending}>
       <div className={draft.fields}>
         {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
@@ -907,7 +932,7 @@ function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind: Kind; 
       if (next) setOpen(true)
       else close()
     }}>
-      <LoadingFeedback message={sending ? `正在取回${nouns[kind]}…` : undefined} />
+      <LoadingFeedback message={sending ? `正在取回${texts.noun}…` : undefined} />
       <DialogTrigger render={<Button />} className={buttons.basic} data-tone="neutral">
         <Undo2 size={18} aria-hidden="true" /><span>取回</span>
       </DialogTrigger>

@@ -19,10 +19,10 @@ export type SwapDates = { mine: DayLabel; dates: { date: string; day: DayLabel }
 /** The changes a 調班 or a 代班人 would make, and the first rule it breaks. */
 export type SwapQuote = { changes: RosterChange[]; problem: string | null }
 
-/** A 調班 or 代班 waiting for this employee to agree; a 代班 does not say the leave's type or reason. */
+/** A 調班, a 代班, or a 銷假 that takes a 代班 back, waiting for this employee to agree; only a 調班 says why. */
 export type SwapConfirmation = {
   caseId: string
-  kind: "swap" | "substitute"
+  kind: "swap" | "substitute" | "cancel"
   applicant: { name: string; unit: string }
   submittedAt: string
   reason: string | null
@@ -118,17 +118,21 @@ export function rosterSourceHref(source: RosterSource, viewerId: number): string
   return null
 }
 
-/** The line 待我確認 opens with: who asks, and whether for a 調班 or to cover a shift. */
-export function confirmationSummary(item: SwapConfirmation) {
-  return item.kind === "swap" ? `${item.applicant.name} 想和你調班` : `${item.applicant.name} 請你代班`
+/** What each request to agree to is called, as its tag. */
+export const confirmationLabels: Record<SwapConfirmation["kind"], string> = { swap: "調班", substitute: "代班", cancel: "銷假" }
+
+/** The line 待我確認 opens with: who asks, and whether for a 調班, to cover a shift or not to cover it any more. */
+export function confirmationSummary({ kind, applicant }: { kind: SwapConfirmation["kind"]; applicant: { name: string } }) {
+  if (kind === "swap") return `${applicant.name} 想和你調班`
+  return kind === "cancel" ? `${applicant.name} 要銷假，不用你代班了` : `${applicant.name} 請你代班`
 }
 
-/** The title of a request in 我的申請: both days of a 調班, or the leave's type and hours (days for 長假) with its 代班人. */
+/** The title of a request in 我的申請: both days of a 調班, or the type and hours (days for 長假) of a leave or 銷假 with its 代班人. */
 export function applicationTitle(application: LeaveApplication) {
   if (application.kind === "swap") {
     return `調班 ${dayLabel(application.date)} ↔ ${application.target} ${dayLabel(application.targetDate)}`
   }
-  const title = `${leaveTypeLabels[application.type]} ${leaveAmountLabel(application)}`
+  const title = `${application.kind === "cancel" ? "銷假 " : ""}${leaveTypeLabels[application.type]} ${leaveAmountLabel(application)}`
   return application.substitute ? `${title} · 代班：${application.substitute}` : title
 }
 

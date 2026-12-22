@@ -511,3 +511,27 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `20261222170000_open_leave_months_ahead` 改寫 `hr.leave_request_request` 的 `leaves`：可查的月份由「本月或本人已生效班表的最後一個月」改為往後 12 個月，本人已生效班表或長假（簽核中或已核准）更晚時到那個月。`leaveDays` 仍只列到已生效班表的最後一個月。不修改資料。回復時以 `psql -1` 執行 `database/tools/rollback-leave-months-ahead.sql`，網頁依回傳的月份顯示，不必先切回部署。
 
 回復長假時先切回不含長假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`：還原各函式與時數限制，刪除四個新函式、`by_day` 欄位與 journal 列。已有長假申請時會拒絕執行，需先處理。
+
+## 銷假
+
+`20261222200000_add_leave_cancellation` migration 讓已核准的請假可以全部銷假或提前結束。銷假是獨立的簽核案件，核准時才更新原請假。套用時不寫入、回填或刪除任何業務資料；`CREATE OR REPLACE` 保留函式的擁有者與權限。
+
+- 資料表 `hr.leave_cancellation`（擁有者 `hr`，不授權給其他角色）：`case_id`、`leave_case_id`、`employee_id`、`ends_at`（新的結束時間，全部銷假為空）、`minutes`（退回時數）、`before_ends_at`、`before_minutes`、`before_shifts`（更新前的請假）、`covers`（要恢復的代班前後班表）、`reason`。索引 `ix_leave_cancellation_leave` 由請假查銷假。
+- 限制條件：`hr.approval_case` 的案件類型加 `leave_cancel`，狀態加只有請假能用的 `cancelled`（已銷假）；`hr.email_notification` 的種類加 `leave_cancel`、`leave_cancel_confirm`。
+- 新增的內部函式（擁有者 `hr`，不授權給其他角色）：
+  - `hr.leave_cancel_request`：銷假的試算與送出。
+  - `hr.leave_cancel_plan`：取消的班次、時數、代班變動與不能銷假的原因，送出與核准共用。
+  - `hr.leave_cancel_apply`：核准時更新原請假，並移除 `hr.leave_substitute` 中被取消班次的資料。
+  - `hr.leave_cancel_card`、`hr.leave_cancel_detail`：清單卡片與明細。
+- 調整的函式：
+  - `hr.leave_request_request`：`leaveQuote` 與 `leaveSubmit` 帶 `cancelCaseId` 時轉送銷假；申請清單、待確認、明細與取回加入銷假。
+  - `hr.leave_request_detail`：另回傳能否銷假、銷假案件與原訂結束時間。
+  - `hr.approval_case_request`、`hr.shift_swap_request`：簽核與代班人確認加入銷假。
+  - `hr.roster_case_changes`、`hr.roster_case_busy`：銷假要恢復的代班班次，處理中不能再調班或代班。
+  - `hr.case_month_hours`：銷假的工時變化。
+  - `hr.annual_leave_balance`：請假核准後才設定起始餘額時，銷假另外加回時數。
+  - `hr.email_due_items`、`hr.home_attention_counts`：通知與首頁待辦加入銷假。
+
+資料庫測試在 `database/tests/test_leave_cancellation.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `cancelCaseId`，不受影響。
+
+回復時先切回不含銷假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-cancellation.sql`：還原十個函式與三個限制條件，刪除五個新函式、`hr.leave_cancellation` 與 journal 列。已有任何銷假申請時會拒絕執行，避免遺失更新前的請假內容。若也要回復長假，先執行這支。

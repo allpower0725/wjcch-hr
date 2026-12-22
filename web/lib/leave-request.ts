@@ -21,7 +21,8 @@ export const leaveTypes = [
 ] as const
 
 export type LeaveType = (typeof leaveTypes)[number]["key"]
-export type LeaveStatus = CorrectionStatus
+/** A leave given back whole by 銷假 is cancelled; nothing else can be. */
+export type LeaveStatus = CorrectionStatus | "cancelled"
 export type LeaveFailure = CorrectionFailure
 export type LeaveRoute = CorrectionRoute
 
@@ -31,10 +32,12 @@ export const isLeaveType = (value: unknown): value is LeaveType => leaveTypes.so
 
 export const leaveStatusLabels: Record<LeaveStatus, string> = {
   submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回",
+  cancelled: "已銷假",
 }
 
 export const leaveStatusTones: Record<LeaveStatus, Tone> = {
   submitted: "notice", approved: "ok", returned: "issue", rejected: "issue", withdrawn: "neutral",
+  cancelled: "neutral",
 }
 
 export const leaveTextLimit = 200
@@ -94,7 +97,13 @@ type ApplicationBase = {
   declined: boolean
 }
 
-/** One of the employee's requests in the month, latest first: a leave starting in it, or a 調班 with a date in it. */
+/**
+ * What a 銷假 gives back: the leave ran to beforeEndsAt and now ends at endsAt, or is given back whole without one. days
+ * and minutes are what is given back, days for 長假.
+ */
+export type CancelPeriod = LeaveMode & { startsAt: string; endsAt: string | null; beforeEndsAt: string; minutes: number }
+
+/** One of the employee's requests in the month, latest first: a leave starting in it, its 銷假, or a 調班 with a date in it. */
 export type LeaveApplication =
   | ApplicationBase & LeaveMode & {
       kind: "leave"
@@ -104,6 +113,13 @@ export type LeaveApplication =
       minutes: number
       late: boolean
       /** The 代班人, each once, by the first shift they cover (joined with 、). */
+      substitute: string | null
+    }
+  | ApplicationBase & CancelPeriod & {
+      kind: "cancel"
+      leaveCaseId: string
+      type: LeaveType
+      /** The 代班人 whose days are put back (joined with 、). */
       substitute: string | null
     }
   | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string }
@@ -123,7 +139,7 @@ export type MyLeaves = {
   workDays: { date: string; day: DayLabel }[]
   /** The work days a leave can start or end on, from the month (or seven days ago) to the last effective month. */
   leaveDays?: LeaveDay[]
-  /** 調班 and 代班 waiting for this employee to agree. */
+  /** 調班, 代班 and 銷假 waiting for this employee to agree. */
   confirmations: SwapConfirmation[]
   prefill?: LeavePrefill
 }
@@ -152,6 +168,8 @@ export type LeaveRequestBody = LeaveMode & {
   type: LeaveType | null
   startsAt: string
   endsAt: string
+  /** When the leave would have ended before 銷假 shortened it. */
+  originalEndsAt: string | null
   minutes: number
   shifts: LeaveShift[]
   reason: string | null
@@ -161,9 +179,16 @@ export type LeaveRequestBody = LeaveMode & {
   substitutes: LeaveSubstitute[]
 }
 
+/** A 銷假 of a leave, latest first, as the leave lists it. */
+export type LeaveCancellation = { caseId: string; status: LeaveStatus; endsAt: string | null; beforeEndsAt: string; submittedAt: string }
+
 /** One leave request as the viewer may see it, from the applicant or from someone on its route. */
-export type LeaveCase = Omit<CorrectionCase, "type" | "correction"> & {
+export type LeaveCase = Omit<CorrectionCase, "type" | "correction" | "status"> & {
   type: "leave"
+  status: LeaveStatus
+  /** The applicant can ask for 銷假: it is approved, not all of it is more than seven days ago and no 銷假 is pending. */
+  canCancel: boolean
+  cancellations: LeaveCancellation[]
   leave: LeaveRequestBody
   /** Only for the managers on the route. */
   hours: MonthHours[] | null
@@ -189,11 +214,16 @@ export type LeaveCard = LeaveMode & {
   blockReason: string | null
 }
 
+/** Which approved leave to give back, and the last day (or the date of the last shift) that stays; all of it without one. */
+export type CancelRequest = { cancelCaseId: string; lastDate?: string }
+
 export type LeavePost =
   | { action: "leaveSubmit"; type: LeaveType; startsAt: string; endsAt: string; reason?: string; lateReason?: string;
       previousCaseId?: string; substitutes?: LeaveCover[] }
   | { action: "leaveSubmit"; type: LeaveType; byDay: true; firstDate: string; lastDate: string; reason?: string; lateReason?: string;
       previousCaseId?: string; substitutes?: LeaveCover[] }
+  | ({ action: "leaveQuote" } & CancelRequest)
+  | ({ action: "leaveSubmit"; reason?: string; previousCaseId?: string } & CancelRequest)
   | { action: "leaveWithdraw"; caseId: string }
   | { action: "leaveQuote"; startsAt: string; endsAt: string; substitutes?: LeaveCover[] }
   | { action: "leaveQuote"; byDay: true; firstDate: string; lastDate: string; substitutes?: LeaveCover[] }
@@ -387,6 +417,18 @@ function parseDays({ byDay, firstDate, lastDate }: Record<string, unknown>) {
   return byDay === true && validRosterDate(firstDate) && validRosterDate(lastDate) ? { byDay, firstDate, lastDate } as const : null
 }
 
+/** A 銷假 quoted or sent. */
+function parseCancelPost(body: Record<string, unknown>): LeavePost | null {
+  const { action, cancelCaseId, lastDate, previousCaseId } = body
+  if (!approvalCaseId(cancelCaseId) || (lastDate !== undefined && !validRosterDate(lastDate))) return null
+  const target = { cancelCaseId, ...(lastDate !== undefined && { lastDate }) }
+  if (action === "leaveQuote") return allowedKeys(body, ["action", "cancelCaseId", "lastDate"]) ? { action, ...target } : null
+  if (action !== "leaveSubmit" || !allowedKeys(body, ["action", "cancelCaseId", "lastDate", "reason", "previousCaseId"])) return null
+  const reason = optionalText(body.reason)
+  if (reason === null || (previousCaseId !== undefined && !approvalCaseId(previousCaseId))) return null
+  return { action, ...target, ...(reason && { reason }), ...(previousCaseId !== undefined && { previousCaseId }) }
+}
+
 /**
  * Whether a post comes from a page older than 逐班代班人, which names one 代班人 for the whole leave or asks for
  * colleagues by purpose; the API asks it to reload instead of losing the 代班人.
@@ -400,6 +442,7 @@ export function stalePost(value: unknown): boolean {
 export function parseLeavePost(value: unknown): LeavePost | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
+  if ("cancelCaseId" in body) return parseCancelPost(body)
   const substitutes = body.substitutes === undefined ? undefined : parseCovers(body.substitutes)
   if (substitutes === null) return null
   switch (body.action) {

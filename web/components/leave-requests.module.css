@@ -34,7 +34,8 @@
   inline-size: 100%;
 }
 
-.type[data-invalid] {
+.type[data-invalid],
+.shiftChoice[data-invalid] {
   border-color: #a43d41;
   background: #fff7f6;
   box-shadow: 0 0 0 1px #a43d41;
@@ -46,8 +47,8 @@
   font-weight: 650;
 }
 
-/* 請假方式 stays one row, also at 320 px. */
-.modes {
+/* 請假方式 and 銷假方式 stay one row, also at 320 px, whichever stylesheet comes first. */
+.modes.modes {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -113,7 +114,12 @@
 }
 
 /* A long day label wraps instead of hiding the end of the shift. */
-.dayChoice > :first-child {
+.shiftChoice {
+  inline-size: 100%;
+}
+
+.dayChoice > :first-child,
+.shiftChoice > :first-child {
   white-space: normal;
 }
 
@@ -169,6 +175,11 @@
   to {
     transform: rotate(1turn);
   }
+}
+
+/* The days given back that have no shift, under the shifts when there are some. */
+.gaps {
+  margin: 0;
 }
 
 .quoteTotal strong {

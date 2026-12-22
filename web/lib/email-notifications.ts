@@ -1,11 +1,12 @@
 import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
+import { cancelPeriods } from "./leave-cancellation"
 import { formatLeaveHours, leaveTypeLabels, longLeaveDates, longLeaveRangeLabel, type LeaveType } from "./leave-request"
 import { profileSectionLabels, type ProfileSection } from "./profile-change"
 import { rosterDateLabel } from "./roster-calendar"
 import { dayLabelText } from "./shift-swap"
 
 export type EmailItemKind = "punch_correction" | "leave" | "shift_swap" | "profile_change" | "roster_approve" | "roster_send"
-  | "leave_confirm" | "swap_confirm"
+  | "leave_cancel" | "leave_confirm" | "swap_confirm" | "leave_cancel_confirm"
 
 /** One thing waiting on the recipient, as hr.email_dispatch_begin gives it. */
 export type EmailItem = {
@@ -32,20 +33,23 @@ const kindLabels: Record<EmailItemKind, string> = {
   punch_correction: "補打卡申請待您簽核",
   leave: "請假申請待您簽核",
   shift_swap: "調班申請待您簽核",
+  leave_cancel: "銷假待您簽核",
   profile_change: "個人資料申請待您審核",
   roster_approve: "班表待您簽核",
   roster_send: "班表待您送出",
   leave_confirm: "代班待您確認",
   swap_confirm: "調班待您確認",
+  leave_cancel_confirm: "銷假待您確認",
 }
 /** The short name of each kind, as a card's label in the email and in 發信紀錄. */
 export const emailCardLabels: Record<EmailItemKind, string> = {
-  punch_correction: "補打卡", leave: "請假", shift_swap: "調班", profile_change: "個人資料",
+  punch_correction: "補打卡", leave: "請假", shift_swap: "調班", leave_cancel: "銷假", profile_change: "個人資料",
   roster_approve: "班表簽核", roster_send: "班表送出", leave_confirm: "代班確認", swap_confirm: "調班確認",
+  leave_cancel_confirm: "銷假確認",
 }
 const sections: { title: string; kinds: EmailItemKind[] }[] = [
-  { title: "待您簽核", kinds: ["punch_correction", "leave", "shift_swap", "profile_change", "roster_approve"] },
-  { title: "待您確認", kinds: ["leave_confirm", "swap_confirm"] },
+  { title: "待您簽核", kinds: ["punch_correction", "leave", "leave_cancel", "shift_swap", "profile_change", "roster_approve"] },
+  { title: "待您確認", kinds: ["leave_confirm", "swap_confirm", "leave_cancel_confirm"] },
   { title: "待您送出班表", kinds: ["roster_send"] },
 ]
 const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
@@ -104,6 +108,15 @@ function factsOf(item: EmailItem): string[] {
       if (details.late === true) facts.push("此為補申請")
       return facts
     }
+    case "leave_cancel": {
+      const byDay = details.byDay === true
+      const { before, after } = cancelPeriods({ byDay, startsAt: text(details.startsAt), endsAt: text(details.endsAt) || null,
+        beforeEndsAt: text(details.beforeEndsAt) })
+      const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`, `原請假：${before}`, `銷假後：${after}`,
+        byDay ? `取消天數：共 ${Number(details.days)} 天` : `取消時數：${formatLeaveHours(Number(details.minutes) || 0)}`]
+      if (text(details.substitute)) facts.push(`代班人：${text(details.substitute)}`)
+      return facts
+    }
     case "shift_swap":
     case "swap_confirm":
       return [`${rosterDateLabel(text(details.date))}${item.applicant ?? ""} ↔ ${rosterDateLabel(text(details.targetDate))}${text(details.target)}`]
@@ -117,7 +130,8 @@ function factsOf(item: EmailItem): string[] {
     }
     case "roster_send":
       return []
-    case "leave_confirm": {
+    case "leave_confirm":
+    case "leave_cancel_confirm": {
       const shifts = Array.isArray(details.shifts) ? details.shifts as { date?: unknown; day?: unknown }[] : []
       return shifts.map((shift) => {
         const date = text(shift.date)
@@ -130,6 +144,7 @@ function factsOf(item: EmailItem): string[] {
 
 function noteOf(item: EmailItem) {
   if (item.kind === "leave_confirm") return `${item.applicant ?? "同仁"}請您代以下班次，請確認是否同意。`
+  if (item.kind === "leave_cancel_confirm") return `${item.applicant ?? "同仁"}要銷假，不需要您代以下班次，請確認是否同意。`
   if (item.kind === "swap_confirm") return `${item.applicant ?? "同仁"}想和您調班，請確認是否同意。`
   return null
 }
