@@ -140,8 +140,9 @@ export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEn
   return choices.sort((first, second) => menuGroup(first) - menuGroup(second))
 }
 
-export function rosterEntrySummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
+export function rosterEntrySummary(entry: (RosterEntry & { name?: string }) | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
+  if (entry.name) return entry.name
   const shift = rosterShiftFor(entry, shifts)
   const name = shift ? rosterShiftTitle(shift) : entry.code
   return entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`

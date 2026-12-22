@@ -80,14 +80,14 @@ def test_unit_uses_default_list_until_it_has_an_active_shift(org):
     other = conn.execute("INSERT INTO hr.department(name,parent_id) VALUES ('Test other roster group',%s) RETURNING department_id",
                          (rehab,)).fetchone()[0]
     assert selectable(conn, unit) == DEFAULT_WORK
-    assert selectable(conn, unit, "off") == ["R", "L"]
+    assert selectable(conn, unit, "off") == ["R", "AL"]
     legacy = {shift["code"]: shift["selectable"] for shift in options(conn, unit) if shift["legacy"]}
     assert legacy == {"X": False, "OFF": False}
 
     own = add_shift(conn, unit, "D", [480], [1200], "長日班")
     assert selectable(conn, unit) == ["D"]
     assert [shift["id"] for shift in options(conn, unit) if shift["selectable"] and shift["kind"] == "work"] == [own]
-    assert selectable(conn, unit, "off") == ["R", "L"]
+    assert selectable(conn, unit, "off") == ["R", "AL"]
     assert selectable(conn, other) == DEFAULT_WORK
     assert conn.execute("SELECT hr.roster_shift_options()").fetchone()[0] == options(conn, None)
 

@@ -1,31 +1,27 @@
 "use client"
 
-import { Fragment, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
+import { useMemo, useRef, useState, useTransition, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { useGSAP } from "@gsap/react"
-import gsap from "gsap"
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
-import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
+import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { ArrowLeftRight, ArrowRight, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  CircleAlert, Eraser, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
+  Eraser, Pencil, Plus, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { rosterAttention, type RosterAttention } from "../lib/attention-items"
 import {
-  dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth,
-  presetSegments, rangeLabel, rosterAllowanceNote, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftChoices,
-  rosterShiftTitle, segmentRanges, shortRosterDate, workWindow, type RosterView,
+  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
+  workWindow, type RosterView,
 } from "../lib/roster-calendar"
-import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
-  type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
+import { annualRoom, plannedDaysOff } from "../lib/roster-days-off"
+import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { AttentionItem, AttentionList } from "./attention-items"
@@ -34,19 +30,16 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek, RosterWeekNav } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
-import { TimeFields } from "./shift-segment-fields"
+import { ShiftForm, type AnnualChoice } from "./roster-shift-form"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
 
-gsap.registerPlugin(useGSAP)
-
 type BatchMode = "add" | "delete"
-const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, endNextDay: false }
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 
 export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, initialPerson, readsUnit, unitView, attention }: {
+  initialView, initialDate, initialPerson, readsUnit, unitView, daysOffAllowed, attention }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -63,6 +56,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   /** Whether colleagues come from the read-only unit view, for people who edit only themselves. */
   readsUnit: boolean
   unitView?: RosterUnitView
+  /** The month's days off by 全院行事曆; undefined outside its years or when it cannot be read. */
+  daysOffAllowed?: number
   /** 待處理事項: the viewer's own rosters not sent yet or returned, whichever unit and month are shown. */
   attention: RosterAttention[]
 }) {
@@ -249,11 +244,25 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
   }
 
+  /** The scheduled person's 特休 for the dates the editor would save. */
+  function annualChoice(overwrite: boolean): AnnualChoice | undefined {
+    const plan = memberApproval?.annualLeave
+    if (!employee || !plan) return
+    if (!plan.set) return { set: false }
+    const dates = editorTargets(overwrite)
+    return { set: true, dates: dates.length, ...annualRoom({ availableMinutes: plan.availableMinutes, loaded: draft?.days ?? [],
+      current: current.days, employeeId: employee.employeeId, month, today, dates, away: (date) => Boolean(awayOn(date)) }) }
+  }
+
+  /** The dates the editor would save: a batch leaves those planned already unless they are to be replaced. */
+  const editorTargets = (overwrite: boolean) =>
+    batch === "add" && !overwrite ? editorDates.filter((date) => !personDays?.has(date)) : editorDates
+
   /** The next day of the month that can take a shift; 長假 days are passed over. */
   const nextEditable = (date: string) => monthDays.find((day) => day > date && !awayOn(day))
 
   async function saveFromEditor(entry: RosterEntry | null, next: boolean, overwrite: boolean) {
-    const targets = batch === "add" && !overwrite ? editorDates.filter((date) => !personDays?.has(date)) : editorDates
+    const targets = editorTargets(overwrite)
     if (!targets.length) return "選取的日期都已排班。若要替換，請勾選「覆蓋已排的日期」。"
     const issue = await persist(entry, targets)
     if (issue) return issue
@@ -495,7 +504,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           if (!saving) setDismissMessage("有未儲存的變更。請儲存，或使用「放棄變更」。")
         }}
         onOpenChange={(open) => { if (!open && !saving) setEditorDates([]) }}>
-        <DialogContent className={styles.dialog}>
+        <DialogContent className={`${styles.dialog} ${styles.shiftDialog}`}>
           <div className={styles.dialogStack}>
             <DialogTitle className={styles.dialogTitle}>{batch ? "批次新增班次" : initialShift ? "編輯班次" : "新增班次"}</DialogTitle>
             <DialogDescription className={styles.description}>
@@ -505,6 +514,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
               date={batch ? undefined : editorDates[0]}
               batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}
               canContinue={!batch && nextEditable(editorDates[0]) !== undefined}
+              daysOff={{ allowed: daysOffAllowed, planned: employee ? plannedDaysOff(current.days, employee.employeeId, month) : 0 }}
+              annual={annualChoice}
               markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
           </div>
         </DialogContent>
@@ -538,262 +549,5 @@ function BatchGuide({ kind, start }: { kind: BatchMode; start(): void }) {
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, markDirty, save, dismissMessage }: {
-  initial?: RosterEntry
-  shifts: RosterShiftType[]
-  saving: boolean
-  dirty: boolean
-  batch: boolean
-  /** The day is on approved 長假: its shift can only be cleared. */
-  clearOnly: boolean
-  date?: string
-  canContinue: boolean
-  markDirty(): void
-  save(entry: RosterEntry | null, next: boolean, overwrite: boolean): Promise<string | undefined>
-  dismissMessage: string
-}) {
-  const [code, setCode] = useState(initial?.code ?? null)
-  const [segments, setSegments] = useState(() => (initial?.segments ?? []).map((segment, key) => ({ key, ...segment })))
-  const [note, setNote] = useState(initial?.note ?? "")
-  const [overwrite, setOverwrite] = useState(false)
-  const [error, setError] = useState("")
-  const [missingShift, setMissingShift] = useState(false)
-  const [validationAttempt, setValidationAttempt] = useState(0)
-  const shiftTrigger = useRef<HTMLButtonElement>(null)
-  const fields = useRef<HTMLDivElement>(null)
-  const errorId = useId()
-  const timeErrorId = useId()
-  const shiftNoteId = useId()
-  const choices = rosterShiftChoices(shifts, initial)
-  const selected = clearOnly ? undefined : choices.find((shift) => shift.code === code)
-  // The list in use belongs to the unit when its selectable work shifts carry its department, else to the defaults.
-  const listScope = shifts.find((shift) => shift.selectable && shift.kind === "work")?.departmentId ?? null
-  const choiceTitle = (shift: RosterShiftType) => rosterShiftTitle(shift) + (shift.selectable || shift.legacy ? ""
-    : shift.departmentId === listScope ? "（已停用）" : "（原班別）")
-  const shiftDescription = [missingShift && errorId, selected?.note && shiftNoteId].filter(Boolean).join(" ") || undefined
-  const timeIssue = selected?.kind === "work" ? rosterSegmentIssue(segments) : undefined
-  const highlighted = validationAttempt ? timeIssue : undefined
-  const firstInvalid = highlighted?.invalid.size ? Math.min(...highlighted.invalid) : undefined
-  const timeConflict = error.startsWith("時段與 ")
-  const timeError = highlighted?.message ?? (timeConflict ? error : undefined)
-  const totals = selected?.kind === "work" && !timeIssue
-    ? rosterHours(segmentRanges(segments)) : undefined
-
-  useGSAP(() => {
-    const body = fields.current
-    const message = body?.querySelector<HTMLElement>("[data-time-error]")
-    if (!body || !message) return
-    body.scrollTop += message.getBoundingClientRect().top - body.getBoundingClientRect().top - 4
-    message.focus({ preventScroll: true })
-    const media = gsap.matchMedia(body)
-    media.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.from("[data-time-invalid]", { scale: 0.985, duration: 0.32, ease: "power2.out", clearProps: "transform" })
-    })
-    return () => media.revert()
-  }, { scope: fields, dependencies: [validationAttempt], revertOnUpdate: true })
-
-  function updateForm() {
-    markDirty()
-    setError("")
-  }
-
-  function applyDefaults(shift: RosterShiftType) {
-    updateForm()
-    setMissingShift(false)
-    setValidationAttempt(0)
-    const defaults = presetSegments(shift)
-    setSegments((defaults.length || shift.kind === "off" ? defaults : [blankSegment])
-      .map((segment, key) => ({ key, ...segment })))
-  }
-
-  function changeSegment(key: number, value: Partial<RosterSegment>) {
-    updateForm()
-    setSegments((items) => items.map((item) => item.key === key ? { ...item, ...value } : item))
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (saving) return
-    if (!selected) {
-      setMissingShift(true)
-      setError("請先選擇工作班別或休假類型。")
-      shiftTrigger.current?.focus({ preventScroll: true })
-      return
-    }
-    if (timeIssue) {
-      setError("")
-      setValidationAttempt((attempt) => attempt + 1)
-      return
-    }
-    const values = segments.map(({ start, end, startNextDay, endNextDay }) => ({ start, end, startNextDay, endNextDay }))
-    const details = { code: selected.code, shiftId: selected.id, note: note.trim() || null }
-    const entry: RosterEntry = selected.kind === "off"
-      ? { ...details, kind: "off", segments: [] }
-      : { ...details, kind: "work", segments: values }
-    const submitter = (event.nativeEvent as SubmitEvent).submitter
-    setError("")
-    const problem = await save(entry, submitter?.getAttribute("value") === "next", overwrite)
-    if (problem) {
-      setError(problem)
-      setValidationAttempt((attempt) => attempt + 1)
-    }
-  }
-
-  const timingButtonClass = batch ? `${styles.timingAction} ${buttons.basic}` : styles.timingAction
-  const timingAlert = timeError && <p id={timeErrorId} className={styles.timeError}
-    role="alert" tabIndex={-1} data-time-error><CircleAlert size={18} aria-hidden="true" />{timeError}</p>
-
-  return (
-    <form className={styles.form} method="post" action="/api/roster/draft" onSubmit={submit} noValidate aria-busy={saving}>
-      <div className={styles.fields} ref={fields} inert={saving}>
-        {initial && (
-          <div className={styles.savedShift + " " + styles.currentShift}>
-            <div>
-              <strong>目前班次</strong>
-              <p>{rosterEntrySummary(initial, shifts)}</p>
-            </div>
-            <Button type="button" className={styles.clearShift} disabled={saving} onClick={async () => {
-              setError("")
-              const problem = await save(null, false, false)
-              if (problem) setError(problem)
-            }}>清為未排</Button>
-          </div>
-        )}
-        {clearOnly ? <p className={styles.shiftHelp}>這天已核准長假，只能清除班次，不能改排。</p> : <Select items={choices.map((shift) => ({ value: shift.code, label: choiceTitle(shift) }))}
-          value={code} name="code" placeholder="選擇班別" presentation="popover" disabled={saving} onValueChange={(value) => {
-          const choice = choices.find((shift) => shift.code === value)
-          if (!choice) return
-          setCode(choice.code)
-          applyDefaults(choice)
-        }}>
-          <SelectLabel className={panel.label}>班別</SelectLabel>
-          <SelectTrigger ref={shiftTrigger} className={styles.select} aria-required="true"
-            aria-invalid={missingShift} aria-describedby={shiftDescription}>
-            <SelectValue /><ChevronDown size={20} aria-hidden="true" />
-          </SelectTrigger>
-          <SelectContent className={panel.options} sideOffset={4}>
-            <ShiftOptions heading="工作班別" title={choiceTitle} shifts={choices.filter((shift) => !shift.legacy && shift.kind === "work")} />
-            <ShiftOptions heading="休假與其他" title={choiceTitle} shifts={choices.filter((shift) => !shift.legacy && shift.kind === "off")} />
-            <ShiftOptions heading="既有班別" title={choiceTitle} shifts={choices.filter((shift) => shift.legacy)} />
-          </SelectContent>
-        </Select>}
-        {selected?.note && <p id={shiftNoteId} className={styles.shiftHelp}>{selected.note}</p>}
-        {selected?.kind === "work" && (
-          <>
-            <div className={styles.shiftMetrics}>
-              <div className={styles.savedShift}>
-                <strong>工作時數</strong>
-                <output aria-label="工作時數">{totals ? durationLabel(totals.work) : "—"}</output>
-              </div>
-              <div className={styles.savedShift}>
-                <strong>加給時數</strong>
-                <output aria-label="加給時數">{totals ? durationLabel(totals.allowance) : "—"}</output>
-              </div>
-            </div>
-            <p className={styles.shiftHelp}>{rosterAllowanceNote}</p>
-            {selected.departmentId === null && selected.code === "B" && <p className={styles.shiftHelp} aria-live="polite">
-              兩頭班每段起訖各打卡一次{totals ? "，目前共 " + segments.length * 2 + " 次。" : "。"}
-            </p>}
-            <div className={styles.shiftTiming} data-time-invalid={timeConflict || undefined}>
-              <div className={styles.shiftTimingHeader}>
-                <h3 className={styles.sectionHeading}>排定時段</h3>
-                {selected.defaults.length > 0 && <Button type="button" className={timingButtonClass}
-                  data-tone={batch ? "neutral" : undefined} onClick={() => applyDefaults(selected)}>
-                  {batch && <RotateCcw size={17} aria-hidden="true" />}<span>套用班別預設</span>
-                </Button>}
-              </div>
-              <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
-              {firstInvalid === undefined && timingAlert}
-              {segments.map((segment, index) => {
-                const invalid = highlighted?.invalid.has(index)
-                const description = invalid ? timeErrorId : undefined
-                return (
-                  <Fragment key={segment.key}>
-                    {index === firstInvalid && timingAlert}
-                    <fieldset className={styles.segment} data-time-invalid={invalid || undefined}
-                      aria-describedby={description}>
-                      <legend>第 {index + 1} 段</legend>
-                      <TimeFields kind="start" index={index} date={date} segment={segment}
-                        issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      <TimeFields kind="end" index={index} date={date} segment={segment}
-                        issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                      {segments.length > 1 && <Button type="button" className={timingButtonClass} data-tone={batch ? "danger" : undefined} onClick={() => {
-                        updateForm()
-                        setSegments((items) => items.filter((item) => item.key !== segment.key))
-                      }}>{batch && <Trash2 size={17} aria-hidden="true" />}<span>移除第 {index + 1} 段</span></Button>}
-                    </fieldset>
-                  </Fragment>
-                )
-              })}
-              <Button type="button" className={styles.timingAction} onClick={() => {
-                updateForm()
-                setSegments((items) => [...items, { key: items[items.length - 1].key + 1, ...blankSegment }])
-              }}><Plus size={18} aria-hidden="true" />新增時段</Button>
-            </div>
-          </>
-        )}
-        {selected && (
-          <Field>
-            <FieldLabel className={panel.label}>備註（選填）</FieldLabel>
-            <Input className={styles.note} type="text" name="note" value={note} maxLength={rosterNoteLimit}
-              onChange={(event) => { updateForm(); setNote(event.target.value) }} />
-          </Field>
-        )}
-        {batch && <Field className={styles.nextDay}>
-          <Checkbox name="overwrite" checked={overwrite}
-            onCheckedChange={(checked) => {
-              updateForm()
-              setMissingShift(false)
-              setOverwrite(checked === true)
-            }}>
-            <CheckboxIndicator><Check size={16} aria-hidden="true" /></CheckboxIndicator>
-          </Checkbox>
-          <FieldLabel>覆蓋已排的日期</FieldLabel>
-        </Field>}
-        {((error && !timeConflict) || dismissMessage) && <p id={errorId} className="notice error" role="alert"
-          ref={(node) => {
-            const body = node?.parentElement
-            if (body) body.scrollTop = body.scrollHeight
-          }}>{(!timeConflict && error) || dismissMessage}</p>}
-      </div>
-      <div className={styles.actionRow + " " + styles.formActions}>
-        <DialogClose render={<Button focusableWhenDisabled />} className={batch ? buttons.basic : undefined} data-tone="neutral" disabled={saving}>
-          <X size={17} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
-        </DialogClose>
-        {!clearOnly && <Button className={batch ? buttons.basic : undefined} data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
-          <Save size={17} aria-hidden="true" /><span>儲存班次</span>
-        </Button>}
-        {!clearOnly && canContinue && <Button data-tone="next" type="submit" value="next" disabled={saving} focusableWhenDisabled>
-          <ArrowRight size={17} aria-hidden="true" /><span>儲存並編下一日</span>
-        </Button>}
-      </div>
-    </form>
-  )
-}
-
-function ShiftOptions({ heading, title, shifts }: {
-  heading: string
-  title(shift: RosterShiftType): string
-  shifts: RosterShiftType[]
-}) {
-  if (!shifts.length) return null
-  return (
-    <SelectGroup>
-      <SelectGroupLabel className={styles.shiftGroupLabel}>{heading}</SelectGroupLabel>
-      {shifts.map((shift) => (
-        <SelectItem key={shift.id} value={shift.code} className={panel.option}>
-          <span className={styles.shiftChoice}>
-            <strong>{title(shift)}</strong>
-            {shift.defaults.length > 0 && <span>
-              {shift.defaults.map(rangeLabel).join("、")}（{durationLabel(rosterHours(shift.defaults).work)}）
-            </span>}
-          </span>
-          <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-        </SelectItem>
-      ))}
-    </SelectGroup>
   )
 }

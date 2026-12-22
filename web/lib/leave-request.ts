@@ -48,7 +48,10 @@ export type AnnualLeaveBalance = {
   openingMinutes: number | null
   setAt: string | null
   balanceMinutes: number | null
+  /** Asked for in 請假 and still being approved. */
   pendingMinutes: number
+  /** Planned as 特休假 in rosters not in force yet. */
+  plannedMinutes: number
   availableMinutes: number | null
   nextGrant: { date: string; minutes: number } | null
   hireDate: string | null
@@ -302,6 +305,14 @@ export const leaveAmountLabel = (leave: LeaveMode & { minutes: number }) =>
 /** 12 月 14 日（一）白班 08:00–17:00: a shift a leave meets, with its scheduled times. */
 export function leaveShiftLabel(shift: LeaveShift) {
   return `${dayLabel(shift.date)}${shift.name ?? shift.code ?? "班次"} ${clock(shift.start, shift.date)}–${clock(shift.end, shift.date)}`
+}
+
+/** The 特休 set aside by 請假 being approved and by rosters, and the hours that can still be asked for. */
+export function annualHint(annual: AnnualLeaveBalance) {
+  if (!annual.set || annual.availableMinutes === null) return ""
+  const aside = [annual.pendingMinutes > 0 && `簽核中 ${formatLeaveHours(annual.pendingMinutes)}`,
+    annual.plannedMinutes > 0 && `預排 ${formatLeaveHours(annual.plannedMinutes)}`].filter(Boolean)
+  return `特休${aside.length ? `${aside.join("、")}，` : ""}可再申請 ${formatLeaveHours(annual.availableMinutes)}`
 }
 
 /** Why 特休 cannot be asked for these minutes: no opening balance yet, or not enough left after what is being approved. */

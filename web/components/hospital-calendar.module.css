@@ -581,10 +581,6 @@
 }
 
 /* Dialogs */
-.wideDialog {
-  inline-size: min(36rem, calc(100% - 2rem));
-}
-
 .dialogStack {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }

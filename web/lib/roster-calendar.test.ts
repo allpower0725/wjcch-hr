@@ -91,7 +91,7 @@ test("rosterShiftTitle shows the code only when the name does not start with it"
   assert.equal(rosterShiftTitle(shift({ id: 1, code: "A", name: "A 班" })), "A 班")
   assert.equal(rosterShiftTitle(shift({ id: 2, code: "D", name: "D班" })), "D班")
   assert.equal(rosterShiftTitle(shift({ id: 3, code: "D", name: "日班" })), "D 日班")
-  assert.equal(rosterShiftTitle(shift({ id: 4, code: "R", name: "例假", kind: "off", defaults: [] })), "例假")
+  assert.equal(rosterShiftTitle(shift({ id: 4, code: "R", name: "一般休假", kind: "off", defaults: [] })), "一般休假")
   assert.equal(rosterShiftTitle(shift({ id: 5, code: "X", name: "其他工作", legacy: true, selectable: false })), "其他工作")
 })
 

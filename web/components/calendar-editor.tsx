@@ -99,7 +99,7 @@ export function CalendarEditor({ overview, open, view, show, close, finalFocus, 
     <>
       <LoadingFeedback message={pending} />
       <Dialog open={open} presentation="auto" dismissible={!busy} onOpenChange={(next) => { if (!next && !busy) close() }}>
-        <DialogContent className={`${draft.dialog} ${view?.kind === "hours" ? styles.wideDialog : ""}`}
+        <DialogContent className={draft.dialog}
           initialFocus={view?.kind === "delete" || view?.kind === "deleteEntry" ? () => safeAction.current
             : view?.kind === "holiday" && !view.holiday ? () => titleField.current
               : (view?.kind === "event" || view?.kind === "announcement") && !view.entry ? () => titleField.current

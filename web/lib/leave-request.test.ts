@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { annualProblem, formatLeaveHours, isLateLeave, leaveAmountLabel, leavePeriodLabel, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, longLeaveDates,
+import { annualHint, annualProblem, formatLeaveHours, isLateLeave, leaveAmountLabel, leavePeriodLabel, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, longLeaveDates,
   longLeaveProblems, longLeaveRangeLabel, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance,
   type LeaveForm, type LongLeaveForm } from "./leave-request"
 
@@ -82,11 +82,15 @@ test("a moment shows as the Taipei date and time the form uses", () => {
 test("特休 needs an opening balance and enough hours left", () => {
   const annual = (changes: Partial<AnnualLeaveBalance>): AnnualLeaveBalance => ({
     set: true, openingMinutes: 960, setAt: "2026-12-01T09:00:00+08:00", balanceMinutes: 960, pendingMinutes: 480,
-    availableMinutes: 480, nextGrant: null, hireDate: "2020-01-02", ...changes,
+    plannedMinutes: 0, availableMinutes: 480, nextGrant: null, hireDate: "2020-01-02", ...changes,
   })
   assert.equal(annualProblem(annual({ set: false, availableMinutes: null }), 60), "尚未設定特休起始餘額，請洽人事。")
   assert.equal(annualProblem(annual({}), 510), "特休餘額不足。")
   assert.equal(annualProblem(annual({}), 480), undefined)
+  assert.equal(annualHint(annual({})), "特休簽核中 8 小時，可再申請 8 小時")
+  assert.equal(annualHint(annual({ plannedMinutes: 960, availableMinutes: -480 })), "特休簽核中 8 小時、預排 16 小時，可再申請 -8 小時")
+  assert.equal(annualHint(annual({ pendingMinutes: 0, availableMinutes: 960 })), "特休可再申請 16 小時")
+  assert.equal(annualHint(annual({ set: false, availableMinutes: null })), "")
 })
 
 test("a shift a leave meets reads as its day, name and times", () => {

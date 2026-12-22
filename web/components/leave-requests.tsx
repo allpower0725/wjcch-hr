@@ -15,7 +15,7 @@ import { ArrowLeftRight, CalendarMinus, CalendarPlus, CalendarRange, CalendarX2,
   LoaderCircle, Send, Undo2, X } from "lucide-react"
 import { dayLabel } from "../lib/attendance"
 import {
-  annualProblem, coverStatusLabels, coverStatusTones, formatLeaveHours, isLateLeave, leavePeriodLabel, leaveProblems, leaveRangeLabel,
+  annualHint, annualProblem, coverStatusLabels, coverStatusTones, formatLeaveHours, isLateLeave, leavePeriodLabel, leaveProblems, leaveRangeLabel,
   leaveShiftLabel, leaveStamp, leaveStatusLabels, leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, longLeaveDates,
   longLeaveProblems, longLeaveRangeLabel, taipeiStamp, trimLeaveText, type AnnualLeaveBalance,
   type LeaveApplication, type LeaveCancellation, type LeaveCase, type LeaveCover, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote,
@@ -147,14 +147,6 @@ export function LeaveRequests({ data, route, unit, attention }: {
       </div>
     </div>
   )
-}
-
-/** The 特休 still being approved and the hours that can be asked for, shown once 特休 is chosen. */
-function annualHint(annual: AnnualLeaveBalance) {
-  if (!annual.set || annual.availableMinutes === null) return ""
-  return annual.pendingMinutes > 0
-    ? `特休簽核中 ${formatLeaveHours(annual.pendingMinutes)}，可再申請 ${formatLeaveHours(annual.availableMinutes)}`
-    : `特休可再申請 ${formatLeaveHours(annual.availableMinutes)}`
 }
 
 const applicationIcons = { leave: ClipboardList, swap: ArrowLeftRight, cancel: CalendarX2 }

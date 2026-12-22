@@ -171,7 +171,7 @@ def test_pairs_punches_with_the_shift(isolated_db):
         (at(d[0], 8), at(d[0], 12)), (at(d[0], 13), at(d[0], 17))]
     assert (when(shift["start"]), when(shift["end"])) == (at(d[0], 8), at(d[0], 17))
     rest_day = found[d[10]]
-    assert rest_day["shift"] == {"kind": "off", "code": "R", "name": "例假"}
+    assert rest_day["shift"] == {"kind": "off", "code": "R", "name": "一般休假"}
     assert roles(rest_day) == [("extra", at(d[10], 9))]
     assert "shift" not in found[d[11]] and roles(found[d[11]]) == [("extra", at(d[11], 9))]
 

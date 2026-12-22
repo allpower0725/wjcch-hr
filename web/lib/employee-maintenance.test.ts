@@ -278,7 +278,7 @@ test("a record turns into the form's values", () => {
     licenses: [{ id: 9, licenseTypeId: 5, name: "護理師", certificateNo: "A-1", validFrom: "2020-01-01", validTo: null,
       noExpiry: true, status: "valid" }],
     punchAccounts: [], history: [], historyTotal: 0,
-    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, availableMinutes: null,
+    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, plannedMinutes: 0, availableMinutes: null,
       nextGrant: null, hireDate: null },
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored), values)
@@ -423,7 +423,7 @@ test("an administrator's form starts from the record's assignments and accounts"
     lineBoundAt: null, createdAt: "2026-12-08T10:00:00+08:00", updatedAt: "2026-12-08T10:00:00+08:00",
     managerRoles: [{ id: 4, unitId: 3, unitPath: "護理部", role: "head", start: null, end: "2027-01-31", inPolicy: true }],
     licenses: [], punchAccounts: [], punchAccount: "9262", history: [], historyTotal: 0,
-    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, availableMinutes: null,
+    annualLeave: { set: false, openingMinutes: null, setAt: null, balanceMinutes: null, pendingMinutes: 0, plannedMinutes: 0, availableMinutes: null,
       nextGrant: null, hireDate: null },
   } as EmployeeRecord
   assert.deepEqual(employeeInput(stored, true), managed({

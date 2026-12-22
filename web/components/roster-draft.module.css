@@ -889,21 +889,68 @@
 }
 
 .shiftHelp,
-.shiftGroupLabel,
-.shiftChoice > span {
+.shiftChoice span > span {
   color: var(--muted);
   font-size: var(--text-small);
 }
 
-.shiftGroupLabel {
-  padding: 0.375rem 0.75rem 0.125rem;
-  font-weight: 650;
+/* Two columns while each can hold a shift with its times on one line, one column on a phone or with enlarged text. */
+.shiftChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.shiftChoices[data-choices="area"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+
+.shiftArea {
+  margin: 0;
+  padding: 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+}
+
+.shiftArea:disabled {
+  background: #eef1f4;
 }
 
 .shiftChoice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  min-block-size: 3rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--white);
+  cursor: pointer;
+}
+
+.shiftChoice > span {
   display: grid;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.shiftChoice:hover {
+  border-color: var(--blue);
+}
+
+.shiftChoice[data-checked] {
+  border-color: var(--blue);
+  background: var(--blue-pale);
+}
+
+.shiftArea:disabled .shiftChoice,
+.shiftChoice[data-disabled] {
+  border-color: var(--line);
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .shiftTimingHeader {
@@ -981,11 +1028,12 @@
 
 .dialog {
   --sheet-backdrop: #172f4d70;
-  --dialog-limit: min(38rem, calc(100vh - 2rem));
+  --dialog-height: 38rem;
+  --dialog-limit: min(var(--dialog-height), calc(100vh - 2rem));
   --dialog-padding: 0.75rem;
   --dialog-padding-end: var(--dialog-padding);
 
-  inline-size: min(34rem, calc(100% - 2rem));
+  inline-size: min(42.5rem, calc(100% - 2rem));
   max-block-size: var(--dialog-limit);
   overflow: hidden;
   padding: var(--dialog-padding);
@@ -999,8 +1047,15 @@
 
 @supports (height: 100dvh) {
   .dialog {
-    --dialog-limit: min(38rem, calc(100dvh - 2rem));
+    --dialog-limit: min(var(--dialog-height), calc(100dvh - 2rem));
   }
+}
+
+/* The shift lists take more room than the other dialogs need. */
+.shiftDialog {
+  --dialog-height: 47.5rem;
+
+  container: shift-dialog / inline-size;
 }
 
 .dialog::backdrop {
@@ -1045,6 +1100,20 @@
   overscroll-behavior: contain;
   margin-inline: -0.25rem;
   padding: 0.25rem;
+}
+
+/* Text enlarged on a phone: the heading and buttons leave the lists no room, so everything scrolls together. */
+@container shift-dialog (max-width: 12rem) {
+  .dialogStack {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .fields {
+    overflow: visible;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
 }
 
 .segment {

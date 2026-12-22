@@ -2,7 +2,7 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { currentLineTestIdentity } from "./line-test-db"
-import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, unusedDueDay, type RosterMode } from "./roster-db"
+import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, type RosterMode } from "./roster-db"
 import type { ApprovalFailure, ApprovalRequest } from "./roster-approval"
 
 export async function rosterApproval<T>(mode: RosterMode, request: ApprovalRequest, expectedEmployeeNo?: string,
@@ -11,7 +11,8 @@ export async function rosterApproval<T>(mode: RosterMode, request: ApprovalReque
   if (switchHash) return rosterSwitchRequest<T>(mode, { ...request, switchId }, switchHash, switchId !== undefined)
   const hash = await rosterSessionHash(mode)
   if (!hash) return { status: 401, error: "請重新登入。" }
-  const params = [hash, JSON.stringify(request), unusedDueDay]
+  // The last parameter was the due day of the 班表, which the functions no longer read.
+  const params = [hash, JSON.stringify(request), null]
   if (mode === "cloud-pilot") {
     const row = await queryCloudPilot<{ body: T | ApprovalFailure }>(
       "SELECT hr.roster_web_pilot_approval($1, $2::jsonb, $3) AS body", params,

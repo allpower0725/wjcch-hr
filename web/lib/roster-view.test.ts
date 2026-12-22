@@ -29,7 +29,8 @@ test("the roster opens on the week unless the month is asked for, old 班表編�
 
 test("shiftBadge names the day's shift, and offers a blank day only when it can be filled in", () => {
   assert.equal(shiftBadge(day(1, "2026-12-01"), true), "D")
-  assert.equal(shiftBadge({ code: "R" }, false), "例")
+  assert.equal(shiftBadge({ code: "R" }, false), "休")
+  assert.equal(shiftBadge({ code: "AL" }, false), "特")
   assert.equal(shiftBadge(undefined, true), "＋")
   assert.equal(shiftBadge(undefined, false), "")
 })

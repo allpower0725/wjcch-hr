@@ -6,7 +6,7 @@ import { approvalCases } from "./punch-correction-db"
 import type { ReviewIndex } from "./roster-approval"
 import { rosterApproval } from "./roster-approval-db"
 import { offsetMonth } from "./roster-calendar"
-import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, unusedDueDay, type RosterMode } from "./roster-db"
+import { rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, type RosterMode } from "./roster-db"
 import { taipeiDate } from "./roster-draft"
 
 type Inbox = { waiting: unknown[] }
@@ -46,7 +46,8 @@ async function signedIn(mode: RosterMode, personal: boolean): Promise<HomeAttent
   const hash = await rosterSessionHash(mode)
   if (!hash) return {}
   const sql = "SELECT hr.my_home_attention($1, $2, $3) AS body"
-  const params = [hash, unusedDueDay, personal]
+  // The second parameter was the due day of the 班表, which the function no longer reads.
+  const params = [hash, null, personal]
   const row = mode === "cloud-pilot" ? await queryCloudPilot<Row>(sql, params)
     : (await rosterPool(mode).query<Row>(sql, params)).rows[0]
   return parseHomeAttention(row?.body)

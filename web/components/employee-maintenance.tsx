@@ -494,6 +494,7 @@ function AnnualLeave({ annual, children }: { annual: AnnualLeaveBalance; childre
         </Fact>
         {annual.set && annual.balanceMinutes !== null && <Fact label="目前餘額">{formatLeaveHours(annual.balanceMinutes)}</Fact>}
         {annual.set && <Fact label="簽核中">{formatLeaveHours(annual.pendingMinutes)}</Fact>}
+        {annual.set && <Fact label="預排">{formatLeaveHours(annual.plannedMinutes)}</Fact>}
         <Fact label="下次發放" required empty="未設定到職日，無法發放特休">
           {annual.hireDate === null ? undefined
             : nextGrant ? `${employeeDate(nextGrant.date)} 發放 ${formatLeaveHours(nextGrant.minutes)}` : "不再發放"}

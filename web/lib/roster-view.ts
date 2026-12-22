@@ -17,7 +17,7 @@ export function mergeUnitDays(own: RosterDay[], unit: RosterDay[] | undefined, e
 /** The week unless the month is asked for; links from before the two calendars merged say `view=edit`. */
 export const initialRosterView = (value: unknown): RosterView => value === "month" ? "month" : "week"
 
-const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
+const shiftBadges: Record<string, string> = { R: "休", AL: "特", L: "假", OFF: "休", X: "自" }
 
 /** A shift in one or two characters for a date cell; a blank day shows 「＋」 only where it can be filled in. */
 export function shiftBadge(entry: Pick<RosterEntry, "code"> | undefined, editable: boolean) {

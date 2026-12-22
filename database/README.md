@@ -374,6 +374,16 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 部署時先更新不顯示截止日的網頁，再套用資料庫。回復時以 `psql -1` 執行 `database/tools/rollback-roster-due-date.sql`，並切回傳入截止日的網頁部署。
 
+`20261223090000_plan_annual_leave_in_rosters` migration 讓班表可以預排特休並直接扣餘額。
+
+- `hr.roster_shift_type`：新增休假類型 `AL`「特休假」，`R` 改名為「一般休假」，停用 `L`。已排的班次不變。
+- `hr.annual_leave_balance`：已生效班表的特休每天扣 480 分鐘，本月起尚未生效的列為 `plannedMinutes`，並從可用時數扣除。
+- `hr.roster_draft_save`、`hr.roster_member_submit`：檢查特休餘額，不足時不寫入。
+- `hr.roster_member_states`：對可編輯者回傳 `annualLeave`，未設定起始餘額時 `set` 為 `false`。
+- `hr.roster_unit_view`、`hr.roster_day_label`、`hr.roster_swap_changes`：同事的休假一律回傳「休假」，不分類型。
+
+須在 `20261222233000` 之後套用，再更新網頁。測試為 `database/tests/test_roster_annual_leave.py`。回復時先切回不含預排特休的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-roster-annual-leave.sql`。
+
 ## 組織架構
 
 `20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。

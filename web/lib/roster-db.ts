@@ -56,14 +56,12 @@ export async function rosterSwitchWriteScope(mode: RosterMode, expected: string 
   return { status: 409, error: "驗收身分已變更，請重新載入再操作。" }
 }
 
-/** 班表 have no due date any more; the functions still take a due day and ignore it from 20261222233000 on. */
-export const unusedDueDay = 25
-
 export async function rosterSwitchRequest<T>(mode: RosterMode, request: { action: string; [key: string]: unknown },
   switchHash: Buffer | undefined, write = false): Promise<T | ApprovalFailure> {
   const hash = await rosterSessionHash(mode)
   if (!hash) return { status: 401, error: "請重新登入。" }
-  const params = [hash, switchHash ?? null, JSON.stringify(request), unusedDueDay]
+  // The last parameter was the due day of the 班表, which the functions no longer read.
+  const params = [hash, switchHash ?? null, JSON.stringify(request), null]
   const unavailable = { status: 503, error: "暫時無法處理驗收身分。" }
   if (mode === "cloud-pilot") {
     const result = await queryCloudPilot<{ body: T | ApprovalFailure }>(
