@@ -11,12 +11,14 @@ import { Calculator, CalendarHeart, CalendarPlus, ChevronDown, ChevronLeft, Chev
 import { calendarDateLabel, calendarDayLabel, calendarFirstMonth, calendarLastMonth, calendarSeason, dateRangeLabel,
   dayHasMark, entriesOn, holidayTheme, monthAgenda, monthStats, type AgendaItem, type CalendarEntry, type CalendarHoliday,
   type CalendarKind, type CalendarOverview } from "../lib/hospital-calendar"
+import type { CalendarUpdate } from "../lib/attention-items"
 import { lunarCellText, lunarLabel, solarTerm } from "../lib/lunar"
 import { monthLabel } from "../lib/attendance"
 import { rosterTime } from "../lib/punch-roster"
 import { offsetMonth } from "../lib/roster-calendar"
 import { EmptyDayArt, HolidayIcon, SeasonArt } from "./calendar-art"
 import { CalendarEditor, type EditorView } from "./calendar-editor"
+import { CalendarUpdates } from "./calendar-updates"
 import { PortalLink } from "./loading-state"
 import buttons from "./action-button.module.css"
 import draft from "./roster-draft.module.css"
@@ -46,7 +48,12 @@ const monthEnd = (month: string) => {
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 
 /** One month of the hospital calendar: days off and hours, the days with their holidays and entries, and the month's list. */
-export function HospitalCalendar({ overview: initial, selectedDate }: { overview: CalendarOverview; selectedDate: string }) {
+export function HospitalCalendar({ overview: initial, selectedDate, updates }: {
+  overview: CalendarOverview
+  selectedDate: string
+  /** What others added or changed since the viewer last opened the calendar. */
+  updates: CalendarUpdate[]
+}) {
   const [overview, setOverview] = useState(initial)
   const [selected, setSelected] = useState(selectedDate)
   const [view, setView] = useState<EditorView>()
@@ -93,6 +100,12 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
     setOpen(true)
   }
 
+  /** Opens a day from outside the grid: its details come into view and take focus. */
+  function show(date: string) {
+    setSelected(date)
+    requestAnimationFrame(() => detailsHeading.current?.focus())
+  }
+
   function pick(date: string) {
     setSelected(date)
     // A tap on a stacked calendar brings the day into view; keyboard focus stays in the grid, so nothing moves then.
@@ -106,6 +119,7 @@ export function HospitalCalendar({ overview: initial, selectedDate }: { overview
 
   return (
     <div ref={root} className={styles.layout}>
+      <CalendarUpdates fresh={updates} month={month} onPick={show} />
       <section className={`${panel.panel} ${styles.hero}`} data-season={season} aria-labelledby="calendar-month">
         <div className={styles.heroText}>
           <h2 id="calendar-month" className={styles.month}>{monthLabel(month)}</h2>

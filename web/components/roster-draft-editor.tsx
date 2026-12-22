@@ -13,11 +13,12 @@ import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { ArrowLeftRight, ArrowRight, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
+import { ArrowLeftRight, ArrowRight, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleAlert, Eraser, Pencil, Plus, RotateCcw, Save, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
+import { rosterAttention, type RosterAttention } from "../lib/attention-items"
 import {
   dateWeekday, dayMinutes, durationLabel, groupRosterDays, monthDates, offsetDate, offsetMonth,
   presetSegments, rangeLabel, rosterAllowanceNote, rosterDateLabel, rosterEntrySummary, rosterHours, rosterShiftChoices,
@@ -27,9 +28,10 @@ import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
-import { LoadingFeedback } from "./loading-state"
+import { AttentionItem, AttentionList } from "./attention-items"
+import { LoadingFeedback, PortalLink } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
-import { RosterApprovalFooter } from "./roster-approval-actions"
+import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek, RosterWeekNav } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
 import { TimeFields } from "./shift-segment-fields"
@@ -44,7 +46,7 @@ const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, e
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 
 export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, initialPerson, readsUnit, unitView }: {
+  initialView, initialDate, initialPerson, readsUnit, unitView, attention }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -61,6 +63,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   /** Whether colleagues come from the read-only unit view, for people who edit only themselves. */
   readsUnit: boolean
   unitView?: RosterUnitView
+  /** 待處理事項: the viewer's own rosters not sent yet or returned, whichever unit and month are shown. */
+  attention: RosterAttention[]
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -137,6 +141,13 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     })
     if (person) query.set("person", String(person))
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
+  }
+
+  /** Brings where the shown roster stands and is sent into view, for the person it waits on. */
+  function showApproval(person: number) {
+    if (batch) stopBatch()
+    setEmployeeId(person)
+    requestAnimationFrame(() => document.getElementById(rosterApprovalHeading)?.focus())
   }
 
   function navigate(date: string) {
@@ -271,6 +282,26 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
         <h1 className={panel.title}>班表編輯</h1>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
       </header>
+      {attention.length > 0 && <div className={styles.attention} inert={saving}>
+        <AttentionList>
+          {attention.map((item) => {
+            const { title, status: label, due } = rosterAttention(item)
+            const query = new URLSearchParams({ month: item.month, person: String(item.employeeId) })
+            if (units.some((option) => option.id === item.unitId)) query.set("unit", String(item.unitId))
+            const here = item.month === month && item.unitId === unit.id
+            const go = <><ArrowRight size={18} aria-hidden="true" /><span>前往</span></>
+            return (
+              <AttentionItem key={item.month} icon={CalendarClock} title={title} meta={due || undefined} reason={item.reason}
+                badges={[{ label, tone: item.status === "returned" ? "issue" : "notice" }]}
+                action={here
+                  ? <Button className={buttons.basic} data-tone="primary" aria-label={`前往${title}`}
+                    onClick={() => showApproval(item.employeeId)}>{go}</Button>
+                  : <Button className={buttons.basic} data-tone="primary" aria-label={`前往${title}`}
+                    render={<PortalLink href={`/roster?${query}`} />}>{go}</Button>} />
+            )
+          })}
+        </AttentionList>
+      </div>}
       <div className={styles.controls} inert={saving}>
         <div className={styles.unitControl}>
           <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} view={resumeWeek ? "week" : view} />

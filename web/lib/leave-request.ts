@@ -124,6 +124,10 @@ export type LeaveApplication =
     }
   | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string }
 
+type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+/** What names a request, wherever it is listed. */
+export type LeaveSummary = Without<LeaveApplication, keyof ApplicationBase | "late" | "leaveCaseId">
+
 /** The shift 打卡紀錄 asked to take leave from, or why that day cannot take leave. */
 export type LeavePrefill = { date: string; start: string; end: string } | { date: string; problem: string }
 

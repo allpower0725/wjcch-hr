@@ -8,7 +8,7 @@ import { EmailLogView } from "../../../components/email-log"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { AppShell } from "../../../components/shell"
-import { readEmailLog } from "../../../lib/email-log-db"
+import { readEmailLog, readEmailLogPage } from "../../../lib/email-log-db"
 import { emailLogFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
@@ -27,6 +27,9 @@ export default async function AdminEmailLogPage() {
 
   // Access follows the actual sign-in; the database checks the system administrator grant.
   const [log, identitySwitch] = await Promise.all([readEmailLog(mode, "all"), rosterSwitchView(mode)])
+  // Messages that failed today are what the card's 關注標籤 counts, so the list opens on the failed ones.
+  const failed = !("error" in log) && log.today.failed > 0 ? await readEmailLogPage(mode, "failed", null) : undefined
+  const failedOnly = failed && !("error" in failed) ? failed : undefined
   if ("error" in log && log.status === 403) notFound()
   if ("error" in log && log.status === 401) return <PortalEntry feature={emailLogFeature} database hosted={hosted} />
 
@@ -41,7 +44,8 @@ export default async function AdminEmailLogPage() {
             <h1 className={styles.title}>{emailLogFeature.title}</h1>
           </header>
           {"error" in log ? <p className="notice error">{log.error}</p>
-            : <EmailLogView initial={log} canCheck={mode === "cloud-pilot" || mode === "local"} />}
+            : <EmailLogView initial={{ ...log, ...failedOnly }} initialStatus={failedOnly ? "failed" : "all"}
+              canCheck={mode === "cloud-pilot" || mode === "local"} />}
         </div>
       </AnimatedMain>
     </AppShell>

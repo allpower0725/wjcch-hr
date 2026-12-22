@@ -1,5 +1,5 @@
 import {
-  leavePeriodLabel, longLeaveDates, type AnnualLeaveBalance, type CancelPeriod, type LeaveCase, type LeaveShift, type LeaveStatus,
+  leavePeriodLabel, longLeaveDates, type AnnualLeaveBalance, type CancelPeriod, type LeaveCase, type LeaveShift, type LeaveStatus, type LeaveSummary,
   type LeaveType,
 } from "./leave-request"
 import { offsetDate } from "./roster-calendar"
@@ -59,6 +59,14 @@ export type CancelTarget = { caseId: string; type: LeaveType | null; byDay: bool
 export function cancelPeriods({ byDay, startsAt, endsAt, beforeEndsAt }: Pick<CancelPeriod, "byDay" | "startsAt" | "endsAt" | "beforeEndsAt">) {
   const label = (end: string) => leavePeriodLabel({ byDay, days: null, startsAt, endsAt: end })
   return { before: label(beforeEndsAt), after: endsAt ? label(endsAt) : "全部銷假" }
+}
+
+/** When a request is: a leave's period, what a 銷假 makes of it, or nothing for a 調班, whose title has its dates. */
+export function applicationPeriod(application: LeaveSummary) {
+  if (application.kind === "swap") return ""
+  if (application.kind === "leave") return leavePeriodLabel(application)
+  const { before, after } = cancelPeriods(application)
+  return `${before} → ${after}`
 }
 
 /** Days given back can be at most this many days ago. */

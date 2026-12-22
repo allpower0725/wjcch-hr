@@ -4,14 +4,18 @@ import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { useRef, type ComponentType, type ReactNode } from "react"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
-import { Award, BriefcaseBusiness, CircleAlert, CircleCheck, CircleQuestionMark, Clock3, ContactRound, GraduationCap,
+import { Button } from "@ui-sdk/react/button"
+import { ArrowDown, Award, BriefcaseBusiness, CircleAlert, CircleCheck, CircleQuestionMark, Clock3, ContactRound, GraduationCap,
   Hospital, IdCard, Lock, Mail, MapPin, Phone, Smartphone, UserRound, type LucideProps } from "lucide-react"
 import { avatarSource, employeeDate, employmentLabels, genderLabels, licensePeriod, licenseStatusLabels, managerRoleLabels,
   managerTerm, phoneText, type EmployeeLicense, type LicenseStatus } from "../lib/employee-maintenance"
 import { addressText, highestEducation, licenseBreakdown, tenure, tenureParts, type MyProfileView } from "../lib/profile"
-import type { ProfileSection } from "../lib/profile-change"
+import type { ProfileAttention } from "../lib/attention-items"
+import { profileSectionLabels, type ProfileSection } from "../lib/profile-change"
+import { AttentionItem, AttentionList } from "./attention-items"
 import { EducationEmptyArt, LicenseEmptyArt, ProfileArt } from "./profile-art"
 import { ProfileChangeButton, ProfileRequestStrip, profileHeadings } from "./profile-change"
+import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./my-profile.module.css"
 
@@ -19,6 +23,7 @@ gsap.registerPlugin(useGSAP)
 
 type Icon = ComponentType<LucideProps>
 
+const sectionIcons = { contact: ContactRound, education: GraduationCap, licenses: Award }
 const statusIcons: Record<LicenseStatus, Icon> = {
   valid: CircleCheck, expired: CircleAlert, not_yet_valid: Clock3, validity_unknown: CircleQuestionMark,
 }
@@ -26,9 +31,9 @@ const statusIcons: Record<LicenseStatus, Icon> = {
 /**
  * 個人資料: the signed-in person's own record. A summary card leads with tenure, licenses and the highest education;
  * contact details, education and licenses follow, each with 修改 and where its latest request stands, then the data only
- * HR records.
+ * HR records. 待處理事項 names the sections whose request was returned and leads to them.
  */
-export function MyProfilePage({ view }: { view: MyProfileView }) {
+export function MyProfilePage({ view, attention }: { view: MyProfileView; attention: ProfileAttention[] }) {
   const root = useRef<HTMLDivElement>(null)
   const { today, profile } = view
   const served = tenure(profile.hireDate, today)
@@ -54,6 +59,21 @@ export function MyProfilePage({ view }: { view: MyProfileView }) {
 
   return (
     <div ref={root} className={styles.layout}>
+      <AttentionList>
+        {attention.map((item) => {
+          const label = profileSectionLabels[item.section]
+          return (
+            <AttentionItem key={item.section} icon={sectionIcons[item.section]} title={`${label}修改申請`}
+              badges={[{ label: "已退回", tone: "issue" }]} reason={item.reason}
+              action={
+                <Button className={buttons.basic} data-tone="primary" aria-label={`前往${label}`}
+                  render={<a href={`#${profileHeadings[item.section]}`} />}>
+                  <ArrowDown size={18} aria-hidden="true" /><span>前往</span>
+                </Button>
+              } />
+          )
+        })}
+      </AttentionList>
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="profile-name">
         <ProfileAvatar url={profile.avatarUrl} />
         <div className={styles.identity}>

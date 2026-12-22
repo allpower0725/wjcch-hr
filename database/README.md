@@ -355,6 +355,16 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 資料庫測試為 `database/tests/test_home_attention.py`，使用合成資料。回復時先切回不含各卡片標籤的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-home-attention.sql`：移除身分切換的 `homeAttention` 動作、刪除三個函式、`hr.home_feature_seen` 與 journal 列。開啟時間只用來計算標籤，回復後不需保存。
 
+`20261222230000_add_attention_items` migration 讓各功能頁列出標籤算到的每一件。除 journal 列外不寫入任何資料，件數規則不變。
+
+- `hr.home_attention_items(個人員工, 登入員工, 截止日, 卡片)`：新增的內部函式，只讀取，回傳各卡片的清單（`corrections`、`leave`、`roster`、`profile`、`calendar`），指定卡片時只算該卡片。每筆含識別資料、日期與退回原因。
+- `hr.home_attention_counts`：改為計算上述清單的筆數，管理卡片照舊。
+- `hr.my_attention_items(登入雜湊, 截止日, 卡片)`：新增，`STABLE`、`SECURITY DEFINER`，依實際登入回傳單一卡片的 `{ items }`，未登入回傳 401，卡片不存在回傳 400。
+- `hr.admin_identity_switch_request` 新增唯讀動作 `homeAttentionItems`：依驗收對象回傳補打卡、請假/調班或班表編輯的清單，其他動作不變。
+- 權限：兩個新函式撤銷 PUBLIC 與各服務角色的權限，再只授予 `hr_web_pilot` `hr.my_attention_items` 的 EXECUTE。
+
+部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含「待處理事項」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-attention-items.sql`：還原兩個函式、刪除兩個新函式與 journal 列。回復 `20261218180000` 前須先執行此腳本。
+
 ## 組織架構
 
 `20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。

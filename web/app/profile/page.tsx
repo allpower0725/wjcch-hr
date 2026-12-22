@@ -8,6 +8,7 @@ import { PortalLink } from "../../components/loading-state"
 import { MyProfilePage } from "../../components/my-profile"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
+import { readAttentionItems } from "../../lib/attention-items-db"
 import { profileFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { readMyProfile } from "../../lib/profile-db"
@@ -25,7 +26,9 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
   const identity = await currentLineTestIdentity(mode)
   if (!identity) return <PortalEntry feature={profileFeature} database hosted={hosted} />
 
-  const [result, identitySwitch] = await Promise.all([readMyProfile(mode), rosterSwitchView(mode)])
+  const [result, identitySwitch, attention] = await Promise.all([
+    readMyProfile(mode), rosterSwitchView(mode), readAttentionItems(mode, "profile"),
+  ])
   if ("error" in result && result.status === 401) return <PortalEntry feature={profileFeature} database hosted={hosted} />
 
   return (
@@ -43,7 +46,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
           )}
           {"error" in result
             ? <p className="notice error">{result.error}</p>
-            : <MyProfilePage view={result} />}
+            : <MyProfilePage view={result} attention={attention} />}
         </div>
       </AnimatedMain>
     </AppShell>

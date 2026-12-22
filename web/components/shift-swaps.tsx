@@ -19,6 +19,7 @@ import {
   type SwapCase, type SwapConfirmation, type SwapDates, type SwapPerson, type SwapProblems, type SwapQuote,
 } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
+import { AttentionItem } from "./attention-items"
 import { LoadingFeedback } from "./loading-state"
 import { Done, RoutePreview } from "./punch-corrections"
 import buttons from "./action-button.module.css"
@@ -347,38 +348,17 @@ const agreedTexts: Record<SwapConfirmation["kind"], string> = {
   cancel: "已同意銷假，所有代班人都同意後由主管簽核。",
 }
 
-/** 待我確認: the 調班, 代班 and 銷假 colleagues asked this employee to agree to; hidden when there are none. */
-export function SwapConfirmations({ items, onDone }: { items: SwapConfirmation[]; onDone(text: string): void }) {
-  if (!items.length) return null
+/** What a colleague asks this employee to agree to, a 調班, a 代班 or a 銷假, as one of the page's 待處理事項. */
+export function ConfirmationItem({ item, onDone }: { item: SwapConfirmation; onDone(text: string): void }) {
+  const subject = confirmationSummary(item)
   return (
-    <section className={`${panel.panel} ${look.section}`} aria-labelledby="swap-confirmations">
-      <div className={look.heading}>
-        <h2 id="swap-confirmations" className={look.title}>待我確認</h2>
-        <span className={panel.count}>{items.length} 件</span>
-      </div>
-      <ul className={look.items}>
-        {items.map((item) => {
-          const subject = confirmationSummary(item)
-          const Icon = confirmationIcons[item.kind]
-          return (
-            <li key={item.caseId} className={`${look.item} ${styles.confirmItem}`} data-confirm>
-              <span className={look.itemIcon}><Icon size={20} aria-hidden="true" /></span>
-              <div className={look.itemBody}>
-                <h3 className={look.itemTitle}>{subject}</h3>
-                <ul className={look.badges}>
-                  <li className={look.badge} data-tone="notice">{confirmationLabels[item.kind]}</li>
-                </ul>
-                <p className={look.itemMeta}>{item.applicant.unit} · 送出 <time dateTime={item.submittedAt}>
-                  {timestamp.format(new Date(item.submittedAt))}</time></p>
-                <RosterChanges changes={item.changes} />
-                {item.reason && <p className={look.itemMeta}>調班說明：{item.reason}</p>}
-                <SwapDecision caseId={item.caseId} kind={item.kind} subject={subject} onDone={onDone} />
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+    <AttentionItem icon={confirmationIcons[item.kind]} title={subject}
+      badges={[{ label: "待我確認", tone: "notice" }, { label: confirmationLabels[item.kind], tone: "neutral" }]}
+      meta={<>{item.applicant.unit} · 送出 <time dateTime={item.submittedAt}>{timestamp.format(new Date(item.submittedAt))}</time></>}>
+      <RosterChanges changes={item.changes} />
+      {item.reason && <p className={look.itemMeta}>調班說明：{item.reason}</p>}
+      <SwapDecision caseId={item.caseId} kind={item.kind} subject={subject} onDone={onDone} />
+    </AttentionItem>
   )
 }
 

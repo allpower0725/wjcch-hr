@@ -10,6 +10,7 @@ import { HospitalCalendar } from "../../components/hospital-calendar"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
+import { readAttentionItems } from "../../lib/attention-items-db"
 import { calendarFeature } from "../../lib/features"
 import { initialCalendarDate, validCalendarDate, validCalendarMonth } from "../../lib/hospital-calendar"
 import { readCalendar } from "../../lib/hospital-calendar-db"
@@ -36,7 +37,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const month = typeof requestedDate === "string" ? requestedDate.slice(0, 7)
     : typeof requestedMonth === "string" ? requestedMonth : taipeiDate().slice(0, 7)
 
-  const [calendar, identitySwitch] = await Promise.all([readCalendar(mode, month), rosterSwitchView(mode)])
+  const [calendar, identitySwitch, updates] = await Promise.all([
+    readCalendar(mode, month), rosterSwitchView(mode), readAttentionItems(mode, "calendar"),
+  ])
   if ("error" in calendar && calendar.status === 401) return <PortalEntry feature={calendarFeature} database hosted={hosted} />
   if ("error" in calendar && calendar.status === 400) notFound()
 
@@ -52,7 +55,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
           </header>
           {"error" in calendar
             ? <p className="notice error">{calendar.error}</p>
-            : <HospitalCalendar key={calendar.month} overview={calendar}
+            : <HospitalCalendar key={calendar.month} overview={calendar} updates={updates}
               selectedDate={initialCalendarDate(calendar.month, calendar.today,
                 typeof requestedDate === "string" ? requestedDate : undefined)} />}
           {/* Opening the calendar clears its 關注標籤 on the home page, for the actual sign-in. */}

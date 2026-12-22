@@ -27,15 +27,17 @@ import {
   chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, noStartDayText,
   type LeaveDay, type TimeChoice,
 } from "../lib/leave-times"
-import { cancelPeriods } from "../lib/leave-cancellation"
+import { returnedLeaves, returnedLeaveText, type LeaveAttention, type ReturnedLeave } from "../lib/attention-items"
+import { applicationPeriod, cancelPeriods } from "../lib/leave-cancellation"
 import { applicationTitle, confirmationSummary, waitingText, withConfirmSteps, type SwapCase, type SwapPerson } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
+import { AttentionItem, AttentionList } from "./attention-items"
 import { EmptyDayArt } from "./calendar-art"
 import { LeaveCalendar } from "./leave-calendar"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { Done, RoutePreview } from "./punch-corrections"
 import {
-  leaveUnavailable as unavailable, postLeave, RosterChanges, SwapConfirmations, SwapDecision, SwapForm, type SwapPrevious,
+  ConfirmationItem, leaveUnavailable as unavailable, postLeave, RosterChanges, SwapDecision, SwapForm, type SwapPrevious,
 } from "./shift-swaps"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -70,10 +72,15 @@ const stampMoment = (stamp: string) => `${stamp}:00+08:00`
 
 /**
  * One month of 請假/調班 for the signed-in employee or the person an administrator switched to: 特休 and the month's leave
- * in one row with the way to ask for leave or a 調班, what colleagues asked this employee to agree to, the unit's
- * calendar and the requests in the month.
+ * in one row with the way to ask for leave or a 調班, 待處理事項 (what colleagues ask this employee to agree to and their
+ * returned requests, whatever the month), the unit's calendar and the requests in the month.
  */
-export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: LeaveRoute | LeaveFailure; unit?: LeaveUnitCalendar }) {
+export function LeaveRequests({ data, route, unit, attention }: {
+  data: MyLeaves
+  route: LeaveRoute | LeaveFailure
+  unit?: LeaveUnitCalendar
+  attention: LeaveAttention[]
+}) {
   const { month, today, firstMonth, lastMonth, annual, monthMinutes, applications, confirmations, workDays, leaveDays, prefill } = data
   const router = useRouter()
   const root = useRef<HTMLDivElement>(null)
@@ -92,7 +99,6 @@ export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: Le
         gsap.from(lists.current, { xPercent: 6 * direction, opacity: 0, duration: 0.38, ease: "power2.out", clearProps: "transform,opacity" })
       }
       gsap.from("[data-stat]", { y: 8, opacity: 0, duration: 0.34, stagger: 0.07, ease: "power2.out", clearProps: "transform,opacity" })
-      gsap.from("[data-confirm]", { y: 8, opacity: 0, duration: 0.34, stagger: 0.06, ease: "power2.out", clearProps: "transform,opacity" })
     })
     return () => media.revert()
   }, { scope: root, dependencies: [month] })
@@ -105,6 +111,13 @@ export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: Le
   return (
     <div ref={root} className={look.layout}>
       <LoadingFeedback message={refreshing ? "正在更新請假紀錄…" : undefined} />
+      <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
+      <AttentionList>
+        {[
+          ...confirmations.map((item) => <ConfirmationItem key={item.caseId} item={item} onDone={done} />),
+          ...returnedLeaves(attention).map((item) => <ReturnedItem key={item.caseId} item={item} />),
+        ]}
+      </AttentionList>
       <section className={`${panel.panel} ${styles.summary}`} aria-label="請假摘要">
         <dl className={look.stats}>
           <div data-stat><dt>特休餘額</dt><dd>{annual.set && annual.balanceMinutes !== null
@@ -117,9 +130,6 @@ export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: Le
             date={opened ? prefill?.date : date} initiallyOpen={opened} onDone={() => startRefresh(() => router.refresh())} />
         </div>
       </section>
-
-      <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
-      <SwapConfirmations items={confirmations} onDone={done} />
 
       {prefill && "problem" in prefill && <p className="notice info">{dayLabel(prefill.date)}：{prefill.problem}</p>}
 
@@ -147,12 +157,29 @@ function annualHint(annual: AnnualLeaveBalance) {
     : `特休可再申請 ${formatLeaveHours(annual.availableMinutes)}`
 }
 
+const applicationIcons = { leave: ClipboardList, swap: ArrowLeftRight, cancel: CalendarX2 }
+
+/** A returned leave, 調班 or 銷假 that can still be sent again, opened where it can be changed. */
+function ReturnedItem({ item }: { item: ReturnedLeave }) {
+  const { title, period } = returnedLeaveText(item)
+  return (
+    <AttentionItem icon={applicationIcons[item.kind]} title={title} badges={[{ label: "已退回", tone: "issue" }]}
+      meta={period || undefined} reason={item.reason}
+      action={
+        <Button className={buttons.basic} data-tone="primary" aria-label={`修改後重新送出，${title}`}
+          render={<PortalLink href={`/leave?case=${item.caseId}`} />}>
+          <FilePen size={18} aria-hidden="true" /><span>修改後重新送出</span>
+        </Button>
+      } />
+  )
+}
+
 function ApplicationItem({ item }: { item: LeaveApplication }) {
   const swap = item.kind === "swap"
-  const cancel = item.kind === "cancel" ? cancelPeriods(item) : undefined
-  const range = cancel ? `${cancel.before} → ${cancel.after}` : item.kind === "leave" ? leavePeriodLabel(item) : ""
+  const cancel = item.kind === "cancel"
+  const range = applicationPeriod(item)
   const title = applicationTitle(item)
-  const Icon = swap ? ArrowLeftRight : cancel ? CalendarX2 : ClipboardList
+  const Icon = applicationIcons[item.kind]
   const waiting = item.status === "submitted" ? waitingText(item.assignee, item.confirming) : ""
   return (
     <li className={look.item} data-tone={item.declined ? "issue" : undefined}>

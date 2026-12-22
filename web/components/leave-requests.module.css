@@ -256,10 +256,6 @@
   color: var(--muted);
 }
 
-.confirmItem {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
 /* An empty live region stays in the accessibility tree, out of the layout, so the first message is announced. */
 .status:empty {
   position: absolute;

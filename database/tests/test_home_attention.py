@@ -1,18 +1,19 @@
-"""Count what waits behind each home page card, for the 關注標籤, with synthetic units, cases, rosters and calendar
-entries in wjcch_db_test."""
+"""Count and list what waits behind each home page card, for the 關注標籤 and the pages' 待處理事項, with synthetic units,
+cases, rosters and calendar entries in wjcch_db_test."""
 
 from datetime import datetime, timedelta
 
 from psycopg.types.json import Jsonb
 
 from test_employee_maintenance import WEB_ROLES, department, employee, hospital, isolated_db, make_admin, sign_in, token_hash
-from test_leave_requests import leave, leave_row
+from test_leave_requests import approve_all, leave, leave_row
 from test_my_attendance import TAIPEI, at
 from test_punch_corrections import Days, Org, review, stamp, submit
 import test_profile_changes as profile
 from test_shift_swaps import covers, swap_submit, today, whole
 
 PERSONAL = {"corrections", "leave", "roster"}
+LISTED = PERSONAL | {"profile", "calendar"}
 
 
 def counts(conn, personal=None, own=None, due=25):
@@ -21,7 +22,17 @@ def counts(conn, personal=None, own=None, due=25):
 
 def count(conn, person, card, due=25):
     result = counts(conn, personal=person, due=due) if card in PERSONAL else counts(conn, own=person, due=due)
+    if card in LISTED:
+        assert len(items(conn, person, card, due)) == result[card]
     return result[card]
+
+
+def items(conn, person, card, due=25):
+    """What the page behind the card lists: the same things its label counts."""
+    people = (person, None) if card in PERSONAL else (None, person)
+    listed = conn.execute("SELECT hr.home_attention_items(%s, %s, %s, %s)", (*people, due, card)).fetchone()[0]
+    assert set(listed) == {card}
+    return listed[card]
 
 
 def returned_long_ago(conn, case):
@@ -111,6 +122,27 @@ def test_corrections_count_days_with_a_missing_end(isolated_db):
     assert count(conn, org.other, "corrections") == 0
 
 
+def test_corrections_are_listed_with_the_missing_ends_and_the_reason(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    days = Days(org.ward, org.staff)
+    listed = items(conn, org.staff, "corrections")
+    assert [item["date"] for item in listed] == sorted((item["date"] for item in listed), reverse=True)
+    missing = next(item for item in listed if item["date"] == days.missing.isoformat())
+    assert (missing["missing"], missing["caseId"], missing["reason"]) == (["out"], None, None)
+    assert missing["shift"]["kind"] == "work" and set(missing["shift"]) <= {"kind", "code", "name"}
+
+    sent = submit(conn, org.staff, days.missing, outAt=stamp(at(days.missing, 17, 0)))["caseId"]
+    review(conn, org.head, int(sent), "return", 1, "時間與紀錄不符")
+    late = submit(conn, org.staff, days.late, inAt=stamp(at(days.late, 7, 58)))["caseId"]
+    review(conn, org.head, int(late), "return", 1, "請附上說明")
+    listed = {item["date"]: item for item in items(conn, org.staff, "corrections")}
+    both, only = listed[days.missing.isoformat()], listed[days.late.isoformat()]
+    assert (both["missing"], both["caseId"], both["reason"]) == (["out"], sent, "時間與紀錄不符")
+    assert (only["missing"], only["caseId"], only["reason"]) == ([], late, "請附上說明")
+    assert only["shift"]["kind"] == "work"
+
+
 # --- 請假/調班 ----------------------------------------------------------------------------------------------------------
 
 def test_leave_counts_confirmations_and_returned_requests(isolated_db):
@@ -149,6 +181,43 @@ def test_leave_counts_confirmations_and_returned_requests(isolated_db):
     assert count(conn, me, "leave") == 2
 
 
+def test_leave_lists_confirmations_first_and_returned_requests_with_the_reason(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    ward = org.ward
+    me, cover, third = org.staff, org.other, ward.person()
+    day, later, approved = (today() + timedelta(days=days) for days in (2, 5, 8))
+    for person, date in ((me, day), (me, later), (me, approved), (third, later)):
+        ward.day_shift(person, date)
+    ward.preset(cover, day, "OFF")
+    case = whole(conn, me, day, substitutes=covers((day, cover)))["caseId"]
+    # The page has the confirmation itself; the list only says which it is, with nothing about the leave.
+    assert items(conn, cover, "leave") == [{"kind": "confirm", "caseId": case}]
+    leave(conn, cover, "swapConfirm", caseId=case)
+    review(conn, org.head, int(case), "return", 2, "請改日期")
+
+    swap = swap_submit(conn, me, later, third, later)["caseId"]
+    leave(conn, third, "swapConfirm", caseId=swap)
+    review(conn, org.head, int(swap), "return", 2, "人力不足")
+
+    whole_leave = whole(conn, me, approved)["caseId"]
+    approve_all(conn, org, whole_leave)
+    given_back = leave(conn, me, "leaveSubmit", cancelCaseId=whole_leave)["caseId"]
+    review(conn, org.head, int(given_back), "return", 1, "請附說明")
+
+    # Someone else asks this person to take their shift: that comes before their own returned requests.
+    asked = swap_submit(conn, third, later, me, later)["caseId"]
+    listed = items(conn, me, "leave")
+    assert [(item["kind"], item["caseId"], item.get("reason")) for item in listed] == [
+        ("confirm", asked, None), ("leave", case, "請改日期"), ("swap", swap, "人力不足"),
+        ("cancel", given_back, "請附說明")]
+    assert (listed[1]["byDay"], listed[1]["minutes"]) == (False, 480) and listed[1]["substitute"]
+    assert (listed[2]["date"], listed[2]["targetDate"]) == (later.isoformat(), later.isoformat())
+    assert listed[3]["endsAt"] is None and listed[3]["beforeEndsAt"]
+    for item in listed[1:]:
+        assert not {"applicant", "employeeNo", "unit", "status", "blockReason"} & set(item)
+
+
 # --- 我的班表 ----------------------------------------------------------------------------------------------------------
 
 def test_roster_counts_unsent_and_returned_rosters(isolated_db):
@@ -162,11 +231,18 @@ def test_roster_counts_unsent_and_returned_rosters(isolated_db):
     assert (count(conn, org.staff, "roster", due=1), count(conn, org.staff, "roster", due=31)) == (1, int(late))
     assert "roster" not in counts(conn, personal=org.staff, due=0)
 
+    assert items(conn, org.staff, "roster", due=1) == [{
+        "month": month.strftime("%Y-%m"), "unitId": org.unit, "employeeId": org.staff, "status": "draft", "reason": None,
+        "dueDate": today().replace(day=1).isoformat(), "late": today().day > 1}]
+    assert conn.execute("SELECT hr.home_attention_items(%s, NULL, 0, 'roster')", (org.staff,)).fetchone()[0] == {}
+
     submission = roster_send(conn, org.unit, org.staff)
     assert count(conn, org.staff, "roster", due=1) == 0
     assert roster_request(conn, org.head, "returnMember", submissionId=submission,
                           reason="請修正")["submissionId"] == submission
     assert (count(conn, org.staff, "roster", due=1), count(conn, org.staff, "roster", due=31)) == (1, 1)
+    returned, = items(conn, org.staff, "roster", due=31)
+    assert (returned["month"], returned["status"], returned["reason"]) == (month.strftime("%Y-%m"), "returned", "請修正")
     assert count(conn, org.other, "roster", due=1) == 1
 
 
@@ -180,6 +256,7 @@ def test_profile_counts_sections_whose_latest_request_was_returned(isolated_db):
     assert count(conn, org.staff, "profile") == 0
     profile.decide(conn, org.chief, first, "return", "請填市話")
     assert count(conn, org.staff, "profile") == 1
+    assert items(conn, org.staff, "profile") == [{"section": "contact", "caseId": first, "reason": "請填市話"}]
     second = profile.submit(conn, login, "contact", profile.contact(mobilePhone="0912345678"),
                             previousCaseId=first)["caseId"]
     assert count(conn, org.staff, "profile") == 0
@@ -210,6 +287,12 @@ def test_calendar_counts_what_others_changed_since_it_was_opened(isolated_db):
     assert count(conn, newcomer, "calendar") == before + 3
     calendar_edit(conn, editor, mine, title="改過的合成公告")
     assert count(conn, viewer, "calendar") == 3
+    # What others added is new even once edited; the viewer's own entry that someone edited is changed.
+    listed = {item["entryId"]: item for item in items(conn, viewer, "calendar")}
+    assert (listed[str(added)]["change"], listed[str(mine)]["change"]) == ("added", "changed")
+    assert listed[str(mine)] == {
+        "entryId": str(mine), "kind": "announcement", "title": "改過的合成公告", "change": "changed",
+        "startDate": listed[str(added)]["startDate"], "endDate": listed[str(added)]["endDate"]}
     calendar_edit(conn, viewer, added, title="我改回的合成公告")
     calendar_edit(conn, editor, mine, deleted_at=datetime.now(TAIPEI))
     assert count(conn, viewer, "calendar") == 1
@@ -295,11 +378,45 @@ def test_entry_follows_the_sign_in_and_the_switch_follows_the_person(isolated_db
     assert switch("homeAttention")["status"] == 409
 
 
+def test_the_list_entry_follows_the_sign_in_and_the_switch_follows_the_person(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    Days(org.ward, org.staff)
+
+    def mine(login, card):
+        return conn.execute("SELECT hr.my_attention_items(%s, 1, %s)", (login, card)).fetchone()[0]
+
+    assert mine(token_hash(), "corrections") == {"status": 401, "error": "請重新登入。"}
+    login = sign_in(conn, org.staff)
+    for card in LISTED:
+        assert mine(login, card) == {"items": items(conn, org.staff, card, due=1)}
+    assert len(mine(login, "corrections")["items"]) == 2 and len(mine(login, "roster")["items"]) == 1
+    for card in ("admin/email-log", "approvals", "", None):
+        assert mine(login, card)["status"] == 400
+    # Without a due day there is no roster list, as there is no count.
+    assert conn.execute("SELECT hr.my_attention_items(%s, NULL, 'roster')", (login,)).fetchone()[0] == {"items": []}
+
+    admin_login = sign_in(conn, make_admin(conn))
+    token = token_hash()
+
+    def switch(action, **fields):
+        return conn.execute("SELECT hr.admin_identity_switch_request(%s, %s, %s, 1, false)",
+                            (admin_login, token, Jsonb({"action": action, **fields}))).fetchone()[0]
+
+    assert switch("homeAttentionItems", card="corrections")["status"] == 409
+    switch("start", employeeId=org.staff)
+    for card in PERSONAL:
+        assert switch("homeAttentionItems", card=card) == {"items": items(conn, org.staff, card, due=1)}
+    assert switch("homeAttentionItems", card="profile")["status"] == 400
+    assert switch("homeAttentionItems")["status"] == 400
+
+
 def test_table_and_functions_are_private(isolated_db):
     conn = isolated_db
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
     granted = ["hr_web_pilot"] if pilot else []
-    names = ["home_attention_counts", "my_calendar_seen", "my_home_attention"]
+    names = ["home_attention_counts", "home_attention_items", "my_attention_items", "my_calendar_seen",
+             "my_home_attention"]
     functions = conn.execute("""
         SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner),
           coalesce(array_agg(r.rolname::text ORDER BY r.rolname)
@@ -308,7 +425,7 @@ def test_table_and_functions_are_private(isolated_db):
         WHERE p.pronamespace = 'hr'::regnamespace AND p.proname = ANY(%s) AND r.rolname = ANY(%s)
         GROUP BY p.proname, p.prosecdef, p.proowner ORDER BY p.proname
     """, (names, list(WEB_ROLES))).fetchall()
-    entries = {"my_calendar_seen", "my_home_attention"}
+    entries = {"my_attention_items", "my_calendar_seen", "my_home_attention"}
     assert functions == [(name, name in entries, "hr", granted if name in entries else []) for name in names]
     table = conn.execute("""
         SELECT c.relrowsecurity, pg_get_userbyid(c.relowner),

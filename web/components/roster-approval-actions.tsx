@@ -198,6 +198,9 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
   )
 }
 
+/** The heading 待處理事項 leads to when the roster waiting is the one shown. */
+export const rosterApprovalHeading = "roster-approval"
+
 export function RosterApprovalFooter({ approval, member, unitId, employeeId, employeeName, month, revision, hasEntries, disabled }: {
   approval: ApprovalState
   member: ApprovalMemberState
@@ -227,7 +230,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
   return (
     <section className={`${panel.panel} ${styles.footer}`} aria-label={`${employeeName}的班表送出進度`}>
       <div className={styles.heading}>
-        <h2 className={styles.title}>班表送出</h2>
+        <h2 id={rosterApprovalHeading} className={styles.title} tabIndex={-1}>班表送出</h2>
         <span className={panel.count} role="status">{statusLabel}</span>
       </div>
       <p>截止日 <time dateTime={approval.dueDate}>{approval.dueDate}</time> 24:00

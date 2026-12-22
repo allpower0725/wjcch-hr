@@ -13,6 +13,7 @@ import { CorrectionCaseActions, CorrectionContent, PunchCorrections } from "../.
 import { ApprovalSteps } from "../../components/roster-approval-actions"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
+import { readAttentionItems } from "../../lib/attention-items-db"
 import { correctionFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { correctionStatusLabels, correctionStatusTones, type CorrectionCase, type CorrectionFailure, type CorrectionMonth, type CorrectionRequest,
@@ -99,9 +100,10 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
 
   const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
   if (!inPeriod(month)) notFound()
-  const [data, route] = await Promise.all([
+  const [data, route, attention] = await Promise.all([
     read<CorrectionMonth>(mode, { action: "corrections", month }),
     read<CorrectionRoute>(mode, { action: "correctionRoute" }),
+    readAttentionItems(mode, "corrections"),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={correctionFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
@@ -111,7 +113,7 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
   const latest = date !== undefined && !openable ? data.applications.find((item) => item.date === date) : undefined
   if (latest) redirect(`/corrections?case=${latest.caseId}`)
 
-  return shell("/", "返回工作台", <PunchCorrections key={month} data={data} route={route}
+  return shell("/", "返回工作台", <PunchCorrections key={month} data={data} route={route} attention={attention}
     initialDate={openable ? date : undefined} missingDate={date !== undefined && !openable ? date : undefined} />)
 }
 

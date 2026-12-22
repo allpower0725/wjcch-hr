@@ -8,6 +8,7 @@ import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { RosterDraftEditor } from "../../components/roster-draft-editor"
 import { AppShell } from "../../components/shell"
+import { readAttentionItems } from "../../lib/attention-items-db"
 import { rosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
@@ -55,12 +56,13 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const initialPerson = typeof person === "string" && /^[1-9][0-9]{0,9}$/.test(person) ? Number(person) : undefined
   // People who only see themselves read the rest of their unit through the read-only unit view.
   const ownOnly = roster.people.length === 1 && roster.people[0].employeeId === roster.viewerId
-  const [draft, result, unitView] = selected && canUseRosterDrafts(mode)
+  const [draft, result, unitView, attention] = selected && canUseRosterDrafts(mode)
     ? await Promise.all([
       readRosterDraft(mode, identity.employee.employeeNo, selected.id, month),
       rosterApproval<ApprovalState>(mode, { action: "state", unitId: selected.id, month }, identity.employee.employeeNo)
         .catch(() => ({ status: 503, error: "暫時無法讀取班表送出進度。" })),
       ownOnly ? readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => undefined) : undefined,
+      readAttentionItems(mode, "roster"),
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
   const back = (
@@ -79,7 +81,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialRosterView(view)} initialPerson={initialPerson}
-              readsUnit={ownOnly} unitView={unitView} />
+              readsUnit={ownOnly} unitView={unitView} attention={attention ?? []} />
           ) : <>
             <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>
             <p className={styles.panel}>目前沒有可排班的單位。</p>

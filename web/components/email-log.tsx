@@ -47,9 +47,14 @@ async function post<T extends object>(body: object, fallback: EmailLogError): Pr
 }
 
 /** 發信紀錄: today's figures and 立即檢查, the latest checks, every message newest first and who has no address. */
-export function EmailLogView({ initial, canCheck }: { initial: EmailLog; canCheck: boolean }) {
+export function EmailLogView({ initial, initialStatus, canCheck }: {
+  initial: EmailLog
+  /** Which messages initial lists. */
+  initialStatus: EmailLogStatus
+  canCheck: boolean
+}) {
   const [log, setLog] = useState(initial)
-  const [status, setStatus] = useState<EmailLogStatus>("all")
+  const [status, setStatus] = useState<EmailLogStatus>(initialStatus)
   const [pending, setPending] = useState<string>()
   const [listError, setListError] = useState<string>()
   const [done, setDone] = useState<Done>()

@@ -16,6 +16,7 @@ import { ApprovalSteps } from "../../components/roster-approval-actions"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
 import { leaveFeature } from "../../lib/features"
+import { readAttentionItems } from "../../lib/attention-items-db"
 import type { CancelCase } from "../../lib/leave-cancellation"
 import { leaveStatusLabels, leaveStatusTones, taipeiStamp, type LeaveCase, type LeaveFailure, type LeaveRequest, type LeaveRoute,
   type MyLeaves } from "../../lib/leave-request"
@@ -103,16 +104,18 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
   }
 
   const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
-  const [data, route, unit] = await Promise.all([
+  const [data, route, unit, attention] = await Promise.all([
     read<MyLeaves>(mode, { action: "leaves", month, ...(date && { date }) }),
     read<LeaveRoute>(mode, { action: "leaveRoute" }),
     readLeaveUnitCalendar(mode, identity.employee.employeeNo, month),
+    readAttentionItems(mode, "leave"),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
   if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
 
-  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} unit={unit} />)
+  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} unit={unit}
+    attention={attention} />)
 }
 
 type Detail = LeaveCase | SwapCase | CancelCase

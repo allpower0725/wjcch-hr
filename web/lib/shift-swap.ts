@@ -1,5 +1,5 @@
 import { clock, dayLabel } from "./attendance"
-import { formatLeaveHours, leaveAmountLabel, leaveTypeLabels, type LeaveApplication, type LeaveRoute, type LeaveStatus } from "./leave-request"
+import { formatLeaveHours, leaveAmountLabel, leaveTypeLabels, type LeaveRoute, type LeaveStatus, type LeaveSummary } from "./leave-request"
 import type { CorrectionCase } from "./punch-correction"
 import type { RosterSource } from "./roster-draft"
 
@@ -128,7 +128,7 @@ export function confirmationSummary({ kind, applicant }: { kind: SwapConfirmatio
 }
 
 /** The title of a request in 我的申請: both days of a 調班, or the type and hours (days for 長假) of a leave or 銷假 with its 代班人. */
-export function applicationTitle(application: LeaveApplication) {
+export function applicationTitle(application: LeaveSummary) {
   if (application.kind === "swap") {
     return `調班 ${dayLabel(application.date)} ↔ ${application.target} ${dayLabel(application.targetDate)}`
   }

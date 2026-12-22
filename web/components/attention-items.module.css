@@ -1,0 +1,39 @@
+/* The count takes the red of the 關注標籤 that brought the person here. */
+.attention .count {
+  background: #fceeee;
+  color: #882d32;
+}
+
+.reason {
+  margin: 0;
+  color: #842e34;
+  font-weight: 650;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+.more {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  min-inline-size: 0;
+}
+
+.more > [data-slot="collapsible-panel"] {
+  inline-size: 100%;
+}
+
+.folded {
+  padding-block-end: 0.125rem;
+}
+
+/* An item without a button of its own gives its text the whole row. */
+.attention li[data-wide] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+@media (forced-colors: active) {
+  .attention .count {
+    border: 1px solid CanvasText;
+  }
+}
