@@ -72,6 +72,10 @@ export const employeeMaintenanceFeature = {
   slug: "employees", title: "員工資料維護", description: "新增與編輯所屬單位員工的資料", icon: "card", group: "management",
 } as const
 
+export const unitAttendanceFeature = {
+  slug: "unit-attendance", title: "單位出勤", description: "查看所轄同仁每天的出勤", icon: "chart", group: "management",
+} as const
+
 export const features = [
   attendanceFeature,
   correctionFeature,
@@ -79,7 +83,7 @@ export const features = [
   rosterFeature,
   { slug: "requests", title: "我的申請", description: "查看補簽、請假與調班進度", icon: "clipboard", group: "personal" },
   profileFeature,
-  { slug: "unit-attendance", title: "單位出勤", description: "查詢授權範圍內的員工出勤", icon: "chart", group: "management" },
+  unitAttendanceFeature,
   { slug: "directory", title: "人員查詢", description: "查詢授權範圍內的人員資料", icon: "users", group: "management" },
 ] as const
 

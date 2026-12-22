@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { accessTime, grantBlocker, noteLength, parseAccessRequest, type AccessEmployee, type AccessFeature } from "./feature-access"
+import { accessLevels, accessTime, grantBlocker, noteLength, parseAccessRequest, type AccessEmployee, type AccessFeature } from "./feature-access"
 
 function feature(changes: Partial<AccessFeature> = {}): AccessFeature {
   return {
@@ -51,6 +51,13 @@ test("people who already have the feature cannot be granted it again", () => {
     }],
   })
   assert.equal(grantBlocker(granted, person()), "已個別指定")
+})
+
+test("a feature can be open to unit managers by their post", () => {
+  assert.deepEqual(accessLevels, ["executive", "department", "unit", "admin"])
+  const open = feature({ defaultLevels: ["unit", "department", "executive", "admin"] })
+  assert.equal(grantBlocker(open, person({ levels: ["unit"] })), "已是單位主管，依職務可使用")
+  assert.equal(grantBlocker(feature(), person({ levels: ["unit"] })), undefined)
 })
 
 test("times show in Taipei", () => {

@@ -1,11 +1,10 @@
 export const accessNoteLimit = 200
 
 /** Levels a feature can grant by default, in the order the page lists them. */
-export const accessLevels = ["executive", "department", "admin"] as const
+export const accessLevels = ["executive", "department", "unit", "admin"] as const
 export type AccessLevel = (typeof accessLevels)[number]
-export type HeldLevel = AccessLevel | "unit"
 
-export const levelLabels: Record<HeldLevel, string> = {
+export const levelLabels: Record<AccessLevel, string> = {
   executive: "院級主管",
   department: "部級主管",
   admin: "系統管理者",
@@ -43,7 +42,7 @@ export type AccessFeature = {
   grants: AccessGrant[]
   history: AccessEvent[]
 }
-export type AccessEmployee = Person & { unit: string; jobTitle: string | null; levels: HeldLevel[] }
+export type AccessEmployee = Person & { unit: string; jobTitle: string | null; levels: AccessLevel[] }
 export type AccessOverview = { viewerId: number; features: AccessFeature[]; employees: AccessEmployee[] }
 export type AccessError = { status: number; error: string; field?: "note" | "employee" }
 export type AccessResult = AccessOverview | AccessError
