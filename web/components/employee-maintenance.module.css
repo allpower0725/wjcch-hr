@@ -49,8 +49,9 @@
   }
 }
 
-/* Options indent by tree depth; the trigger shows the full path instead. */
-.unitOption {
+/* Options indent by tree depth; the trigger shows the full path instead. Doubled to win over the shared option's padding
+   whichever stylesheet a page loads first. */
+.unitOption.unitOption {
   padding-inline-start: calc(0.75rem + var(--depth, 0) * 1rem);
 }
 

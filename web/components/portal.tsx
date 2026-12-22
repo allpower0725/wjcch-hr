@@ -8,7 +8,7 @@ import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, profileFeature,
-  emailLogFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, type Feature } from "../lib/features"
+  emailLogFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, unitAttendanceFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import type { HomeLayout } from "../lib/home-layout"
 import type { HomeAnnouncements } from "../lib/hospital-calendar"
@@ -95,12 +95,13 @@ export function LineEntry({ scenario, feature, database = false }: { scenario: s
 }
 
 export function Dashboard({ identity, database = false, hosted = false, showRoster = false, showRosterApproval = false,
-  showEmployeeMaintenance = false, showAdminTools = false, showAttention = false, identitySwitch, announcements, homeLayout = {} }: {
+  showUnitAttendance = false, showEmployeeMaintenance = false, showAdminTools = false, showAttention = false, identitySwitch, announcements, homeLayout = {} }: {
   identity: PortalIdentity
   database?: boolean
   hosted?: boolean
   showRoster?: boolean
   showRosterApproval?: boolean
+  showUnitAttendance?: boolean
   showEmployeeMaintenance?: boolean
   showAdminTools?: boolean
   /** Whether the cards read their 關注標籤: only where the counts can be read. */
@@ -112,6 +113,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   const { employee } = identity
   const management = [
     ...(showRosterApproval ? [rosterApprovalFeature] : []),
+    ...(showUnitAttendance ? [unitAttendanceFeature] : []),
     ...(showEmployeeMaintenance ? [employeeMaintenanceFeature] : []),
     ...(showAdminTools ? [identitySwitchFeature, dataInitializationFeature, shiftTypeSettingsFeature, lineBindingFeature, featureAccessFeature,
       punchRosterFeature, emailLogFeature] : []),

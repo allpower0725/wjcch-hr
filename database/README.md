@@ -277,6 +277,19 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 `20261210160000_judge_attendance_by_confirmed_windows` 依 2026-12-10 確認的判定方式改寫 `hr.attendance_shifts`：打卡範圍延長到結束後 4 小時，相鄰兩班範圍重疊時歸給較近的班次；結束 30 分鐘後判定缺卡與同步中；班次中間的單筆打卡依班次的一半判為上班卡或下班卡，不再回傳 `review`。參數、擁有者與權限不變，不寫入資料。回復時先切回仍顯示待查的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-attendance-windows.sql`：換回原本的函式內容並刪除 journal 列。
 
+## 單位出勤
+
+`20261223130000_add_unit_attendance` migration 讓主管查看所轄同仁的出勤。只新增一筆功能設定，不寫入、回填或刪除其他業務資料；出勤沿用 `hr.attendance_shifts` 與 `hr.attendance_month` 即時計算，不另存結果。
+
+- `hr.access_feature`：預設對象的限制條件加 `unit`（單位主管），新增功能 `unit_attendance`，預設開放院級、部級、單位主管與系統管理者。
+- `hr.unit_attendance_scope(員工)`：可查看的單位。系統管理者為全院；其他人為有效主管指派的單位，個別指定的人為本人所屬單位，各含所有下層單位。
+- `hr.unit_attendance(員工, 要求)`：`access` 回傳能否使用；`day`、`month` 回傳範圍內在職與留職停薪的人及其出勤；`person` 回傳一位同仁的整個月。沒有使用權回傳 403，範圍外的單位或同仁回傳 404，日期不合法回傳 400。不回傳請假說明與補申請原因。
+- `hr.my_unit_attendance(登入雜湊, 要求)`：`SECURITY DEFINER`，依實際登入判斷，未登入回傳 401。
+- `hr.admin_identity_switch_request` 新增唯讀動作 `unitAttendance`：依驗收對象的使用權與範圍查詢，其他動作不變。
+- 權限：三個新函式撤銷 PUBLIC 與各服務角色的權限，再只授予 `hr_web_pilot` `hr.my_unit_attendance` 的 EXECUTE。
+
+資料庫測試在 `database/tests/test_unit_attendance.py`，使用合成資料。部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含單位出勤的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-unit-attendance.sql`：還原身分切換函式與限制條件，刪除三個新函式、功能設定與 journal 列。該功能已有個別指定紀錄（含已移除的）時會停止執行，需先決定如何處理這些紀錄。
+
 ## 補打卡
 
 `20261210220000_add_punch_corrections` migration 新增共用簽核案件與補打卡，不修改既有資料表的結構與資料，也不寫入任何資料。

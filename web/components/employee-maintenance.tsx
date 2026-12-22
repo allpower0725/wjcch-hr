@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
 import { Button } from "@ui-sdk/react/button"
@@ -12,13 +12,14 @@ import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, Se
 import { Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
 import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
   licenseStatusLabels, managerRoleLabels, managerTerm, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
-  unitLabels, type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
+  type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
   type EmployeeRecord, type EmployeeSaveError, type EmployeeSaveRequest, type EmployeeSaveResult, type EmployeeSummary,
-  type EmployeeUnit, type StatusFilter } from "../lib/employee-maintenance"
+  type StatusFilter } from "../lib/employee-maintenance"
 import { formatLeaveHours, type AnnualLeaveBalance } from "../lib/leave-request"
 import { AnnualOpeningForm } from "./annual-leave-opening"
 import { EmployeeForm } from "./employee-form"
 import { LoadingFeedback } from "./loading-state"
+import { UnitSelect } from "./unit-select"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -36,7 +37,6 @@ const unavailable = { status: 503, error: "暫時無法讀取這位員工的資�
 const unsaved = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 const annualUnsaved = { status: 503, error: "無法確認特休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 const unsavedChanges = "有未儲存的變更。請儲存，或使用「放棄變更」。"
-const allUnits = "all"
 
 async function post<T extends object>(body: object, fallback: { status: number; error: string },
   url = "/api/employees"): Promise<T | EmployeeSaveError> {
@@ -214,35 +214,6 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
         </DialogContent>
       </Dialog>
     </div>
-  )
-}
-
-function UnitSelect({ units, value, change }: { units: EmployeeUnit[]; value: number | null; change(unit: number | null): void }) {
-  const labels = unitLabels(units)
-  const items = [{ value: allUnits, label: "全部單位", depth: 0 },
-    ...units.map((unit) => ({ value: String(unit.id), label: labels.get(unit.id) ?? unit.name, name: unit.name, depth: unit.depth }))]
-  const selected = items.find((item) => item.value === (value === null ? allUnits : String(value)))
-  return (
-    <Select items={items} value={selected?.value ?? allUnits} presentation="auto" onValueChange={(next) => {
-      if (next !== null) change(next === allUnits ? null : Number(next))
-    }}>
-      <div className={styles.filter}>
-        <SelectLabel className={styles.filterLabel}>單位</SelectLabel>
-        <SelectTrigger className={panel.trigger} title={selected?.label}>
-          <SelectValue className={panel.triggerValue}>{() => selected?.label}</SelectValue>
-          <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
-        </SelectTrigger>
-      </div>
-      <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
-        {items.map((item) => (
-          <SelectItem className={`${panel.option} ${styles.unitOption}`} key={item.value} value={item.value} label={item.label}
-            style={{ "--depth": item.depth } as CSSProperties}>
-            <span className={panel.value}>{"name" in item ? item.name : item.label}</span>
-            <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   )
 }
 

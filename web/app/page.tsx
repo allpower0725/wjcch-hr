@@ -8,6 +8,7 @@ import { currentIdentity, demoSubject } from "../lib/prototype-auth"
 import { isLocalPrototypeHost } from "../lib/prototype-host"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../lib/roster-db"
 import { rosterApproval } from "../lib/roster-approval-db"
+import { canOpenUnitAttendance } from "../lib/unit-attendance-db"
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   const requestHeaders = await headers()
@@ -17,7 +18,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     const identity = await currentLineTestIdentity(mode)
     const hosted = mode !== "local"
     const switchView = identity && isRosterMode(mode) ? await rosterSwitchView(mode) : undefined
-    const [access, showEmployeeMaintenance, announcements, homeLayout] = await Promise.all([
+    const [access, showEmployeeMaintenance, announcements, homeLayout, showUnitAttendance] = await Promise.all([
       identity && canUseRosterDrafts(mode) && !switchView
         ? rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, identity.employee.employeeNo).catch(() => null)
         : null,
@@ -26,6 +27,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       identity && isRosterMode(mode) ? readAnnouncements(mode) : undefined,
       // The card order follows the actual sign-in too.
       identity && isRosterMode(mode) ? readHomeLayout(mode) : undefined,
+      // 單位出勤 follows the identity being switched to, as its page does.
+      identity && isRosterMode(mode) ? canOpenUnitAttendance(mode) : false,
     ])
     const canReview = switchView ? "person" in switchView && switchView.person.canReview
       : access && "canOpen" in access && access.canOpen
@@ -33,6 +36,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       ? <Dashboard identity={identity} database hosted={hosted} showRoster={isRosterMode(mode)}
           identitySwitch={switchView} showAdminTools={canUseRosterDrafts(mode) && identity.employee.role === "admin"}
           showRosterApproval={Boolean(canReview)} showEmployeeMaintenance={showEmployeeMaintenance}
+          showUnitAttendance={showUnitAttendance}
           showAttention={canUseRosterDrafts(mode)}
           announcements={announcements} homeLayout={homeLayout} />
       : <PortalEntry database hosted={hosted} />

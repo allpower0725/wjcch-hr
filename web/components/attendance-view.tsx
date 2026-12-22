@@ -45,11 +45,16 @@ const actions: { action: AttendanceAction; label: string; icon: Icon; page: stri
 /**
  * One month of the employee's attendance (the signed-in one, or the person an administrator switched to): the month's counts, a calendar marking how each shift was punched,
  * and the picked day's punches with the requests that can be made for it.
+ * other: the month is a colleague's, read by their manager in 單位出勤. Nothing can be requested and cases are not linked;
+ * monthHref is the address a month is added to, and date the day to pick when it is in the month.
  */
-export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
+export function AttendanceView({ attendance, other }: { attendance: MyAttendance; other?: { monthHref: string; date?: string } }) {
   const { month, today, firstMonth, lastMonth, hasAccount, exempt, syncedAt } = attendance
   const days = withLongLeaves(attendance.days, attendance.longLeaves)
-  const [selected, setSelected] = useState(() => initialAttendanceDate(month, today))
+  const [selected, setSelected] = useState(() =>
+    other?.date?.startsWith(`${month}-`) ? other.date : initialAttendanceDate(month, today))
+  const whom = other ? "這位同仁" : "您"
+  const monthHref = other?.monthHref ?? "/attendance?month="
   const byDate = new Map(days.map((day) => [day.date, day]))
   const counts = summarize(days)
   const previous = offsetMonth(month, -1)
@@ -72,12 +77,12 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
     <div className={shared.layout}>
       <section className={`${panel.panel} ${styles.summary}`} aria-labelledby="attendance-month">
         <div className={styles.monthNav}>
-          <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
+          <MonthLink href={monthHref + previous} enabled={previous >= firstMonth} label="上個月" />
           <h2 id="attendance-month" className={styles.month}>{monthLabel(month)}</h2>
-          <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
+          <MonthLink href={monthHref + next} enabled={next <= lastMonth} label="下個月" />
         </div>
         {exempt ? (
-          <p className={styles.note}>您不需打卡，這裡只列出班表與打卡時間，不判定遲到、早退或缺卡。</p>
+          <p className={styles.note}>{whom}不需打卡，這裡只列出班表與打卡時間，不判定遲到、早退或缺卡。</p>
         ) : (
           <dl className={styles.stats}>
             <div><dt>應出勤</dt><dd>{counts.shifts} 班</dd></div>
@@ -87,7 +92,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
             <div><dt>請假</dt><dd>{formatLeaveHours(counts.leaveMinutes)}</dd></div>
           </dl>
         )}
-        {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到您，請洽系統管理者。</p>}
+        {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到{whom}，請洽系統管理者。</p>}
         {syncedAt && <p className={styles.note}>打卡資料更新至 <time dateTime={syncedAt}>{rosterTime(syncedAt)}</time>。</p>}
         <Collapsible>
           <h3 className={maintenance.disclosureHeading}>
@@ -150,7 +155,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
           )}
         </section>
         <DayDetails key={selected} ref={details} day={byDate.get(selected) ?? { date: selected, punches: [] }}
-          today={today} exempt={exempt} hasAccount={hasAccount} />
+          today={today} exempt={exempt} hasAccount={hasAccount} own={!other} />
       </div>
     </div>
   )
@@ -172,11 +177,11 @@ function DayMarks({ day, exempt }: { day?: AttendanceDay; exempt: boolean }) {
   )
 }
 
-function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: string }) {
+function MonthLink({ href, enabled, label }: { href: string; enabled: boolean; label: string }) {
   const Icon = label === "上個月" ? ChevronLeft : ChevronRight
   const icon = <Icon size={20} aria-hidden="true" />
   return enabled
-    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={`/attendance?month=${month}`} />}>{icon}</Button>
+    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={href} />}>{icon}</Button>
     : <Button className={draft.navButton} aria-label={label} disabled>{icon}</Button>
 }
 
@@ -184,13 +189,14 @@ function Count({ label, value }: { label: string; value: number }) {
   return <div data-tone={value ? "issue" : undefined}><dt>{label}</dt><dd>{value} 次</dd></div>
 }
 
-/** The picked day: its shift and punches, then the requests, each available or with the reason it is not. */
-function DayDetails({ ref, day, today, exempt, hasAccount }: {
+/** The picked day: its shift and punches, then for one's own day the requests, each available or with the reason it is not. */
+function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
   ref: Ref<HTMLElement>
   day: AttendanceDay
   today: string
   exempt: boolean
   hasAccount: boolean
+  own: boolean
 }) {
   const id = useId()
   const { shift, punches, date } = day
@@ -217,7 +223,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
           <dd>{shift ? <>{shiftName(shift)}{times.map((time, index) => <Fragment key={index}>{index === 0 && " "}<span className={styles.segment}>{time}{index < times.length - 1 && "、"}</span></Fragment>)}</> : "尚未排班"}</dd>
         </div>
         {points.map(({ key, label, point }) => <div key={key}><dt>{label}</dt><dd><Endpoint point={point} date={date} /></dd></div>)}
-        {shift?.leave && <div><dt>請假</dt><dd><LeaveFact leave={shift.leave} /></dd></div>}
+        {shift?.leave && <div><dt>請假</dt><dd><LeaveFact leave={shift.leave} linked={own} /></dd></div>}
         {(listed.length > 0 || !judged) && (
           <div>
             <dt>{judged ? "其他打卡" : "打卡"}</dt>
@@ -225,7 +231,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
           </div>
         )}
       </dl>
-      <div className={styles.requests}>
+      {own && <div className={styles.requests}>
         <ul className={styles.actions} aria-label="申請">
           {actions.map(({ action, label, icon: Sign, page }) => {
             const reason = blocked[action]
@@ -245,23 +251,23 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
             )
           })}
         </ul>
-      </div>
+      </div>}
     </section>
   )
 }
 
-/** Approved leave in the shift, with its types, and each leave being approved, linked to its case. */
-function LeaveFact({ leave }: { leave: ShiftLeave }) {
+/** Approved leave in the shift, with its types, and each leave being approved, linked to its case for the person themselves. */
+function LeaveFact({ leave, linked }: { leave: ShiftLeave; linked: boolean }) {
   const { approved, pending } = leave
   return (
     <span className={styles.endpoint}>
       {approved && <span>{approved.whole && "整班 "}{formatLeaveHours(approved.minutes)}
         （{approved.types.map((type) => leaveTypeLabels[type] ?? type).join("、")}）</span>}
-      {pending?.caseIds.map((caseId, index) => (
+      {pending && (linked ? pending.caseIds.map((caseId, index) => (
         <PortalLink key={caseId} className={styles.state} data-tone="notice" href={`/leave?case=${caseId}`}>
           請假簽核中{pending.caseIds.length > 1 && ` ${index + 1}`}
         </PortalLink>
-      ))}
+      )) : <span className={styles.state} data-tone="notice">請假簽核中</span>)}
     </span>
   )
 }
