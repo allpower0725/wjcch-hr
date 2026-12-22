@@ -1,5 +1,5 @@
-// 單位出勤's pictures, drawn like the calendar's in the site's blues with one warm accent. Both are decoration, hidden
-// from assistive technology.
+// 單位出勤's picture, drawn like the calendar's in the site's blues with one warm accent. It is decoration, hidden from
+// assistive technology.
 const ink = "#2b598b"
 const blue = "#386da7"
 const sky = "#81a9dc"
@@ -8,7 +8,7 @@ const pale = "#eaf3ff"
 const warm = "#e4b6a2"
 const blush = "#f6ddd2"
 
-/** Three colleagues in front of a wall clock: the summary's corner picture. */
+/** Three colleagues in front of a wall clock: the picture behind the summary. */
 export function UnitAttendanceArt({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 160 120" aria-hidden="true" focusable="false" data-unit-art>
@@ -30,20 +30,6 @@ export function UnitAttendanceArt({ className }: { className?: string }) {
         strokeLinejoin="round" />
       <path data-art-float d="M128 34c7-4 14 0 16 7-7 4-14 0-16-7z" fill={mist} />
       <circle data-art-float cx="140" cy="60" r="4" fill={warm} />
-    </svg>
-  )
-}
-
-/** No one needs a look: a clock with a tick, at ease. */
-export function AllWellArt({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 120 84" aria-hidden="true" focusable="false">
-      <ellipse cx="60" cy="77" rx="40" ry="4.5" fill={pale} />
-      <circle cx="60" cy="40" r="30" fill="#fff" stroke={sky} strokeWidth="2.5" />
-      <path d="M60 15v4M60 61v4M35 40h4M81 40h4" stroke={mist} strokeWidth="3" strokeLinecap="round" />
-      <path d="M47 41l9 9 18-20" fill="none" stroke={blue} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M96 20c6-2 12 2 12 8-6 2-12-2-12-8z" fill={blush} stroke={warm} strokeWidth="1.5" />
-      <path d="M12 54c4-4 10-4 12 2-4 4-10 3-12-2z" fill={mist} />
     </svg>
   )
 }

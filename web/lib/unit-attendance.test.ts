@@ -25,23 +25,22 @@ function person(day?: Partial<AttendanceDay>, changes: Partial<UnitAttendancePer
 
 const names = (rows: { person: UnitAttendancePerson }[]) => rows.map((row) => row.person.employeeId)
 const labels = (someone: UnitAttendancePerson) => {
-  const { attention, working, away } = groupDay([someone], date)
-  return rowBadges([...attention, ...working, ...away][0]).map((badge) => badge.label)
+  const { working, away } = groupDay([someone], date)
+  return rowBadges([...working, ...away][0]).map((badge) => badge.label)
 }
 
-test("missing punches come first, then late arrivals, then early leaves, each by employee number", () => {
+test("missing punches come first, then late arrivals, then early leaves, then everyone else at work, each by employee number", () => {
   const early = person({ shift: shift({ out: { state: "early", at: at("16:30"), minutes: 30 } }) })
   const late = person({ shift: shift({ in: { state: "late", at: at("08:12"), minutes: 12 } }) })
   const missing = person({ shift: shift({ out: { state: "missing" } }) })
   const both = person({ shift: shift({ in: { state: "late", at: at("08:01"), minutes: 1 }, out: { state: "missing" } }) })
   const fine = person({ shift: shift() })
-  const day = groupDay([early, late, missing, both, fine], date)
-  assert.deepEqual(names(day.attention), [missing, both, late, early].map((item) => item.employeeId))
-  assert.deepEqual(names(day.working), [fine.employeeId])
-  assert.deepEqual(day.counts, { attention: 4, working: 5, off: 0, unrostered: 0, missing: 2, late: 2, early: 1 })
+  const day = groupDay([early, fine, late, missing, both], date)
+  assert.deepEqual(names(day.working), [missing, both, late, early, fine].map((item) => item.employeeId))
+  assert.deepEqual(day.counts, { working: 5, off: 0, unrostered: 0, missing: 2, late: 2, early: 1 })
 })
 
-test("staff who need not punch, leave and shifts still going on need no attention", () => {
+test("staff who need not punch, leave and shifts still going on have no problems", () => {
   const exempt = person({ shift: { kind: "work", code: "A", segments } }, { exempt: true })
   const asked = person({ shift: shift({ in: { state: "missing" }, out: { state: "missing" },
     leave: { pending: { caseIds: ["9"], whole: true } } }) })
@@ -50,10 +49,9 @@ test("staff who need not punch, leave and shifts still going on need no attentio
   const open = person({ shift: shift({ phase: "open", out: { state: "pending" } }) })
   const syncing = person({ shift: shift({ phase: "syncing", out: { state: "syncing" } }) })
   const day = groupDay([exempt, asked, approved, open, syncing], date)
-  assert.deepEqual(names(day.attention), [])
   assert.deepEqual(names(day.working), [exempt, open, syncing].map((item) => item.employeeId))
   assert.deepEqual(names(day.away), [asked, approved].map((item) => item.employeeId))
-  assert.deepEqual([day.counts.working, day.counts.off], [3, 2])
+  assert.deepEqual(day.counts, { working: 3, off: 2, unrostered: 0, missing: 0, late: 0, early: 0 })
   assert.deepEqual(labels(exempt), ["免打卡"])
   assert.deepEqual(labels(asked), ["請假簽核中"])
   assert.deepEqual(labels(open), ["進行中"])
@@ -68,7 +66,7 @@ test("a month without an effective roster is not a day off", () => {
   const long = person(undefined, { rostered: false })
   long.longLeaves = [{ employeeId: long.employeeId, first: date, last: date, type: "maternity" }]
   const day = groupDay([unrostered, free, off, unpaid, long], date)
-  assert.deepEqual([day.counts.off, day.counts.unrostered, day.counts.working, day.counts.attention], [4, 1, 0, 0])
+  assert.deepEqual([day.counts.off, day.counts.unrostered, day.counts.working], [4, 1, 0])
   // Those without a roster come last, so days off are not lost among them.
   assert.deepEqual(names(day.away), [free, off, unpaid, long, unrostered].map((item) => item.employeeId))
   assert.deepEqual(labels(unrostered), ["班表未生效"])
@@ -86,7 +84,7 @@ test("a person without a punch account is marked and never short of punches", ()
     { hasAccount: false, syncedAt: null })
   assert.deepEqual(labels(closed), ["未設定打卡帳號"])
   assert.deepEqual(labels(coming), ["尚未開始", "未設定打卡帳號"])
-  assert.equal(groupDay([closed, coming], date).counts.attention, 0)
+  assert.equal(groupDay([closed, coming], date).counts.missing, 0)
 })
 
 test("the data is as fresh as the person's whose device reported longest ago", () => {

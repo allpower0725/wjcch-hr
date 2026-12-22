@@ -18,7 +18,7 @@ import { dayHeadline, dayRange, earliestSync, groupDay, rowBadges, unitAttendanc
   type UnitDayRow } from "../lib/unit-attendance"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
-import { AllWellArt, UnitAttendanceArt } from "./unit-attendance-art"
+import { UnitAttendanceArt } from "./unit-attendance-art"
 import { UnitSelect } from "./unit-select"
 import cards from "./approval-card-list.module.css"
 import draft from "./roster-draft.module.css"
@@ -29,7 +29,10 @@ import styles from "./unit-attendance.module.css"
 
 gsap.registerPlugin(useGSAP)
 
-/** 單位出勤, one day: who needs a look first, then who else works, then who is away. Each person opens their own month. */
+/**
+ * 單位出勤, one day: how everyone stands in a line or two, then who works, those with a problem first, then who is away.
+ * Each person opens their own month.
+ */
 export function UnitAttendanceDay({ data }: { data: UnitAttendance }) {
   const { first: date, today, unitId: unit, units, people } = data
   const router = useRouter()
@@ -104,19 +107,15 @@ export function UnitAttendanceDay({ data }: { data: UnitAttendance }) {
       </section>
 
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="unit-day">
-        <div className={styles.heroHead} data-day-part>
-          <h2 id="unit-day" className={styles.day} data-stat>{relative && <span>{relative} </span>}{dayLabel(date)}</h2>
-          <p className={styles.headline} data-stat>需留意 <span className={styles.big}>{counts.attention}</span> 人</p>
-          <p className={styles.breakdown} data-stat>
-            {([["缺卡", counts.missing], ["遲到", counts.late], ["早退", counts.early]] as const).map(([label, count]) =>
-              <span key={label} data-tone={count ? "issue" : undefined}>{label} {count} 次</span>)}
-          </p>
-        </div>
         <UnitAttendanceArt className={styles.art} />
+        <h2 id="unit-day" className={styles.day} data-stat>{relative && <span>{relative} </span>}{dayLabel(date)}</h2>
         <dl className={styles.stats} data-day-part>
-          <div data-stat><dt>上班</dt><dd>{counts.working} 人</dd></div>
-          <div data-stat><dt>休假與請假</dt><dd>{counts.off} 人</dd></div>
-          <div data-stat><dt>班表未生效</dt><dd>{counts.unrostered} 人</dd></div>
+          {([["上班", counts.working, "人"], ["休假與請假", counts.off, "人"], ["班表未生效", counts.unrostered, "人"],
+            ["缺卡", counts.missing, "次"], ["遲到", counts.late, "次"], ["早退", counts.early, "次"]] as const).map(([label, count, unit]) => (
+            <div key={label} data-stat data-tone={unit === "次" && count ? "issue" : undefined}>
+              <dt>{label}</dt><dd><span className={styles.number}>{count}</span> {unit}</dd>
+            </div>
+          ))}
         </dl>
         {synced && <p className={styles.note}>打卡資料更新至 <time dateTime={synced}>{rosterTime(synced)}</time>。</p>}
       </section>
@@ -125,22 +124,15 @@ export function UnitAttendanceDay({ data }: { data: UnitAttendance }) {
         <div className={cards.empty}><EmptyDayArt className={cards.emptyArt} /><p>這個範圍目前沒有同仁。</p></div>
       ) : (
         <>
-          {/* A day still to come has nothing to judge, only who works. */}
-          {date <= today && (
-            <section className={`${panel.panel} ${cards.section}`} aria-labelledby="unit-attention" data-day-part>
-              <Heading id="unit-attention" title="需留意" count={counts.attention} />
-              {day.attention.length ? list(day.attention)
-                : <div className={cards.empty}><AllWellArt className={cards.emptyArt} /><p>目前沒有需留意的同仁。</p></div>}
-            </section>
-          )}
-          {day.working.length > 0 && (
-            <section className={`${panel.panel} ${cards.section}`} aria-labelledby="unit-working" data-day-part>
-              <Heading id="unit-working" title={day.attention.length ? "其他上班同仁" : "上班同仁"} count={day.working.length} />
-              {list(day.working)}
-            </section>
-          )}
+          <section className={`${panel.panel} ${styles.working}`} aria-labelledby="unit-working" data-day-part>
+            <div className={cards.heading}>
+              <h2 id="unit-working" className={cards.title}>上班同仁</h2>
+              <span className={panel.count}>{counts.working} 人</span>
+            </div>
+            {day.working.length ? list(day.working) : <p className={styles.note}>這天沒有上班的同仁。</p>}
+          </section>
           {day.away.length > 0 && (
-            <section className={panel.panel} aria-label="休假、請假與班表未生效" data-day-part>
+            <section className={`${panel.panel} ${styles.away}`} aria-label="休假、請假與班表未生效" data-day-part>
               <Collapsible>
                 <h2 className={maintenance.disclosureHeading}>
                   <CollapsibleTrigger className={maintenance.disclosure}>
@@ -158,15 +150,6 @@ export function UnitAttendanceDay({ data }: { data: UnitAttendance }) {
           )}
         </>
       )}
-    </div>
-  )
-}
-
-function Heading({ id, title, count }: { id: string; title: string; count: number }) {
-  return (
-    <div className={cards.heading}>
-      <h2 id={id} className={cards.title}>{title}</h2>
-      <span className={panel.count}>{count} 人</span>
     </div>
   )
 }
@@ -222,7 +205,7 @@ function rowIcon({ day }: UnitDayRow): LucideIcon {
   return day.shift.phase === "closed" ? UserCheck : Clock3
 }
 
-/** One person: the badges say what was judged, the lines under them the shift and the punches. */
+/** One person: the badges say what was judged, the line under them the shift and the punches. */
 function PersonCard({ row, withUnit, href }: { row: UnitDayRow; withUnit: boolean; href: string }) {
   const { person, day } = row
   const { shift, punches, date } = day
@@ -235,8 +218,8 @@ function PersonCard({ row, withUnit, href }: { row: UnitDayRow; withUnit: boolea
   return (
     <li>
       <article className={`${cards.card} ${styles.card}`}>
-        <span className={cards.icon}><Icon size={20} aria-hidden="true" /></span>
-        <div className={cards.body}>
+        <span className={`${cards.icon} ${styles.icon}`}><Icon size={18} aria-hidden="true" /></span>
+        <div className={styles.body}>
           <div className={styles.who}>
             <h3 className={cards.cardTitle}>
               <PortalLink className={cards.cardLink} href={href} prefetch={false}>{person.name}</PortalLink>
@@ -244,14 +227,15 @@ function PersonCard({ row, withUnit, href }: { row: UnitDayRow; withUnit: boolea
             <ul className={cards.badges}>
               {rowBadges(row).map((badge) => <li key={badge.label} className={cards.badge} data-tone={badge.tone}>{badge.label}</li>)}
             </ul>
+            <p className={cards.meta}>{withUnit ? person.unit : person.employeeNo}</p>
           </div>
-          <p className={cards.meta}>
-            {withUnit ? person.unit : !works && person.employeeNo}
-            {withUnit && works && "・"}
-            {works && shiftName(shift)}
-            {times.map((time, index) => <Fragment key={time}>{index === 0 && " "}<span className={styles.segment}>
-              {time}{index < times.length - 1 && "、"}</span></Fragment>)}
-          </p>
+          {works && (
+            <p className={cards.meta}>
+              {shiftName(shift)}
+              {times.map((time, index) => <Fragment key={time}>{index === 0 && " "}<span className={styles.segment}>
+                {time}{index < times.length - 1 && "、"}</span></Fragment>)}
+            </p>
+          )}
           {points.length > 0 ? (
             <p className={styles.punches}>
               {points.map(({ key, label, point }) => (

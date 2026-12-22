@@ -42,43 +42,41 @@ export type UnitPersonAttendance = { employee: UnitAttendanceEmployee; attendanc
 
 export type UnitDayRow = { person: UnitAttendancePerson; day: AttendanceDay }
 export type UnitDay = {
-  /** Late, early or short of a punch: missing punches first, then late arrivals, then early leaves. */
-  attention: UnitDayRow[]
-  /** Everyone else with a shift not taken off by leave. */
+  /** Everyone with a shift not taken off by leave: missing punches first, then late arrivals, early leaves and the rest. */
   working: UnitDayRow[]
   /** Days off and leave, then those without an effective roster this month. */
   away: UnitDayRow[]
-  /** attention, working, off and unrostered count people, working including those in attention; the rest count problems. */
-  counts: { attention: number; working: number; off: number; unrostered: number; missing: number; late: number; early: number }
+  /** working, off and unrostered count people, the rest problems. */
+  counts: { working: number; off: number; unrostered: number; missing: number; late: number; early: number }
 }
 
 const urgency: Record<DayIssue, number> = { missing_in: 0, missing_out: 0, late: 1, early: 2 }
+const noIssue = 3
 
 /** Nothing says whether the person works that day: no effective roster in the month, no leave. */
 const unrostered = ({ person, day }: UnitDayRow) => !day.shift && !day.longLeave && !person.onLeave && !person.rostered
 
-/** One day of everyone, sorted into who needs a look, who else works and who is away. People arrive by employee number. */
+/** One day of everyone, sorted into who works, those with a problem first, and who is away. People arrive by employee number. */
 export function groupDay(people: UnitAttendancePerson[], date: string): UnitDay {
-  const attention: (UnitDayRow & { rank: number })[] = []
-  const working: UnitDayRow[] = []
+  const working: { row: UnitDayRow; rank: number }[] = []
   const off: UnitDayRow[] = []
   const unknown: UnitDayRow[] = []
-  const counts = { attention: 0, working: 0, off: 0, unrostered: 0, missing: 0, late: 0, early: 0 }
+  const counts = { working: 0, off: 0, unrostered: 0, missing: 0, late: 0, early: 0 }
   for (const person of people) {
     const day = withLongLeaves(person.days, person.longLeaves).find((item) => item.date === date) ?? { date, punches: [] }
     const row = { person, day }
     const issues = dayIssues(day)
     for (const issue of issues) counts[issue === "late" || issue === "early" ? issue : "missing"] += 1
-    if (issues.length) attention.push({ ...row, rank: Math.min(...issues.map((issue) => urgency[issue])) })
-    else if (day.shift?.kind === "work" && !onLeaveThroughout(day.shift)) working.push(row)
+    if (issues.length || (day.shift?.kind === "work" && !onLeaveThroughout(day.shift))) {
+      working.push({ row, rank: Math.min(noIssue, ...issues.map((issue) => urgency[issue])) })
+    }
     else (unrostered(row) ? unknown : off).push(row)
   }
-  counts.attention = attention.length
-  counts.working = attention.length + working.length
+  counts.working = working.length
   counts.off = off.length
   counts.unrostered = unknown.length
   // The sort is stable, so equal ranks stay by employee number.
-  return { attention: attention.sort((first, second) => first.rank - second.rank), working, away: [...off, ...unknown], counts }
+  return { working: working.sort((first, second) => first.rank - second.rank).map(({ row }) => row), away: [...off, ...unknown], counts }
 }
 
 /** The badges beside a person: 打卡紀錄's for the day, saying why when there is no shift and marking a missing account. */
