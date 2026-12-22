@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay } from "./leave-times"
+import { chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, noStartDayText, type LeaveDay } from "./leave-times"
 
 const day = (date: string, name: string, ...parts: [string, string][]): LeaveDay => ({
   date,
@@ -59,4 +59,14 @@ test("only 代班人 still offered for a shift from today on are sent, by date",
     "2026-12-17"), [{ date: "2026-12-18", employeeId: 7 }, { date: "2026-12-19", employeeId: 8 }])
   assert.deepEqual(chosenCovers(shifts, { "2026-12-18": 9 }, "2026-12-17"), [])
   assert.deepEqual(chosenCovers(shifts, {}, "2026-12-17"), [])
+})
+
+test("a month without a shift to choose says whether its roster is in force", () => {
+  assert.equal(noStartDayText("2026-12", "2026-12-22", false), "12 月班表尚未生效")
+  assert.equal(noStartDayText("2027-01", "2026-12-22", false), "1 月班表尚未生效")
+  assert.equal(noStartDayText("2026-12", "2026-12-22", true), "這個月沒有可以請假的班")
+  assert.equal(noStartDayText("2026-12", "2026-12-22"), "這個月沒有可以請假的班")
+  // Leave can start seven days back, so the month before still counts early in a month, and no longer after that.
+  assert.equal(noStartDayText("2026-11", "2026-12-05", false), "11 月班表尚未生效")
+  assert.equal(noStartDayText("2026-11", "2026-12-22", false), "這個月沒有可以請假的班")
 })

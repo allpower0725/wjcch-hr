@@ -61,6 +61,15 @@ export function leaveDayLabel(day: LeaveDay) {
   return `${rosterDateLabel(day.date)}${name} ${first}–${last}`
 }
 
+/**
+ * What the start day says when the month has no shift to choose: whether the roster is not in force yet, or it is and
+ * leaves none. rostered is missing when that is not known. A month too far back to ask for keeps the second.
+ */
+export function noStartDayText(month: string, today: string, rostered?: boolean) {
+  return rostered === false && month >= offsetDate(today, -7).slice(0, 7)
+    ? `${Number(month.slice(5))} 月班表尚未生效` : "這個月沒有可以請假的班"
+}
+
 const blank: LeaveValues = { startDate: null, start: null, endDate: null, end: null }
 
 /**

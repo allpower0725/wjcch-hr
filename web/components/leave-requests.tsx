@@ -24,7 +24,8 @@ import {
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
 import { offsetDate } from "../lib/roster-calendar"
 import {
-  chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, type LeaveDay, type TimeChoice,
+  chosenCovers, initialLeaveValues, leaveDayLabel, leaveEndChoices, leaveStartChoices, noStartDayText,
+  type LeaveDay, type TimeChoice,
 } from "../lib/leave-times"
 import { cancelPeriods } from "../lib/leave-cancellation"
 import { applicationTitle, confirmationSummary, waitingText, withConfirmSteps, type SwapCase, type SwapPerson } from "../lib/shift-swap"
@@ -112,6 +113,7 @@ export function LeaveRequests({ data, route, unit }: { data: MyLeaves; route: Le
         </dl>
         <div className={styles.apply} data-stat>
           <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month} route={route}
+            rostered={unit && unit.days.some((day) => day.employeeId === unit.viewerId)}
             date={opened ? prefill?.date : date} initiallyOpen={opened} onDone={() => startRefresh(() => router.refresh())} />
         </div>
       </section>
@@ -218,7 +220,7 @@ const withdrawals: Record<Kind | "cancel", { noun: string; text: string; done: s
  * The application dialog, opened from 新增申請 with 請假 and 調班 to choose from, or 修改後重新送出 when previous is a
  * returned case, which keeps its kind.
  */
-export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, date, initiallyOpen, previous, onDone }: {
+export function LeaveDialog({ annual, today, workDays, leaveDays, month, rostered, route, date, initiallyOpen, previous, onDone }: {
   annual: AnnualLeaveBalance
   today: string
   workDays: MyLeaves["workDays"]
@@ -226,6 +228,8 @@ export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, 
   leaveDays?: LeaveDay[]
   /** The month a leave starts in. */
   month: string
+  /** Whether the employee is on a roster in force for the month; missing when not known. */
+  rostered?: boolean
   route: LeaveRoute | LeaveFailure
   /** The day chosen on the calendar or by 打卡紀錄: a leave opens on its whole shift, a 調班 starts from it. */
   date?: string
@@ -282,7 +286,7 @@ export function LeaveDialog({ annual, today, workDays, leaveDays, month, route, 
               {/* Both forms stay mounted so switching back keeps what was entered. */}
               {previous?.kind !== "swap" && <div className={styles.kindForm} hidden={kind !== "leave"}>
                 <LeaveForm key={`${formKey}-${date ?? ""}`} annual={annual} today={today} route={route} leaveDays={leaveDays}
-                  month={month} date={date} byDay={byDay} setByDay={setByDay}
+                  month={month} rostered={rostered} date={date} byDay={byDay} setByDay={setByDay}
                   previous={previous?.kind === "leave" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
               </div>}
               {previous?.kind !== "leave" && <div className={styles.kindForm} hidden={kind !== "swap"}>
@@ -348,12 +352,13 @@ function periodProblem(quote: LeaveQuote) {
   return undefined
 }
 
-function LeaveForm({ annual, today, route, leaveDays, month, date, byDay, setByDay, previous, sending, setSending, onSent }: {
+function LeaveForm({ annual, today, route, leaveDays, month, rostered, date, byDay, setByDay, previous, sending, setSending, onSent }: {
   annual: AnnualLeaveBalance
   today: string
   route: LeaveRoute | LeaveFailure
   leaveDays?: LeaveDay[]
   month: string
+  rostered?: boolean
   date?: string
   /** Asking for 長假, by day; a leave sent again keeps the way it was asked for. */
   byDay: boolean
@@ -586,7 +591,7 @@ function LeaveForm({ annual, today, route, leaveDays, month, date, byDay, setByD
         </div> : <>
         {!leaveDays && <p className="notice error">暫時無法讀取可請假的日子，請稍後再試。</p>}
         <Moment id={`${id}-start`} label="開始" problem={shown("startsAt")} days={startDays} date={values.startDate}
-          dayPlaceholder={startDays.length ? "請選擇日期" : "這個月沒有可以請假的班"} times={startChoices} time={values.start}
+          dayPlaceholder={startDays.length ? "請選擇日期" : noStartDayText(month, today, rostered)} times={startChoices} time={values.start}
           onTouch={() => setTouched((now) => ({ ...now, start: true }))} onDate={chooseStartDay} onTime={chooseStart} />
         <Moment id={`${id}-end`} label="結束" problem={shown("endsAt")} days={endDays} date={values.endDate}
           dayPlaceholder={values.start ? "請選擇日期" : "請先選開始時間"} times={endChoices} time={values.end}
