@@ -98,6 +98,16 @@
   min-inline-size: 48px;
 }
 
+/* What waits in the month before, in the red of the 關注標籤 that brought the person here. */
+.navCount {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: #fceeee;
+  color: #882d32;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 @container corrections-toolbar (inline-size < 18rem) {
   .navText {
     display: none;
@@ -445,7 +455,8 @@
 @media (forced-colors: active) {
   .badge,
   .dayNote,
-  .itemIcon {
+  .itemIcon,
+  .navCount {
     border: 1px solid CanvasText;
   }
 }

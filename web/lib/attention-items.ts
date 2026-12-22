@@ -1,22 +1,15 @@
-import { dayLabel, monthLabel, shiftName, type AttendanceShift } from "./attendance"
+import { dayLabel, monthLabel } from "./attendance"
 import type { CalendarKind } from "./hospital-calendar"
 import { applicationPeriod } from "./leave-cancellation"
 import type { LeaveSummary } from "./leave-request"
 import type { ProfileSection } from "./profile-change"
-import { correctionEndLabels, type CorrectionEnd } from "./punch-correction"
 import { applicationTitle } from "./shift-swap"
 
 // 待處理事項: what the pages behind the home page cards list at the top, each thing the card's 關注標籤 counts with why it
 // is there. hr.home_attention_items makes both the counts and these lists.
 
-/** A day of 補打卡: the ends with no punch, the correction returned for the day (caseId and reason), or both. */
-export type CorrectionAttention = {
-  date: string
-  shift: Pick<AttendanceShift, "kind" | "code" | "name">
-  missing: CorrectionEnd[]
-  caseId: string | null
-  reason: string | null
-}
+/** A day of 補打卡 with a punch missing or a correction returned. The page lists its shifts by month, so it only counts these. */
+export type CorrectionAttention = { date: string }
 
 /** A request of 請假/調班 returned to the applicant that can still be sent again. */
 export type ReturnedLeave = LeaveSummary & { caseId: string; reason: string | null }
@@ -61,13 +54,9 @@ export function splitAttention<T>(items: T[]): [shown: T[], folded: T[]] {
   return items.length <= attentionShown + 1 ? [items, []] : [items.slice(0, attentionShown), items.slice(attentionShown)]
 }
 
-/** 12 月 15 日（二） 白班, 缺下班卡 and why a returned correction came back. */
-export function correctionAttention(item: CorrectionAttention) {
-  return {
-    title: `${dayLabel(item.date)} ${shiftName(item.shift)}`,
-    missing: item.missing.map((end) => `缺${correctionEndLabels[end]}卡`),
-  }
-}
+/** How many days of 補打卡 wait in a month (YYYY-MM). */
+export const correctionsWaiting = (items: CorrectionAttention[], month: string) =>
+  items.filter((item) => item.date.startsWith(`${month}-`)).length
 
 export const returnedLeaves = (items: LeaveAttention[]) =>
   items.filter((item): item is ReturnedLeave => item.kind !== "confirm")

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { correctionAttention, keepUpdates, returnedLeaves, returnedLeaveText, rosterAttention, splitAttention, updateDates,
+import { correctionsWaiting, keepUpdates, returnedLeaves, returnedLeaveText, rosterAttention, splitAttention, updateDates,
   type CalendarUpdate, type LeaveAttention, type RosterAttention } from "./attention-items"
 
 test("folds a long list, never for a single item", () => {
@@ -12,11 +12,12 @@ test("folds a long list, never for a single item", () => {
   assert.deepEqual([...shown, ...folded], list(208))
 })
 
-test("names a day of 補打卡 and its missing ends", () => {
-  const day = { date: "2026-12-15", shift: { kind: "work", name: "白班" }, caseId: null, reason: null } as const
-  assert.deepEqual(correctionAttention({ ...day, missing: ["out"] }), { title: "12 月 15 日（二） 白班", missing: ["缺下班卡"] })
-  assert.deepEqual(correctionAttention({ ...day, missing: ["in", "out"] }).missing, ["缺上班卡", "缺下班卡"])
-  assert.deepEqual(correctionAttention({ ...day, missing: [], caseId: "8", reason: "時間與紀錄不符" }).missing, [])
+test("counts the days of 補打卡 that wait in one month", () => {
+  const items = ["2026-12-22", "2026-12-04", "2026-11-30"].map((date) => ({ date }))
+  assert.equal(correctionsWaiting(items, "2026-11"), 1)
+  assert.equal(correctionsWaiting(items, "2026-12"), 2)
+  assert.equal(correctionsWaiting(items, "2026-10"), 0)
+  assert.equal(correctionsWaiting([], "2026-11"), 0)
 })
 
 test("names returned requests by kind and leaves confirmations to the page", () => {

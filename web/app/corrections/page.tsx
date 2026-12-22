@@ -13,6 +13,7 @@ import { CorrectionCaseActions, CorrectionContent, PunchCorrections } from "../.
 import { ApprovalSteps } from "../../components/roster-approval-actions"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
+import { correctionsWaiting } from "../../lib/attention-items"
 import { readAttentionItems } from "../../lib/attention-items-db"
 import { correctionFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
@@ -103,7 +104,8 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
   const [data, route, attention] = await Promise.all([
     read<CorrectionMonth>(mode, { action: "corrections", month }),
     read<CorrectionRoute>(mode, { action: "correctionRoute" }),
-    readAttentionItems(mode, "corrections"),
+    // Only this month has a month before it to open.
+    month === thisMonth ? readAttentionItems(mode, "corrections") : [],
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={correctionFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
@@ -113,7 +115,8 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
   const latest = date !== undefined && !openable ? data.applications.find((item) => item.date === date) : undefined
   if (latest) redirect(`/corrections?case=${latest.caseId}`)
 
-  return shell("/", "返回工作台", <PunchCorrections key={month} data={data} route={route} attention={attention}
+  return shell("/", "返回工作台", <PunchCorrections key={month} data={data} route={route}
+    waitingBefore={correctionsWaiting(attention, firstMonth)}
     initialDate={openable ? date : undefined} missingDate={date !== undefined && !openable ? date : undefined} />)
 }
 

@@ -13,7 +13,6 @@ import { TimeInput } from "@ui-sdk/react/time-input"
 import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { clock, dayLabel, monthLabel, shiftName, shiftTimes } from "../lib/attendance"
-import { correctionAttention, type CorrectionAttention } from "../lib/attention-items"
 import {
   correctionBounds, correctionEndLabels, correctionEnds, correctionProblems, correctionStatusLabels, correctionStatusTones,
   correctionTimeNote,
@@ -24,7 +23,6 @@ import {
 import type { ApprovalStep } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
 import { useRosterIdentity } from "./admin-identity-controls"
-import { AttentionItem, AttentionList } from "./attention-items"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import buttons from "./action-button.module.css"
@@ -66,14 +64,14 @@ async function postCorrection(body: CorrectionPost, identity: string): Promise<{
 }
 
 /**
- * One month of 補打卡 (this or last month) for the signed-in employee or the person an administrator switched to: what
- * waits in either month, the shifts with an end that can still be corrected, and the corrections sent for the month.
+ * One month of 補打卡 (this or last month) for the signed-in employee or the person an administrator switched to: the
+ * shifts with an end that can still be corrected, and the corrections sent for the month.
  */
-export function PunchCorrections({ data, route, attention, initialDate, missingDate }: {
+export function PunchCorrections({ data, route, waitingBefore, initialDate, missingDate }: {
   data: CorrectionMonth
   route: CorrectionRoute | CorrectionFailure
-  /** 待處理事項 of both months, whichever is shown. */
-  attention: CorrectionAttention[]
+  /** What the 關注標籤 of the home page card counts in the month before, named on 上個月. */
+  waitingBefore: number
   /** A listed shift whose application dialog opens on load. */
   initialDate?: string
   /** A date asked for that has nothing to correct and no application. */
@@ -108,12 +106,6 @@ export function PunchCorrections({ data, route, attention, initialDate, missingD
   return (
     <div ref={root} className={styles.layout}>
       <LoadingFeedback message={refreshing ? "正在更新補打卡…" : undefined} />
-      <AttentionList>
-        {attention.map((item) => (
-          <WaitingItem key={item.date} item={item} listed={listed.find((shift) => shift.date === item.date)} route={route}
-            onDone={refresh} />
-        ))}
-      </AttentionList>
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="corrections-month">
         <div className={styles.heroText}>
           <h2 id="corrections-month" className={styles.month}>{monthLabel(month)}</h2>
@@ -127,7 +119,7 @@ export function PunchCorrections({ data, route, attention, initialDate, missingD
       </section>
 
       <nav className={styles.toolbar} aria-label="月份">
-        <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
+        <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" waiting={waitingBefore} />
         <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
       </nav>
 
@@ -174,34 +166,6 @@ export function PunchCorrections({ data, route, attention, initialDate, missingD
   )
 }
 
-/**
- * A day of 待處理事項: a returned correction opens where it can be sent again; a day with a missing end opens its
- * application here, or in its own month when another is shown.
- */
-function WaitingItem({ item, listed, route, onDone }: {
-  item: CorrectionAttention
-  listed?: CorrectionShift
-  route: CorrectionRoute | CorrectionFailure
-  onDone(): void
-}) {
-  const { title, missing } = correctionAttention(item)
-  const day = dayLabel(item.date)
-  return (
-    <AttentionItem icon={item.caseId ? FilePen : Fingerprint} title={title} reason={item.reason}
-      badges={[...(item.caseId ? ["已退回"] : []), ...missing].map((label) => ({ label, tone: "issue" }))}
-      action={item.caseId
-        ? <Button className={buttons.basic} data-tone="primary" aria-label={`修改後重新送出，${day}的補打卡`}
-          render={<PortalLink href={`/corrections?case=${item.caseId}`} />}>
-          <FilePen size={18} aria-hidden="true" /><span>修改後重新送出</span>
-        </Button>
-        : listed ? <CorrectionDialog item={listed} route={route} onDone={onDone} />
-          : <Button className={buttons.basic} data-tone="primary" aria-label={`申請${day}的補打卡`}
-            render={<PortalLink href={`/corrections?date=${item.date}`} />}>
-            <Fingerprint size={18} aria-hidden="true" /><span>申請</span>
-          </Button>} />
-  )
-}
-
 function ApplicationItem({ item }: { item: CorrectionApplication }) {
   const asked = requestedEnds(item, item.date)
   return (
@@ -235,16 +199,23 @@ function requestedEnds(asked: { shift: CorrectionApplication["shift"]; inAt: str
   })
 }
 
-function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: "上個月" | "下個月" }) {
+function MonthLink({ month, enabled, label, waiting = 0 }: {
+  month: string
+  enabled: boolean
+  label: "上個月" | "下個月"
+  waiting?: number
+}) {
   const back = label === "上個月"
   const Icon = back ? ChevronLeft : ChevronRight
   const content = <>
     {back && <Icon size={20} aria-hidden="true" />}
     <span className={styles.navText}>{label}</span>
+    {waiting > 0 && <span className={styles.navCount}>{waiting}</span>}
     {!back && <Icon size={20} aria-hidden="true" />}
   </>
   return enabled
-    ? <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label}
+    ? <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral"
+      aria-label={waiting > 0 ? `${label} ${waiting} 件待處理` : label}
       render={<PortalLink href={`/corrections?month=${month}`} />}>{content}</Button>
     : <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label} disabled>{content}</Button>
 }
