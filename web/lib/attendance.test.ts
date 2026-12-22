@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay,
-  type AttendanceShift } from "./attendance"
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay,
+  type AttendanceShift, type ShiftBreak } from "./attendance"
 
 const work = (changes: Partial<AttendanceShift> = {}): AttendanceShift => ({
   kind: "work", code: "A", name: "A 班",
@@ -89,15 +89,15 @@ test("only real months from 2000 on are accepted", () => {
 test("calendar days mark each end of a judged shift", () => {
   assert.deepEqual(dayMarks(undefined, false), { kind: "none" })
   assert.deepEqual(dayMarks(day({ kind: "off", code: "R" }), false), { kind: "off" })
-  assert.deepEqual(dayMarks(day(work()), false), { kind: "shift", in: "ok", out: "ok" })
+  assert.deepEqual(dayMarks(day(work()), false), { kind: "shift", marks: ["ok", "ok"] })
   assert.deepEqual(dayMarks(day(work()), true), { kind: "code", code: "A" })
   const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }))
   assert.deepEqual(dayMarks(ahead, false), { kind: "code", code: "A" })
   assert.equal(daySummary(ahead, false), "A 班，尚未開始")
   const late = day(work({ in: { state: "late", at: "x", minutes: 3 }, out: { state: "missing" } }))
-  assert.deepEqual(dayMarks(late, false), { kind: "shift", in: "late", out: "missing" })
+  assert.deepEqual(dayMarks(late, false), { kind: "shift", marks: ["late", "missing"] })
   const open = day(work({ phase: "open", out: { state: "pending" } }))
-  assert.deepEqual(dayMarks(open, false), { kind: "shift", in: "ok", out: "pending" })
+  assert.deepEqual(dayMarks(open, false), { kind: "shift", marks: ["ok", "pending"] })
   const unmapped = day(work({ in: { state: "no_account" }, out: { state: "no_account" } }))
   assert.deepEqual(dayMarks(unmapped, false), { kind: "code", code: "A" })
   assert.deepEqual(dayMarks(day({ kind: "work" }), false), { kind: "code", code: "班" })
@@ -204,7 +204,7 @@ test("leave shows in the day's words, badges and marks", () => {
     [{ label: "正常", tone: "ok" }, { label: "請假 2 小時", tone: "neutral" }])
   assert.deepEqual(dayMarks(day(onLeave()), false), { kind: "leave" })
   assert.deepEqual(dayMarks(day(work({ leave: askedLeave })), false), { kind: "leave" })
-  assert.deepEqual(dayMarks(day(work({ leave: partLeave })), false), { kind: "shift", in: "ok", out: "ok" })
+  assert.deepEqual(dayMarks(day(work({ leave: partLeave })), false), { kind: "shift", marks: ["ok", "ok"] })
 })
 
 test("the month counts leave in hours and leaves shifts on leave throughout out of the shifts", () => {
@@ -227,4 +227,33 @@ test("長假 marks the days without a shift and leaves worked days to their own 
   assert.deepEqual(dayMarks(marked[3], false), { kind: "leave" })
   assert.equal(dayActions(marked[3], "2026-12-10", false, true).leave, "這天已核准長假。")
   assert.equal(summarize(marked).shifts, 0)
+})
+
+test("the ends around a break of 3 hours count, show and open for correction on their own", () => {
+  const split = (changes: Partial<AttendanceShift> = {}, item: Partial<ShiftBreak> = {}) => day(work({
+    breaks: [{ no: 1, start: "2026-12-09T12:00:00+08:00", end: "2026-12-09T15:00:00+08:00", phase: "closed",
+      out: { state: "ok", at: "2026-12-09T12:01:00+08:00" }, in: { state: "ok", at: "2026-12-09T14:58:00+08:00" }, ...item }],
+    ...changes,
+  }))
+  const correction = (target: AttendanceDay) => dayActions(target, "2026-12-09", false, true).correction
+  assert.deepEqual(shiftPoints(split().shift!, "2026-12-09").map(({ key, label }) => [key, label]),
+    [["in", "上班"], ["out1", "12:00 下班"], ["in1", "15:00 上班"], ["out", "下班"]])
+  assert.deepEqual(dayBadges(split(), false), [{ label: "正常", tone: "ok" }])
+  assert.deepEqual(dayMarks(split(), false), { kind: "shift", marks: ["ok", "ok", "ok", "ok"] })
+  assert.equal(correction(split()), "上下班打卡都正常，不需補打卡。")
+
+  const wrong = split({ in: { state: "late", at: "x", minutes: 3 } },
+    { out: { state: "missing" }, in: { state: "late", at: "x", minutes: 9 } })
+  assert.deepEqual(dayBadges(wrong, false).map((badge) => badge.label), ["遲到 3 分鐘", "缺 12:00 下班卡", "15:00 上班遲到 9 分鐘"])
+  assert.equal(daySummary(wrong, false), "A 班，上班遲到 3 分鐘，12:00 下班缺卡，15:00 上班遲到 9 分鐘，下班準時")
+  assert.deepEqual(summarize([wrong]), { shifts: 1, late: 2, early: 0, missing: 1, leaveMinutes: 0 })
+
+  // The clock-out before the break opens once its part is over, whatever the shift still has ahead.
+  const open = { phase: "open" as const, out: { state: "pending" as const } }
+  const early = { out: { state: "early" as const, at: "x", minutes: 5 }, in: { state: "pending" as const } }
+  assert.equal(correction(split(open, early)), null)
+  assert.equal(correction(split(open, { ...early, phase: "open" })), "上班遲到可隨時申請，其他問題在該段結束 30 分鐘後申請。")
+  assert.equal(correction(split(open, { out: { state: "missing", corrected: true }, in: { state: "pending", pendingCaseId: "4" } })), null)
+  // An end that leave took is not there to show.
+  assert.deepEqual(dayMarks(split({}, { in: undefined }), false), { kind: "shift", marks: ["ok", "ok", "ok"] })
 })

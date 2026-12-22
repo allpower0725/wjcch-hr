@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
+import { Fragment, useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
@@ -12,13 +12,15 @@ import { Textarea } from "@ui-sdk/react/textarea"
 import { TimeInput } from "@ui-sdk/react/time-input"
 import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
-import { clock, dayLabel, monthLabel, shiftName, shiftTimes } from "../lib/attendance"
 import {
-  correctionBounds, correctionEndLabels, correctionEnds, correctionProblems, correctionStatusLabels, correctionStatusTones,
-  correctionTimeNote,
-  judgedEnd, requestedEnd, resolveCorrectionTime, taipeiClock, trimCorrectionReason, type CorrectionApplication,
-  type CorrectionCase, type CorrectionEnd, type CorrectionFailure, type CorrectionInput, type CorrectionMonth, type CorrectionPost,
-  type CorrectionRequestBody, type CorrectionRoute, type CorrectionShift,
+  clock, dayLabel, monthLabel, pointSide, shiftName, shiftPoints, shiftTimes, type AttendanceShift, type ShiftPoint,
+} from "../lib/attendance"
+import {
+  askedEnds, correctionEnds, correctionProblems, correctionStatusLabels, correctionStatusTones, correctionTimeNote, endsText,
+  judgedEnds, judgedPoint, postedTimes, requestedEnds, resolveCorrectionEnd, taipeiClock, trimCorrectionReason,
+  type CorrectionApplication, type CorrectionCase, type CorrectionEnd, type CorrectionFailure, type CorrectionInput,
+  type CorrectionMonth, type CorrectionPost, type CorrectionRequestBody, type CorrectionRoute, type CorrectionShift,
+  type CorrectionTimes,
 } from "../lib/punch-correction"
 import type { ApprovalStep } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
@@ -33,7 +35,6 @@ import styles from "./punch-corrections.module.css"
 
 gsap.registerPlugin(useGSAP)
 
-const ends = ["in", "out"] as const
 const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
 const unavailable = "無法確認補打卡是否已處理，請重新載入查看後再試。"
 
@@ -113,7 +114,7 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
             <div data-stat><dt>需補打卡</dt><dd><span className={styles.big}>{listed.length}</span> 班</dd></div>
             <div data-stat><dt>簽核中</dt><dd><span className={styles.big}>{pending}</span> 件</dd></div>
           </dl>
-          <p className={styles.breakdown} data-stat>可申請本月與上個月的補打卡。上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。</p>
+          <p className={styles.breakdown} data-stat>可申請本月與上個月的補打卡。上班遲到可隨時申請，其他問題在該段上班時間結束 30 分鐘後申請。</p>
         </div>
         <CorrectionArt className={styles.art} />
       </section>
@@ -176,7 +177,7 @@ function ApplicationItem({ item }: { item: CorrectionApplication }) {
         <ul className={styles.badges}>
           <li className={styles.badge} data-tone={correctionStatusTones[item.status]}>{correctionStatusLabels[item.status]}</li>
         </ul>
-        <p className={styles.itemMeta}>{asked.join("、")}</p>
+        <p className={styles.itemMeta}><Ends texts={asked} separator="、" /></p>
         <p className={styles.itemMeta}>送出 <time dateTime={item.submittedAt}>{timestamp.format(new Date(item.submittedAt))}</time>
           {item.status === "submitted" && item.assignee && ` · 目前簽核人 ${item.assignee}`}</p>
         {item.blockReason && item.status === "submitted" && <p className={styles.warning}>{item.blockReason}</p>}
@@ -189,14 +190,6 @@ function ApplicationItem({ item }: { item: CorrectionApplication }) {
       </div>
     </li>
   )
-}
-
-/** 上班 07:06 → 06:58 for each end a correction asks for. */
-function requestedEnds(asked: { shift: CorrectionApplication["shift"]; inAt: string | null; outAt: string | null }, date: string) {
-  return ends.flatMap((end) => {
-    const at = end === "in" ? asked.inAt : asked.outAt
-    return at ? [requestedEnd(end, asked.shift[end], at, date)] : []
-  })
 }
 
 function MonthLink({ month, enabled, label, waiting = 0 }: {
@@ -243,7 +236,7 @@ function CorrectionArt({ className }: { className?: string }) {
   )
 }
 
-type Previous = { caseId: string; inAt: string | null; outAt: string | null; reason: string }
+type Previous = CorrectionTimes & { caseId: string; reason: string }
 
 /** The application dialog for one shift, opened from its 申請 button, or 修改後重新送出 when previous is a returned case. */
 export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone }: {
@@ -307,13 +300,25 @@ export function Done({ title, text }: { title: string; text: string }) {
 }
 
 /** Why an end of the shift cannot be ticked. */
-function endBlock(item: CorrectionShift, end: CorrectionEnd) {
-  const point = item.shift[end]
-  if (item.pending[end]) return "補打卡簽核中"
-  if (point?.corrected) return "已核准補打卡"
-  if (point && (point.state === "pending" || point.state === "syncing"
-    || (end === "out" && point.state === "early" && item.shift.phase !== "closed"))) return "班次結束 30 分鐘後才能申請"
+function endBlock(item: CorrectionShift, { key, side, point, phase }: ShiftPoint) {
+  if (item.pending[key]) return "補打卡簽核中"
+  if (point.corrected) return "已核准補打卡"
+  if (point.state === "pending" || point.state === "syncing" || (side === "out" && point.state === "early" && phase !== "closed")) {
+    return key === "in" || key === "out" ? "班次結束 30 分鐘後才能申請" : "該段結束 30 分鐘後才能申請"
+  }
   return "不需補打卡"
+}
+
+/** Ends in a row; a line breaks between two of them before it breaks within one. */
+export const Ends = ({ texts, separator }: { texts: string[]; separator: string }) => texts.map((text, index) =>
+  <Fragment key={text}><span className={styles.end}>{text}{index < texts.length - 1 && separator.trimEnd()}</span>{separator.endsWith(" ") && " "}</Fragment>)
+
+/** When the roster has an end of the shift, as the time the form starts from. */
+function scheduledTime(end: CorrectionEnd, shift: AttendanceShift) {
+  const side = pointSide(end)
+  const item = shift.breaks?.find(({ no }) => `${side}${no}` === end)
+  const at = item ? (side === "in" ? item.end : item.start) : side === "in" ? shift.start : shift.end
+  return at ? taipeiClock(at) : null
 }
 
 function CorrectionForm({ item, route, previous, sending, setSending, onSent }: {
@@ -327,31 +332,34 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
   const identity = useRosterIdentity()
   const id = useId()
   const { date, shift } = item
-  const [initial] = useState<CorrectionInput>(() => ({
-    in: item.apply.includes("in") && (!previous || previous.inAt !== null),
-    out: item.apply.includes("out") && (!previous || previous.outAt !== null),
-    inTime: previous?.inAt ? taipeiClock(previous.inAt) : shift.start ? taipeiClock(shift.start) : null,
-    outTime: previous?.outAt ? taipeiClock(previous.outAt) : shift.end ? taipeiClock(shift.end) : null,
-    reason: previous?.reason ?? "",
-  }))
+  const points = shiftPoints(shift, date)
+  const [initial] = useState<CorrectionInput>(() => {
+    const before = previous && askedEnds(previous, date)
+    return {
+      ends: Object.fromEntries(item.apply.map((end) => {
+        const at = before?.find((entry) => entry.end === end)?.at
+        return [end, { on: !before || at !== undefined, time: at ? taipeiClock(at) : scheduledTime(end, shift) }]
+      })),
+      reason: previous?.reason ?? "",
+    }
+  })
   const [values, setValues] = useState(initial)
   const [touched, setTouched] = useState<Partial<Record<"ends" | CorrectionEnd | "reason", boolean>>>({})
   const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState("")
   const fields = useRef<HTMLDivElement>(null)
   const formError = useRef<HTMLParagraphElement>(null)
-  const bounds = correctionBounds(shift)
-  const problems = correctionProblems(values, shift, new Date())
+  const problems = correctionProblems(values, item, new Date())
   const shown = (key: keyof typeof problems) => (attempted || touched[key]) ? problems[key] : undefined
   const dirty = JSON.stringify(values) !== JSON.stringify(initial)
   const resolved = (end: CorrectionEnd) => {
-    const time = end === "in" ? values.inTime : values.outTime
-    return values[end] && time ? resolveCorrectionTime(time, bounds[end], end === "in" ? "first" : "last") : null
+    const value = values.ends[end]
+    return value?.on && value.time ? resolveCorrectionEnd(end, value.time, shift) : null
   }
 
-  function change(next: Partial<CorrectionInput>, touch: keyof typeof touched) {
-    setValues((now) => ({ ...now, ...next }))
-    setTouched((now) => ({ ...now, [touch]: true }))
+  function change(end: CorrectionEnd, next: { on: boolean } | { time: string | null }) {
+    setValues((now) => ({ ...now, ends: { ...now.ends, [end]: { on: false, time: null, ...now.ends[end], ...next } } }))
+    setTouched((now) => ({ ...now, ["on" in next ? "ends" : end]: true }))
     setError("")
   }
 
@@ -372,10 +380,12 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
       focusFirstProblem()
       return
     }
-    const inAt = resolved("in")
-    const outAt = resolved("out")
+    const asked = points.flatMap(({ key, label }) => {
+      const at = resolved(key)
+      return at ? [{ end: key, label, at }] : []
+    })
     const body: CorrectionPost = {
-      action: "correctionSubmit", date, ...(inAt && { inAt }), ...(outAt && { outAt }),
+      action: "correctionSubmit", date, ...postedTimes(asked),
       reason: trimCorrectionReason(values.reason), ...(previous && { previousCaseId: previous.caseId }),
     }
     setSending(true)
@@ -386,16 +396,16 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
       requestAnimationFrame(() => formError.current?.focus())
       return
     }
-    const asked = ends.filter((end) => body[end === "in" ? "inAt" : "outAt"]).map((end) => correctionEndLabels[end]).join("與")
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    onSent(result.caseId, `${dayLabel(date)}的${asked}補打卡已送出${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+    onSent(result.caseId, `${dayLabel(date)}的${endsText(asked.map(({ label }) => label))}補打卡已送出${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
   }
 
   return <>
     <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "申請補打卡"}</DialogTitle>
     <DialogDescription render={<div />} className={styles.context}>
       <p>{dayLabel(date)} {shiftName(shift)} {shiftTimes(shift, date).join("、")}</p>
-      <p>{ends.map((end) => judgedEnd(end, shift[end], date)).join(" · ")}</p>
+      {/* The rows below say how each end was judged; four or more of them in a line read as one long sentence. */}
+      {!shift.breaks && <p>{judgedEnds(shift, date).join(" · ")}</p>}
     </DialogDescription>
     <form className={draft.form} method="post" action="/api/corrections" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
@@ -404,30 +414,29 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
         <fieldset className={styles.ends} data-problem={shown("ends") ? "" : undefined}
           aria-describedby={shown("ends") ? `${id}-ends` : undefined}>
           <legend className="sr-only">要補打卡的上班或下班</legend>
-          {ends.map((end) => {
+          {points.map((entry) => {
+            const { key: end, label: name, point } = entry
             const can = item.apply.includes(end)
-            const checked = values[end]
+            const checked = values.ends[end]?.on ?? false
             const problem = checked ? shown(end) : undefined
             const at = resolved(end)
             const note = at ? correctionTimeNote(at, date) : ""
-            const name = correctionEndLabels[end]
-            const timeKey = end === "in" ? "inTime" : "outTime"
             return <div key={end} className={styles.endRow} data-invalid={problem ? "" : undefined} data-problem={problem ? "" : undefined}>
               <label className={styles.check}>
                 <Checkbox name={end} checked={checked} disabled={!can} aria-describedby={`${id}-${end}-judged`}
-                  onCheckedChange={(next) => change({ [end]: next === true }, "ends")}>
+                  onCheckedChange={(next) => change(end, { on: next === true })}>
                   <CheckboxIndicator><Check size={16} aria-hidden="true" /></CheckboxIndicator>
                 </Checkbox>
                 <span>{name}</span>
               </label>
               <p id={`${id}-${end}-judged`} className={styles.judged}>
-                原判定 {judgedEnd(end, shift[end], date).slice(name.length + 1)}{!can && ` · ${endBlock(item, end)}`}
+                原判定 {judgedPoint(point, date)}{!can && ` · ${endBlock(item, entry)}`}
               </p>
-              {can && checked && <Field name={timeKey} invalid={problem ? true : undefined} className={shared.field}>
+              {can && checked && <Field name={`${end}Time`} invalid={problem ? true : undefined} className={shared.field}>
                 <div className={styles.timeLine}>
                   <TimeInput className={`${draft.note} ${styles.time}`} locale="zh-TW" hourCycle={24} required
                     aria-label={`${name}時間`} aria-describedby={note ? `${id}-${end}-note` : undefined}
-                    value={values[timeKey]} onValueChange={(value) => change({ [timeKey]: value }, end)} />
+                    value={values.ends[end]?.time ?? null} onValueChange={(value) => change(end, { time: value })} />
                   <span className="required-mark" aria-hidden="true">*</span>
                   {note && <span id={`${id}-${end}-note`} className={styles.dayNote}>{note}</span>}
                 </div>
@@ -493,9 +502,9 @@ export function CorrectionContent({ correction }: { correction: CorrectionReques
   return (
     <dl className={styles.facts}>
       <div><dt>班次</dt><dd>{dayLabel(date)} {shiftName(shift)} {shiftTimes(shift, date).join("、")}</dd></div>
-      <div><dt>送出時判定</dt><dd>{ends.map((end) => judgedEnd(end, shift[end], date)).join(" · ")}</dd></div>
+      <div><dt>送出時判定</dt><dd><Ends texts={judgedEnds(shift, date)} separator=" · " /></dd></div>
       <div><dt>當天打卡</dt><dd>{punches.length ? punches.map((punch) => clock(punch.at, date)).join("、") : "沒有打卡"}</dd></div>
-      <div><dt>申請補打卡</dt><dd>{asked.join("、")}</dd></div>
+      <div><dt>申請補打卡</dt><dd><Ends texts={asked} separator="、" /></dd></div>
       <div><dt>原因</dt><dd>{reason}</dd></div>
     </dl>
   )
@@ -517,7 +526,7 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
       <LoadingFeedback message={moving ? "正在開啟補打卡申請…" : undefined} />
       {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} onDone={() => startMove(() => router.refresh())} />}
       {detail.canResubmit && current && <CorrectionDialog item={current} route={route}
-        previous={{ caseId: detail.caseId, inAt: correction.inAt, outAt: correction.outAt, reason: correction.reason }}
+        previous={{ ...correction, caseId: detail.caseId }}
         onDone={(caseId) => startMove(() => router.push(`/corrections?case=${caseId}`))} />}
       {detail.canResubmit && !current && <>
         <Button className={buttons.basic} data-tone="primary" disabled focusableWhenDisabled aria-describedby="resubmit-block">

@@ -20,6 +20,19 @@ export type AttendanceEndpoint = {
 /** upcoming: before the start; open: until 30 minutes after the end; syncing: a device has not reported since. */
 export type ShiftPhase = "upcoming" | "open" | "syncing" | "closed"
 
+/**
+ * A break of 3 hours or more inside the shift, with the clock-out before it and the clock-in after it. phase: where the part
+ * of the shift before it stands. An end taken by leave is left out.
+ */
+export type ShiftBreak = {
+  no: number
+  start: string
+  end: string
+  phase?: ShiftPhase
+  out?: AttendanceEndpoint
+  in?: AttendanceEndpoint
+}
+
 export type AttendanceShift = {
   kind: "work" | "off"
   code?: string
@@ -30,6 +43,7 @@ export type AttendanceShift = {
   phase?: ShiftPhase
   in?: AttendanceEndpoint
   out?: AttendanceEndpoint
+  breaks?: ShiftBreak[]
   leave?: ShiftLeave
 }
 
@@ -132,6 +146,41 @@ export function shiftName(shift: AttendanceShift) {
   return shift.name ?? shift.code ?? (shift.kind === "off" ? "休假" : "班次")
 }
 
+/** An end of a shift: its clock-in and clock-out, and out1 and in1 around its first break, out2 and in2 around the next. */
+export type PointKey = "in" | "out" | `in${number}` | `out${number}`
+
+export const pointSide = (key: PointKey) => key.startsWith("in") ? "in" : "out"
+
+/** 上班, 下班, or 12:00 下班 and 次日 03:00 上班 around a break, by when it starts and ends on the roster. */
+export function pointLabel(key: PointKey, shift: Pick<AttendanceShift, "breaks">, workDate: string) {
+  const side = pointSide(key)
+  const name = side === "in" ? "上班" : "下班"
+  const item = shift.breaks?.find((entry) => `${side}${entry.no}` === key)
+  return item ? `${clock(side === "in" ? item.end : item.start, workDate)} ${name}` : name
+}
+
+/** 缺上班卡, 缺 12:00 下班卡 */
+function missingLabel(key: PointKey, shift: Pick<AttendanceShift, "breaks">, workDate: string) {
+  const label = pointLabel(key, shift, workDate)
+  return `缺${label.includes(" ") ? " " : ""}${label}卡`
+}
+
+/** phase: where the part of the shift the end belongs to stands, for a clock-out. */
+export type ShiftPoint = { key: PointKey; side: "in" | "out"; label: string; point: AttendanceEndpoint; phase?: ShiftPhase }
+
+/** Every end the shift is judged by, in order of time; none without a clock-in and a clock-out. */
+export function shiftPoints(shift: AttendanceShift, workDate: string): ShiftPoint[] {
+  if (!shift.in || !shift.out) return []
+  const entry = (key: PointKey, point: AttendanceEndpoint | undefined, phase?: ShiftPhase): ShiftPoint[] =>
+    point ? [{ key, side: pointSide(key), label: pointLabel(key, shift, workDate), point, phase }] : []
+  return [
+    ...entry("in", shift.in, shift.phase),
+    ...(shift.breaks ?? []).flatMap((item) =>
+      [...entry(`out${item.no}`, item.out, item.phase), ...entry(`in${item.no}`, item.in)]),
+    ...entry("out", shift.out, shift.phase),
+  ]
+}
+
 const endpointText: Record<EndpointState, string> = {
   ok: "準時", late: "遲到", early: "早退", pending: "尚未打卡", syncing: "打卡資料同步中", missing: "缺卡",
   no_account: "未設定打卡帳號",
@@ -154,17 +203,21 @@ export function endpointTone(endpoint: AttendanceEndpoint): Tone {
 
 export type DayIssue = "late" | "early" | "missing_in" | "missing_out"
 
-/** Problems a day still has: late arrival, early leave or missing punches. A shift on leave throughout has none. */
-export function dayIssues(day: AttendanceDay): DayIssue[] {
+function dayProblems(day: AttendanceDay): (ShiftPoint & { issue: DayIssue })[] {
   const shift = day.shift
-  if (!shift?.in || !shift.out || onLeaveThroughout(shift)) return []
-  const issues: DayIssue[] = []
-  if (shift.in.state === "late") issues.push("late")
-  if (shift.in.state === "missing") issues.push("missing_in")
-  if (shift.out.state === "early") issues.push("early")
-  if (shift.out.state === "missing") issues.push("missing_out")
-  return issues
+  if (!shift || onLeaveThroughout(shift)) return []
+  return shiftPoints(shift, day.date).flatMap((item): (ShiftPoint & { issue: DayIssue })[] => {
+    const { state } = item.point
+    if (state === "missing") return [{ ...item, issue: `missing_${item.side}` }]
+    return state === "late" || state === "early" ? [{ ...item, issue: state }] : []
+  })
 }
+
+/**
+ * Problems a day still has, one for each end: late arrival, early leave or missing punches. A shift on leave throughout has
+ * none.
+ */
+export const dayIssues = (day: AttendanceDay): DayIssue[] => dayProblems(day).map(({ issue }) => issue)
 
 export const hasIssue = (day: AttendanceDay) => dayIssues(day).length > 0
 
@@ -189,13 +242,13 @@ function shiftBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   const shift = day.shift!
   if (exempt) return [{ label: "免打卡", tone: "neutral" }]
   if (!shift.in || !shift.out) return [{ label: "未設定時段", tone: "neutral" }]
-  const issues = dayIssues(day)
-  if (issues.length) {
-    const labels: Record<DayIssue, string> = {
-      late: `遲到 ${shift.in.minutes} 分鐘`, early: `早退 ${shift.out.minutes} 分鐘`,
-      missing_in: "缺上班卡", missing_out: "缺下班卡",
-    }
-    return issues.map((issue) => ({ label: labels[issue], tone: "issue" }))
+  const problems = dayProblems(day)
+  if (problems.length) {
+    return problems.map(({ key, label, point }) => ({
+      label: point.state === "missing" ? missingLabel(key, shift, day.date)
+        : key === "in" || key === "out" ? endpointLabel(point) : label + endpointLabel(point),
+      tone: "issue",
+    }))
   }
   if (shift.in.state === "no_account") return [{ label: "未設定打卡帳號", tone: "notice" }]
   switch (shift.phase) {
@@ -206,10 +259,10 @@ function shiftBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   }
 }
 
-/** How the calendar marks one end of a shift; an end without a mark shows nothing. */
+/** How the calendar marks one end of a shift. */
 export type CalendarMark = "ok" | "late" | "early" | "missing" | "pending" | "syncing"
 export type DayMarks = { kind: "none" } | { kind: "off" } | { kind: "leave" } | { kind: "code"; code: string }
-  | { kind: "shift"; in?: CalendarMark; out?: CalendarMark }
+  | { kind: "shift"; marks: CalendarMark[] }
 
 const markOf: Partial<Record<EndpointState, CalendarMark>> = {
   ok: "ok", late: "late", early: "early", missing: "missing", pending: "pending", syncing: "syncing",
@@ -228,8 +281,8 @@ export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMa
   if (onLeaveThroughout(shift)) return { kind: "leave" }
   const code = { kind: "code", code: shift.code ?? "班" } as const
   if (exempt || shift.phase === "upcoming" || !shift.in || !shift.out) return code
-  const marks = { in: markOf[shift.in.state], out: markOf[shift.out.state] }
-  return marks.in || marks.out ? { kind: "shift", ...marks } : code
+  const marks = shiftPoints(shift, day.date).flatMap(({ point }) => markOf[point.state] ?? [])
+  return marks.length ? { kind: "shift", marks } : code
 }
 
 /**
@@ -247,15 +300,15 @@ export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   if (approved?.whole) return `${name}，${leaveName(approved)}${formatLeaveHours(approved.minutes)}`
   if (pending?.whole) return `${name}，請假簽核中`
   const taken = (approved ? `，請假 ${formatLeaveHours(approved.minutes)}` : "") + (pending ? "，請假簽核中" : "")
-  return shiftSummary(shift, name, exempt) + taken
+  return shiftSummary(shift, day.date, name, exempt) + taken
 }
 
-function shiftSummary(shift: AttendanceShift, name: string, exempt: boolean) {
+function shiftSummary(shift: AttendanceShift, workDate: string, name: string, exempt: boolean) {
   if (exempt) return `${name}，免打卡`
   if (!shift.in || !shift.out) return `${name}，未設定時段`
   if (shift.phase === "upcoming") return `${name}，尚未開始`
-  const said = (point: AttendanceEndpoint) => endpointLabel(point) + (point.corrected ? "（補打卡）" : "")
-  return `${name}，上班${said(shift.in)}，下班${said(shift.out)}`
+  return [name, ...shiftPoints(shift, workDate).map(({ label, point }) =>
+    label + endpointLabel(point) + (point.corrected ? "（補打卡）" : ""))].join("，")
 }
 
 export type AttendanceAction = "correction" | "leave"
@@ -275,9 +328,9 @@ function leaveStart(today: string) {
 
 /**
  * Why each request cannot be made for a day, or null when it can. A punch correction: within this and last month, for a
- * late clock-in as soon as it shows, for other problems once the shift has closed and synced, and for a day with a
- * correction being approved, where the 補打卡 page shows the case and the other end; never for a shift on leave
- * throughout. Leave on a work day of an effective roster from 7 days back on.
+ * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
+ * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
+ * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean):
   Record<AttendanceAction, string | null> {
@@ -290,14 +343,15 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (!shift.in || !shift.out) return "班次沒有時段，無法比對打卡。"
     if (!hasAccount || shift.in.state === "no_account") return "尚未設定打卡帳號，請洽系統管理者。"
     if (day.date < correctionStart(today)) return "只能申請本月與上個月的補打卡。"
-    const { in: clockIn, out: clockOut } = shift
-    if (clockIn.pendingCaseId || clockOut.pendingCaseId) return null
-    if (!clockIn.corrected && (clockIn.state === "late" || clockIn.state === "missing")) return null
+    const points = shiftPoints(shift, day.date)
+    if (points.some(({ point }) => point.pendingCaseId)) return null
+    if (points.some(({ side, point, phase }) => !point.corrected
+      && (side === "in" ? point.state === "late" || point.state === "missing"
+        : phase === "closed" && (point.state === "early" || point.state === "missing")))) return null
     if (shift.phase === "upcoming") return "班次結束 30 分鐘後才能申請。"
-    if (shift.phase === "open") return "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。"
+    if (shift.phase === "open") return `上班遲到可隨時申請，其他問題在${shift.breaks ? "該段" : "班次"}結束 30 分鐘後申請。`
     if (shift.phase === "syncing") return "打卡資料同步中，同步完成後才能申請。"
-    if (!clockOut.corrected && (clockOut.state === "early" || clockOut.state === "missing")) return null
-    return clockIn.corrected || clockOut.corrected ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
+    return points.some(({ point }) => point.corrected) ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
   })()
   const leave = day.longLeave ? "這天已核准長假。" : !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
     : day.date < leaveStart(today) ? "只能補申請 7 天內的請假。" : null

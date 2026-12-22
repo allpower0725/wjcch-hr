@@ -7,8 +7,8 @@ from psycopg.types.json import Jsonb
 
 from test_employee_maintenance import WEB_ROLES, department, employee, hospital, isolated_db, make_admin, sign_in, token_hash
 from test_leave_requests import approve_all, leave, leave_row
-from test_my_attendance import TAIPEI, at
-from test_punch_corrections import Days, Org, review, stamp, submit
+from test_my_attendance import TAIPEI, at, when
+from test_punch_corrections import Days, Org, last_month_day, review, split_day, stamp, submit
 import test_profile_changes as profile
 from test_shift_swaps import covers, swap_submit, today, whole
 
@@ -149,6 +149,22 @@ def test_corrections_are_listed_with_the_missing_ends_and_the_reason(isolated_db
 
 
 # --- 請假/調班 ----------------------------------------------------------------------------------------------------------
+
+def test_corrections_name_the_missing_ends_around_a_break(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    day = last_month_day(12)
+    split_day(org, day, (7, 55), (19, 1))
+    item = items(conn, org.staff, "corrections")[0]
+    assert (count(conn, org.staff, "corrections"), item["missing"]) == (1, ["out1", "in1"])
+    assert [(entry["no"], when(entry["start"]), when(entry["end"])) for entry in item["shift"]["breaks"]] == [
+        (1, at(day, 12), at(day, 15))]
+    assert set(item["shift"]["breaks"][0]) == {"no", "start", "end"}
+    submit(conn, org.staff, day, breaks=[{"no": 1, "outAt": stamp(at(day, 12))}])
+    assert items(conn, org.staff, "corrections")[0]["missing"] == ["in1"]
+    submit(conn, org.staff, day, breaks=[{"no": 1, "inAt": stamp(at(day, 15))}])
+    assert count(conn, org.staff, "corrections") == 0
+
 
 def test_leave_counts_confirmations_and_returned_requests(isolated_db):
     conn = isolated_db

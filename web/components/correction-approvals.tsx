@@ -1,13 +1,13 @@
 import { ClipboardCheck, Fingerprint } from "lucide-react"
 import { dayLabel, shiftName } from "../lib/attendance"
 import {
-  correctionEndLabels, correctionStatusLabels, correctionStatusTones, requestedEnd, type ApprovalInbox, type CorrectionCard,
+  askedEnds, correctionStatusLabels, correctionStatusTones, endsText, requestedEnds, type ApprovalInbox, type CorrectionCard,
   type CorrectionCase,
 } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList } from "./approval-card-list"
-import { CorrectionContent } from "./punch-corrections"
+import { CorrectionContent, Ends } from "./punch-corrections"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
@@ -20,12 +20,6 @@ const descriptions = {
   return: "退回後，申請人可以修改後重新送出，申請的上下班也會重新列入需補打卡的班次。",
   reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
 }
-
-const asked = (card: Pick<CorrectionCard, "shift" | "inAt" | "outAt" | "date">) =>
-  (["in", "out"] as const).flatMap((end) => {
-    const at = end === "in" ? card.inAt : card.outAt
-    return at ? [requestedEnd(end, card.shift[end], at, card.date)] : []
-  })
 
 /** 主管簽核's punch corrections: the cases waiting on the viewer, the notices delivered and what they handled lately. */
 export function CorrectionApprovals({ inbox }: { inbox: ApprovalInbox }) {
@@ -44,7 +38,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
     title: `${card.applicant} ${card.employeeNo} · ${card.unit}`,
     badges: status ? [{ label: correctionStatusLabels[card.status], tone: correctionStatusTones[card.status] }] : undefined,
     meta: [
-      `${dayLabel(card.date)} ${shiftName(card.shift)} · ${asked(card).join("、")}`,
+      <>{dayLabel(card.date)} {shiftName(card.shift)} · <Ends texts={requestedEnds(card, card.date)} separator="、" /></>,
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
     warning: card.status === "submitted" ? card.blockReason : null,
@@ -54,8 +48,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
 /** One punch correction as someone on its route sees it, with the review actions when it is their turn. */
 export function CorrectionReviewCase({ detail }: { detail: CorrectionCase }) {
   const { caseId, position, correction, applicant } = detail
-  const subject = `${applicant.name} ${dayLabel(correction.date)}的${(["in", "out"] as const)
-    .filter((end) => (end === "in" ? correction.inAt : correction.outAt)).map((end) => correctionEndLabels[end]).join("與")}補打卡`
+  const subject = `${applicant.name} ${dayLabel(correction.date)}的${endsText(askedEnds(correction, correction.date).map(({ label }) => label))}補打卡`
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>

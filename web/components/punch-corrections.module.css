@@ -339,6 +339,10 @@
   color: var(--muted);
 }
 
+.end {
+  display: inline-block;
+}
+
 .judged {
   margin: 0;
   color: var(--muted);

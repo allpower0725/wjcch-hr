@@ -2,6 +2,7 @@ import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
 import { cancelPeriods } from "./leave-cancellation"
 import { formatLeaveHours, leaveTypeLabels, longLeaveDates, longLeaveRangeLabel, type LeaveType } from "./leave-request"
 import { profileSectionLabels, type ProfileSection } from "./profile-change"
+import { askedEnds, type CorrectionBreak } from "./punch-correction"
 import { rosterDateLabel } from "./roster-calendar"
 import { dayLabelText } from "./shift-swap"
 
@@ -96,9 +97,10 @@ function factsOf(item: EmailItem): string[] {
       const shift = details.shift as AttendanceShift | null | undefined
       const facts = !date ? [] : [shift ? `${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim()
         : rosterDateLabel(date)]
-      if (text(details.inAt)) facts.push(`補上班 ${taipeiStamp(text(details.inAt)).slice(11)}`)
-      if (text(details.outAt)) facts.push(`補下班 ${taipeiStamp(text(details.outAt)).slice(11)}`)
-      return facts
+      const asked = askedEnds({ shift: shift ?? { kind: "work" }, inAt: text(details.inAt) || null, outAt: text(details.outAt) || null,
+        breaks: details.breaks as CorrectionBreak[] | undefined }, date)
+      return [...facts, ...asked.map(({ label, at }) => label.includes(" ") ? `補 ${label}卡 ${taipeiStamp(at).slice(11)}`
+        : `補${label} ${taipeiStamp(at).slice(11)}`)]
     }
     case "leave": {
       const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`,

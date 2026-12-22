@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 from test_employee_maintenance import (
     WEB_ROLES, assign, department, hospital, isolated_db, make_admin, sign_in, token_hash,
 )
-from test_my_attendance import TAIPEI, Ward, at, attendance, by_date, minute_now, roles, when
+from test_my_attendance import TAIPEI, Ward, at, attendance, breaks, by_date, judge_breaks_from, minute_now, roles, when
 from test_punch_roster_check import check
 
 
@@ -506,6 +506,137 @@ def test_attendance_uses_the_approved_correction(isolated_db):
     assert roles(day_) == [("extra", at(day, 8, 6))]
 
 
+def split_day(org, day, *punches):
+    """08:00–12:00 and 15:00–19:00 on a day of last month, three hours apart, with punches as (hour, minute)."""
+    judge_breaks_from(org.conn, last_month())
+    org.ward.shift(org.staff, day, (at(day, 8), at(day, 12)), (at(day, 15), at(day, 19)))
+    for hour, minute in punches:
+        org.ward.punch(org.staff, at(day, hour, minute))
+
+
+def test_corrects_the_ends_around_a_break(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    day = last_month_day(12)
+    split_day(org, day, (7, 55), (15, 20), (19, 1))
+    month = corrections(conn, org.staff, last_month())
+    assert listed(month) == [(day.isoformat(), ["out1", "in1"], {})]
+
+    def around(out=None, in_=None, no=1):
+        return [{"no": no, **({"outAt": stamp(out)} if out else {}), **({"inAt": stamp(in_)} if in_ else {})}]
+
+    def failed(message, status=422, **fields):
+        assert submit(conn, org.staff, day, **fields) == {"status": status, "error": message}
+
+    failed("請選擇要補打卡的上班或下班。", breaks=[])
+    for wrong in ({}, "1", [1], [{"no": 1}], [{"no": 0, "outAt": "2026-11-12T12:00"}], [{"no": 1, "outAt": "12:00"}],
+                  around(at(day, 12)) * 2, [{"outAt": "2026-11-12T12:00"}]):
+        failed("請檢查補打卡時間。", breaks=wrong)
+    failed("這一端沒有需要補打卡的問題。", breaks=around(at(day, 12), no=2))
+    failed("這一端沒有需要補打卡的問題。", breaks=around(at(day, 12)), outAt=stamp(at(day, 19)))
+    # The clock-out belongs between the start of its part and the next one's, the clock-in from the break to the end.
+    outside = "補打卡時間超出該次上班或下班可申請的範圍。"
+    failed(outside, breaks=around(at(day, 8)))
+    failed(outside, breaks=around(at(day, 15, 1)))
+    failed(outside, breaks=around(in_=at(day, 11, 59)))
+    failed(outside, breaks=around(in_=at(day, 19)))
+    failed("補打卡時間要依上下班的先後順序。", breaks=around(at(day, 14, 0), at(day, 13, 30)))
+
+    first = submit(conn, org.staff, day, breaks=around(at(day, 12, 1)))["caseId"]
+    assert listed(corrections(conn, org.staff, last_month())) == [(day.isoformat(), ["in1"], {"out1": first})]
+    failed("這一端已有簽核中的申請。", status=409, breaks=around(at(day, 12, 2)))
+    second = submit(conn, org.staff, day, breaks=around(in_=at(day, 14, 58)))["caseId"]
+    assert listed(corrections(conn, org.staff, last_month())) == []
+    application = corrections(conn, org.staff, last_month())["applications"][1]
+    assert (application["caseId"], application["inAt"], application["outAt"]) == (first, None, None)
+    asked = [(item["no"], when(item["start"]), when(item["end"]), when(item["outAt"]), when(item["inAt"]))
+             for item in application["breaks"]]
+    assert asked == [(1, at(day, 12), at(day, 15), at(day, 12, 1), None)]
+    assert detail(conn, org.staff, first)["correction"]["breaks"] == application["breaks"]
+    card = inbox(conn, org.head)["waiting"][0]
+    assert (card["caseId"], card["breaks"]) == (first, application["breaks"])
+
+    shift = by_date(attendance(conn, org.staff, day, day))[day]["shift"]
+    assert shift["breaks"][0]["out"] == {"state": "missing", "pendingCaseId": first}
+    assert shift["breaks"][0]["in"]["pendingCaseId"] == second
+    for case in (first, second):
+        decide(conn, org.head, case, "approve", 1)
+        decide(conn, org.chief, case, "approve", 2, hospital_action="notify")
+    day_ = by_date(attendance(conn, org.staff, day, day))[day]
+    assert breaks(day_) == [(1, at(day, 12), at(day, 15), ("ok", at(day, 12, 1), None), ("ok", at(day, 14, 58), None))]
+    clock_in = day_["shift"]["breaks"][0]["in"]
+    assert (clock_in["corrected"], when(clock_in["punchedAt"])) == (True, at(day, 15, 20))
+    # The punch replaced becomes an extra one; the ends of the shift keep theirs.
+    assert roles(day_) == [("in", at(day, 7, 55)), ("extra", at(day, 15, 20)), ("out", at(day, 19, 1))]
+    failed("這一端已核准補打卡，不能再申請。", breaks=around(at(day, 12, 5)))
+    # The other cases stay without breaks in what they return.
+    days = Days(org.ward, org.staff)
+    plain = submit(conn, org.staff, days.late, inAt=stamp(at(days.late, 7, 58)))["caseId"]
+    assert "breaks" not in detail(conn, org.staff, plain)["correction"]
+
+
+def test_one_case_corrects_every_end_and_can_be_sent_again(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    day = last_month_day(12)
+    split_day(org, day)
+    assert listed(corrections(conn, org.staff, last_month())) == [(day.isoformat(), ["in", "out1", "in1", "out"], {})]
+    all_day = {"inAt": stamp(at(day, 7, 58)), "outAt": stamp(at(day, 19, 2)),
+               "breaks": [{"no": 1, "outAt": stamp(at(day, 12, 1)), "inAt": stamp(at(day, 14, 57))}]}
+    outside = {"status": 422, "error": "補打卡時間超出該次上班或下班可申請的範圍。"}
+    assert submit(conn, org.staff, day, inAt=stamp(at(day, 12))) == outside
+    assert submit(conn, org.staff, day, outAt=stamp(at(day, 15))) == outside
+    order = {"status": 422, "error": "補打卡時間要依上下班的先後順序。"}
+    assert submit(conn, org.staff, day, **{**all_day, "inAt": stamp(at(day, 11)),
+                                           "breaks": [{"no": 1, "outAt": stamp(at(day, 10))}]}) == order
+    assert submit(conn, org.staff, day, **{**all_day, "outAt": stamp(at(day, 16)),
+                                           "breaks": [{"no": 1, "inAt": stamp(at(day, 17))}]}) == order
+
+    case = submit(conn, org.staff, day, **all_day)["caseId"]
+    review(conn, org.head, int(case), "return", 1, "請附上說明")
+    assert listed(corrections(conn, org.staff, last_month()))[0][1:] == (["in", "out1", "in1", "out"], {})
+    again = submit(conn, org.staff, day, **all_day, previousCaseId=case)["caseId"]
+    assert listed(corrections(conn, org.staff, last_month())) == []
+    assert correction(conn, org.staff, "correctionWithdraw", caseId=again)["effective"] is False
+    assert len(listed(corrections(conn, org.staff, last_month()))) == 1
+    # Three of the four go through; what an approved one covers is no longer asked for.
+    last = submit(conn, org.staff, day, inAt=all_day["inAt"], breaks=all_day["breaks"])["caseId"]
+    decide(conn, org.head, last, "approve", 1)
+    decide(conn, org.chief, last, "approve", 2, hospital_action="notify")
+    assert listed(corrections(conn, org.staff, last_month())) == [(day.isoformat(), ["out"], {})]
+
+    # Another shift that day, with its break at another time, does not take the times asked for around the old one.
+    conn.execute("UPDATE hr.roster_version SET status = 'superseded' WHERE department_id = %s AND month_start = %s",
+                 (org.unit, day.replace(day=1)))
+    org.ward.versions[day.replace(day=1)] = conn.execute("""
+        INSERT INTO hr.roster_version(department_id, month_start, version_no, status, updated_by_employee_id, effective_at)
+        VALUES (%s, %s, 2, 'effective', %s, now()) RETURNING version_id
+    """, (org.unit, day.replace(day=1), org.ward.author)).fetchone()[0]
+    org.ward.shift(org.staff, day, (at(day, 8), at(day, 11)), (at(day, 16), at(day, 19)))
+    missing = ("missing", None, None)
+    assert breaks(by_date(attendance(conn, org.staff, day, day))[day]) == [(1, at(day, 11), at(day, 16), missing, missing)]
+
+
+def test_the_ends_around_a_break_wait_for_their_part_to_be_over(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    now = minute_now()
+    start = now - timedelta(hours=6)
+    judge_breaks_from(conn, start.date() - timedelta(days=1))
+    # The first part ended two hours ago, the second starts in an hour.
+    org.ward.shift(org.staff, start.date(), (start, start + timedelta(hours=4)),
+                   (start + timedelta(hours=7), start + timedelta(hours=9)))
+    org.ward.punch(org.staff, start)
+    day = start.date()
+    if day >= last_month():
+        assert submit(conn, org.staff, day, breaks=[{"no": 1, "inAt": stamp(start + timedelta(hours=6))}]) == {
+            "status": 422, "error": "中間的下班與上班要在該時段結束 30 分鐘後才能申請。"}
+        assert submit(conn, org.staff, day, breaks=[{"no": 1, "outAt": stamp(now + timedelta(minutes=5))}]) == {
+            "status": 422, "error": "補打卡時間不能晚於現在。"}
+        assert set(submit(conn, org.staff, day, breaks=[{"no": 1, "outAt": stamp(start + timedelta(hours=4))}])) == {
+            "caseId"}
+
+
 def test_review_access_counts_corrections(isolated_db):
     conn = isolated_db
     org = Org(conn)
@@ -586,8 +717,10 @@ def test_tables_and_internal_functions_are_private(isolated_db):
             FILTER (WHERE has_table_privilege(r.rolname, c.oid, 'SELECT,INSERT,UPDATE,DELETE')), '{}'::text[])
         FROM pg_class AS c CROSS JOIN pg_roles AS r
         WHERE c.relnamespace = 'hr'::regnamespace AND c.relkind = 'r' AND r.rolname = ANY(%s)
-          AND c.relname IN ('approval_case', 'approval_case_step', 'approval_case_event', 'punch_correction')
+          AND c.relname IN ('approval_case', 'approval_case_step', 'approval_case_event', 'punch_correction',
+            'punch_correction_break')
         GROUP BY c.relname, c.relrowsecurity, c.relowner ORDER BY c.relname
     """, (list(WEB_ROLES),)).fetchall()
     assert tables == [(name, True, "hr", []) for name in
-                      ("approval_case", "approval_case_event", "approval_case_step", "punch_correction")]
+                      ("approval_case", "approval_case_event", "approval_case_step", "punch_correction",
+                       "punch_correction_break")]

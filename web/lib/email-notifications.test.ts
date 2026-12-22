@@ -87,6 +87,10 @@ test("writes each kind's key facts", () => {
   assert.ok(composeEmail(batch(profileItem), origin, now).text.includes("聯絡方式"))
   const correction = composeEmail(batch(correctionItem), origin, now).text
   assert.ok(correction.includes("12/17（四）") && correction.includes("補上班 08:05") && !correction.includes("補下班"))
+  const split = composeEmail(batch({ ...correctionItem, details: { ...correctionItem.details, inAt: null,
+    breaks: [{ no: 1, start: "2026-12-17T12:00:00+08:00", end: "2026-12-17T17:00:00+08:00", outAt: "2026-12-17T12:01:00+08:00", inAt: null }] } }),
+  origin, now).text
+  assert.ok(split.includes("補 12:00 下班卡 12:01") && !split.includes("補上班"))
   const roster = composeEmail(batch(rosterApprove), origin, now).text
   assert.ok(roster.includes("內科病房、外科病房") && roster.includes("陳組長"))
   const bare = composeEmail(batch({ ...correctionItem, details: {} }), origin, now).text

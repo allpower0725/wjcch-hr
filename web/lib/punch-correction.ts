@@ -1,8 +1,12 @@
-import { clock, endpointLabel, type AttendanceEndpoint, type AttendancePunch, type AttendanceShift, type Tone } from "./attendance"
+import {
+  clock, endpointLabel, pointLabel, pointSide, shiftPoints, type AttendanceEndpoint, type AttendancePunch, type AttendanceShift,
+  type PointKey, type Tone,
+} from "./attendance"
 import { approvalCaseId, isHospitalAction, type ApprovalEvent, type ApprovalStep, type HospitalAction, type HospitalRecipient } from "./roster-approval"
 import { validRosterDate } from "./roster-draft"
 
-export type CorrectionEnd = "in" | "out"
+/** in and out of the shift, or out1 and in1 around its first break, and so on. */
+export type CorrectionEnd = PointKey
 export type CorrectionStatus = "submitted" | "approved" | "returned" | "rejected" | "withdrawn"
 export type CorrectionFailure = { status: number; error: string }
 
@@ -14,15 +18,23 @@ export type CorrectionShift = {
   pending: Partial<Record<CorrectionEnd, string>>
 }
 
+/** The times asked for around a break of the shift, by when it was when the correction was sent. */
+export type CorrectionBreak = { no: number; start: string; end: string; outAt: string | null; inAt: string | null }
+
+/** What a correction asks for: the ends of the shift and those around its breaks, with the shift as judged when sent. */
+export type CorrectionTimes = {
+  shift: AttendanceShift
+  inAt: string | null
+  outAt: string | null
+  breaks?: CorrectionBreak[]
+}
+
 /** One of the employee's corrections in the month, newest first; shift is the day as judged when it was sent. */
-export type CorrectionApplication = {
+export type CorrectionApplication = CorrectionTimes & {
   caseId: string
   date: string
   status: CorrectionStatus
   assignee: string | null
-  shift: AttendanceShift
-  inAt: string | null
-  outAt: string | null
   submittedAt: string
   blockReason: string | null
 }
@@ -42,12 +54,9 @@ export type CorrectionMonth = {
 export type CorrectionRoute = { blockReason: string | null; steps: ApprovalStep[] }
 
 /** What was asked: the day as judged when it was sent, that day's punches, the corrected times and why. */
-export type CorrectionRequestBody = {
+export type CorrectionRequestBody = CorrectionTimes & {
   date: string
-  shift: AttendanceShift
   punches: AttendancePunch[]
-  inAt: string | null
-  outAt: string | null
   reason: string
 }
 
@@ -80,23 +89,23 @@ export type CorrectionCase = {
 }
 
 /** A correction as a card in 主管簽核. */
-export type CorrectionCard = {
+export type CorrectionCard = CorrectionTimes & {
   caseId: string
   applicant: string
   employeeNo: string
   unit: string
   date: string
-  shift: AttendanceShift
-  inAt: string | null
-  outAt: string | null
   submittedAt: string
   closedAt: string | null
   status: CorrectionStatus
   blockReason: string | null
 }
 
+type PostedBreak = { no: number; outAt?: string; inAt?: string }
+type PostedTimes = { inAt?: string; outAt?: string; breaks?: PostedBreak[] }
+
 export type CorrectionPost =
-  | { action: "correctionSubmit"; date: string; inAt?: string; outAt?: string; reason: string; previousCaseId?: string }
+  | { action: "correctionSubmit"; date: string; reason: string; previousCaseId?: string } & PostedTimes
   | { action: "correctionWithdraw"; caseId: string }
 
 export type CorrectionRequest = CorrectionPost
@@ -120,8 +129,6 @@ export const correctionStatusTones: Record<CorrectionStatus, Tone> = {
   submitted: "notice", approved: "ok", returned: "issue", rejected: "issue", withdrawn: "neutral",
 }
 
-export const correctionEndLabels: Record<CorrectionEnd, string> = { in: "上班", out: "下班" }
-
 export const correctionReasonLimit = 200
 
 /** A correction range in ISO time, with whether each limit itself is allowed. */
@@ -135,15 +142,31 @@ const stamp = /^(\d{4}-\d{2}-\d{2})T(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
 const taipeiDay = (ms: number) => new Date(ms + taipeiOffset).toISOString().slice(0, 10)
 const nextDay = (date: string) => new Date(Date.parse(date + "T00:00:00Z") + 24 * hour).toISOString().slice(0, 10)
 
-/** The times each end may take: from two hours before the start to the end, and from the start to four hours after. */
-export function correctionBounds(shift: AttendanceShift): Record<CorrectionEnd, Bounds> {
+/**
+ * The times each end may take: from two hours before the start to the end, and from the start to four hours after. Each end
+ * of a shift with breaks stays within the parts beside it: the clock-in before the first break, the clock-out after the
+ * last, those around a break between the break before and the one after.
+ */
+export function correctionBounds(shift: AttendanceShift) {
   const start = Date.parse(shift.start ?? "")
   const end = Date.parse(shift.end ?? "")
   const at = (ms: number) => new Date(ms).toISOString()
-  return {
-    in: { min: at(start - 2 * hour), max: at(end), minInclusive: true, maxInclusive: false },
-    out: { min: at(start), max: at(end + 4 * hour), minInclusive: false, maxInclusive: true },
+  const breaks = (shift.breaks ?? []).map((item) => ({ no: item.no, start: Date.parse(item.start), end: Date.parse(item.end) }))
+  const bounds: { in: Bounds; out: Bounds } & Partial<Record<CorrectionEnd, Bounds>> = {
+    in: { min: at(start - 2 * hour), max: at(breaks[0]?.start ?? end), minInclusive: true, maxInclusive: false },
+    out: { min: at(breaks.at(-1)?.end ?? start), max: at(end + 4 * hour), minInclusive: false, maxInclusive: true },
   }
+  breaks.forEach((item, index) => {
+    bounds[`out${item.no}`] = { min: at(breaks[index - 1]?.end ?? start), max: at(item.end), minInclusive: false, maxInclusive: true }
+    bounds[`in${item.no}`] = { min: at(item.start), max: at(breaks[index + 1]?.start ?? end), minInclusive: true, maxInclusive: false }
+  })
+  return bounds
+}
+
+/** The time filled in for an end as its Taipei date and time, or null outside its range. */
+export function resolveCorrectionEnd(end: CorrectionEnd, time: string, shift: AttendanceShift) {
+  const range = correctionBounds(shift)[end]
+  return range ? resolveCorrectionTime(time, range, pointSide(end) === "in" ? "first" : "last") : null
 }
 
 /**
@@ -177,36 +200,44 @@ export function correctionTimeNote(resolved: string, workDate: string) {
 /** The reason as the database keeps it: spaces, tabs, line breaks and full-width spaces trimmed from both ends. */
 export const trimCorrectionReason = (value: string) => value.replace(/^[ \t\r\n　]+|[ \t\r\n　]+$/g, "")
 
-export type CorrectionInput = { in: boolean; inTime: string | null; out: boolean; outTime: string | null; reason: string }
+/** A label that starts with a time takes a space after the Chinese before it. */
+const spaced = (label: string) => (label.includes(" ") ? " " : "") + label
+
+/** Each end that can be corrected, whether it is ticked and the time filled in for it. */
+export type CorrectionInput = { ends: Partial<Record<CorrectionEnd, { on: boolean; time: string | null }>>; reason: string }
 export type CorrectionProblems = Partial<Record<"ends" | CorrectionEnd | "reason", string>>
 
 /** What is wrong with the form as filled so far, by field; the database checks everything again. */
-export function correctionProblems(input: CorrectionInput, shift: AttendanceShift, now: Date): CorrectionProblems {
+export function correctionProblems(input: CorrectionInput, { date, shift }: Pick<CorrectionShift, "date" | "shift">, now: Date) {
   const problems: CorrectionProblems = {}
-  if (!input.in && !input.out) problems.ends = "請選擇要補打卡的上班或下班。"
+  const ticked = shiftPoints(shift, date).filter(({ key }) => input.ends[key]?.on)
+  if (!ticked.length) problems.ends = "請選擇要補打卡的上班或下班。"
   const bounds = correctionBounds(shift)
-  const resolved: Partial<Record<CorrectionEnd, number>> = {}
-  for (const end of ["in", "out"] as const) {
-    if (!input[end]) continue
-    const time = input[end === "in" ? "inTime" : "outTime"]
-    const name = correctionEndLabels[end]
+  const split = Boolean(shift.breaks?.length)
+  const resolved: { key: CorrectionEnd; label: string; at: number }[] = []
+  for (const { key, label } of ticked) {
+    const time = input.ends[key]?.time
     if (!time) {
-      problems[end] = `請輸入${name}時間。`
+      problems[key] = `請輸入${spaced(label)}時間。`
       continue
     }
-    const value = resolveCorrectionTime(time, bounds[end], end === "in" ? "first" : "last")
+    const value = resolveCorrectionEnd(key, time, shift)
     if (!value) {
-      problems[end] = end === "in" ? "上班時間要在班次開始前 2 小時到班次結束之間。" : "下班時間要在班次開始後到班次結束後 4 小時之間。"
+      const range = bounds[key]
+      problems[key] = split && range ? `${label}時間要在 ${clock(range.min, date)} 到 ${clock(range.max, date)} 之間。`
+        : key === "in" ? "上班時間要在班次開始前 2 小時到班次結束之間。" : "下班時間要在班次開始後到班次結束後 4 小時之間。"
       continue
     }
-    resolved[end] = Date.parse(`${value}:00+08:00`)
+    resolved.push({ key, label, at: Date.parse(`${value}:00+08:00`) })
   }
-  if (resolved.in !== undefined && resolved.out !== undefined && resolved.in >= resolved.out) {
-    problems.in = "上班時間要早於下班時間。"
-  }
-  for (const end of ["in", "out"] as const) {
-    const at = resolved[end]
-    if (at !== undefined && !problems[end] && at > now.getTime()) problems[end] = "補打卡時間不能晚於現在。"
+  resolved.forEach(({ key, label, at }, index) => {
+    const before = resolved[index - 1]
+    if (!before || at > before.at) return
+    if (split) problems[key] = `${label}時間要晚於${spaced(before.label)}時間。`
+    else problems.in = "上班時間要早於下班時間。"
+  })
+  for (const { key, at } of resolved) {
+    if (!problems[key] && at > now.getTime()) problems[key] = "補打卡時間不能晚於現在。"
   }
   const reason = trimCorrectionReason(input.reason)
   if (!reason) problems.reason = "請填寫原因。"
@@ -215,27 +246,68 @@ export function correctionProblems(input: CorrectionInput, shift: AttendanceShif
 }
 
 /** What each end of a listed shift needs: its problem while it can be corrected, or that a correction is pending. */
-export function correctionEnds({ shift, apply, pending }: CorrectionShift): { end: CorrectionEnd; label: string; tone: Tone }[] {
-  return (["in", "out"] as const).flatMap((end): { end: CorrectionEnd; label: string; tone: Tone }[] => {
-    const point = shift[end]
-    if (apply.includes(end) && point) return [{ end, label: correctionEndLabels[end] + endpointLabel(point), tone: "issue" }]
-    if (pending[end]) return [{ end, label: `${correctionEndLabels[end]}補打卡簽核中`, tone: "notice" }]
+export function correctionEnds({ date, shift, apply, pending }: CorrectionShift) {
+  return shiftPoints(shift, date).flatMap(({ key, label, point }): { end: CorrectionEnd; label: string; tone: Tone }[] => {
+    if (apply.includes(key)) return [{ end: key, label: label + endpointLabel(point), tone: "issue" }]
+    if (pending[key]) return [{ end: key, label: `${label}補打卡簽核中`, tone: "notice" }]
     return []
   })
 }
 
-/** 上班 07:06 遲到 66 分鐘, 下班 缺卡, 上班 05:58 補打卡: one end as judged. */
-export function judgedEnd(end: CorrectionEnd, point: AttendanceEndpoint | undefined, workDate: string) {
-  const name = correctionEndLabels[end]
-  if (!point) return `${name} 未判定`
+/** 07:06 遲到 66 分鐘, 缺卡, 05:58 補打卡: how one end was judged. */
+export function judgedPoint(point: AttendanceEndpoint, workDate: string) {
   const at = point.at ? clock(point.at, workDate) + " " : ""
-  return `${name} ${at}${point.corrected ? "補打卡" : endpointLabel(point)}`
+  return at + (point.corrected ? "補打卡" : endpointLabel(point))
 }
 
-/** 上班 07:06 → 05:58, 下班 缺卡 → 次日 06:10: one end as judged when sent, and the time asked for. */
-export function requestedEnd(end: CorrectionEnd, point: AttendanceEndpoint | undefined, at: string, workDate: string) {
-  const before = point?.at ? clock(point.at, workDate) : point ? endpointLabel(point) : "未判定"
-  return `${correctionEndLabels[end]} ${before} → ${clock(at, workDate)}`
+/** Each end with its text: 上班 07:06, or 上班：07:06 and 12:00 下班：12:01 where some of the labels hold a time themselves. */
+function namedEnds(ends: { label: string; text: string }[]) {
+  const mark = ends.some(({ label }) => label.includes(" ")) ? "：" : " "
+  return ends.map(({ label, text }) => label + mark + text)
+}
+
+/** 上班 07:06 遲到 66 分鐘, 下班 缺卡: every end of the shift as judged. */
+export const judgedEnds = (shift: AttendanceShift, workDate: string) =>
+  namedEnds(shiftPoints(shift, workDate).map(({ label, point }) => ({ label, text: judgedPoint(point, workDate) })))
+
+/** The ends a correction asks for in order of time, each as judged when it was sent and with the time asked for. */
+export function askedEnds({ shift, inAt, outAt, breaks = [] }: CorrectionTimes, workDate: string) {
+  const entry = (end: CorrectionEnd, point: AttendanceEndpoint | undefined, at: string | null) =>
+    at ? [{ end, label: pointLabel(end, { breaks }, workDate), point, at }] : []
+  return [
+    ...entry("in", shift.in, inAt),
+    ...breaks.flatMap((item) => {
+      const judged = shift.breaks?.find(({ no }) => no === item.no)
+      return [...entry(`out${item.no}`, judged?.out, item.outAt), ...entry(`in${item.no}`, judged?.in, item.inAt)]
+    }),
+    ...entry("out", shift.out, outAt),
+  ]
+}
+
+/** 上班 07:06 → 05:58, 下班 缺卡 → 次日 06:10: each end as judged when sent, and the time asked for. */
+export const requestedEnds = (asked: CorrectionTimes, workDate: string) =>
+  namedEnds(askedEnds(asked, workDate).map(({ label, point, at }) => {
+    const before = point?.at ? clock(point.at, workDate) : point ? endpointLabel(point) : "未判定"
+    return { label, text: `${before} → ${clock(at, workDate)}` }
+  }))
+
+/** 上班, 上班與下班, or 上班、12:00 下班與 15:00 上班 in the middle of a sentence. */
+export function endsText(labels: string[]) {
+  return labels.map((label, index) =>
+    index === 0 ? spaced(label) : index === labels.length - 1 ? `與${spaced(label)}` : `、${label}`).join("")
+}
+
+/** The times resolved for the ticked ends as the API takes them. */
+export function postedTimes(times: { end: CorrectionEnd; at: string }[]): PostedTimes {
+  const posted: PostedTimes = {}
+  const breaks = new Map<number, PostedBreak>()
+  for (const { end, at } of times) {
+    const side = pointSide(end)
+    const no = Number(end.slice(side.length))
+    if (!no) posted[`${side}At`] = at
+    else breaks.set(no, { ...(breaks.get(no) ?? { no }), [`${side}At`]: at })
+  }
+  return breaks.size ? { ...posted, breaks: [...breaks.values()] } : posted
 }
 
 /** A moment as HH:MM in Taipei, the value a time input shows. */
@@ -250,6 +322,21 @@ const correctionStamp = (value: unknown): value is string => {
   return date !== undefined && validRosterDate(date)
 }
 
+function parsePostedBreaks(value: unknown): PostedBreak[] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 9) return null
+  const breaks: PostedBreak[] = []
+  for (const item of value as unknown[]) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return null
+    const entry = item as Record<string, unknown>
+    const { no, outAt, inAt } = entry
+    if (!allowed(entry, ["no", "outAt", "inAt"]) || typeof no !== "number" || !Number.isInteger(no) || no < 1 || no > 9) return null
+    if (breaks.some((other) => other.no === no) || (outAt === undefined && inAt === undefined)) return null
+    if ((outAt !== undefined && !correctionStamp(outAt)) || (inAt !== undefined && !correctionStamp(inAt))) return null
+    breaks.push({ no, ...(outAt !== undefined && { outAt }), ...(inAt !== undefined && { inAt }) })
+  }
+  return breaks
+}
+
 /** A request from the 補打卡 page, or null when it is not one the API sends on. */
 export function parseCorrectionPost(value: unknown): CorrectionPost | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
@@ -257,17 +344,18 @@ export function parseCorrectionPost(value: unknown): CorrectionPost | null {
   if (body.action === "correctionWithdraw") {
     return allowed(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "correctionWithdraw", caseId: body.caseId } : null
   }
-  if (body.action !== "correctionSubmit" || !allowed(body, ["action", "date", "inAt", "outAt", "reason", "previousCaseId"])) return null
+  if (body.action !== "correctionSubmit" || !allowed(body, ["action", "date", "inAt", "outAt", "breaks", "reason", "previousCaseId"])) return null
   const { date, inAt, outAt, reason, previousCaseId } = body
   if (!validRosterDate(date) || typeof reason !== "string") return null
   if ((inAt !== undefined && !correctionStamp(inAt)) || (outAt !== undefined && !correctionStamp(outAt))) return null
-  if (inAt === undefined && outAt === undefined) return null
+  const breaks = body.breaks === undefined ? undefined : parsePostedBreaks(body.breaks)
+  if (breaks === null || (inAt === undefined && outAt === undefined && !breaks)) return null
   if (previousCaseId !== undefined && !approvalCaseId(previousCaseId)) return null
   const trimmed = trimCorrectionReason(reason)
   if (!trimmed || Array.from(trimmed).length > correctionReasonLimit) return null
   return {
     action: "correctionSubmit", date,
-    ...(inAt !== undefined && { inAt }), ...(outAt !== undefined && { outAt }),
+    ...(inAt !== undefined && { inAt }), ...(outAt !== undefined && { outAt }), ...(breaks && { breaks }),
     reason: trimmed,
     ...(previousCaseId !== undefined && { previousCaseId }),
   }

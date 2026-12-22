@@ -1,6 +1,7 @@
 """Exercise the read-only attendance functions with synthetic rosters, devices and punches in wjcch_db_test."""
 
 from datetime import date, datetime, timedelta
+import re
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -390,7 +391,7 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
         FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
         CROSS JOIN pg_roles AS r
         WHERE n.nspname = 'hr' AND r.rolname = ANY(%s)
-          AND p.proname IN ('attendance_month', 'attendance_shifts', 'my_attendance')
+          AND p.proname IN ('attendance_month', 'attendance_shifts', 'my_attendance', 'shift_breaks')
         GROUP BY p.proname, p.provolatile, p.prosecdef, p.proowner ORDER BY p.proname
     """, (list(WEB_ROLES),)).fetchall()
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
@@ -398,6 +399,7 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
         ("attendance_month", "s", False, "hr", []),
         ("attendance_shifts", "s", False, "hr", []),
         ("my_attendance", "s", True, "hr", ["hr_web_pilot"] if pilot else []),
+        ("shift_breaks", "i", False, "hr", []),
     ]
 
 
@@ -440,3 +442,170 @@ def test_my_attendance_follows_the_identity_switch(isolated_db):
     assert switch(admin_login, None, "stop")["ended"]
     assert switched(admin_login, token, month=month)["status"] == 409
     assert conn.execute("SELECT count(*) FROM hr.admin_identity_switch_action").fetchone() == (0,)
+
+
+def judge_breaks_from(conn, day):
+    """Breaks are judged from 2026-12-22 on; let the test's own transaction start earlier, to have shifts long over."""
+    source = conn.execute("SELECT pg_get_functiondef('hr.shift_breaks(tstzmultirange, date)'::regprocedure)").fetchone()[0]
+    changed, count = re.subn(r"DATE '\d{4}-\d{2}-\d{2}'", f"DATE '{day.isoformat()}'", source)
+    assert count == 1
+    conn.execute(changed)
+
+
+def breaks(day):
+    """Each break as (number, start, end, the clock-out before it, the clock-in after it)."""
+    def end(point):
+        return (point["state"], when(point.get("at")), point.get("minutes")) if point else None
+    return [(item["no"], when(item["start"]), when(item["end"]), end(item.get("out")), end(item.get("in")))
+            for item in day["shift"].get("breaks", [])]
+
+
+def test_breaks_of_three_hours_have_their_own_punches(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST)
+    ward = Ward(conn)
+    person = ward.person()
+    d = [PAST + timedelta(days=offset) for offset in range(10)]
+
+    def split(day, *hours):
+        ward.shift(person, day, *((at(day, start), at(day, end)) for start, end in hours))
+
+    def punches(day, *times):
+        for hour, minute in times:
+            ward.punch(person, at(day, hour, minute))
+
+    for day in d[:7]:
+        split(day, (8, 12), (15, 19))
+    punches(d[0], (7, 55), (12, 2), (14, 58), (19, 1))
+    punches(d[1], (7, 55), (11, 40), (15, 9), (19, 1))
+    punches(d[2], (7, 55), (19, 1))
+    # One punch in the break counts for the nearer part only: 13:29 for the morning, 13:31 for the afternoon.
+    punches(d[3], (7, 55), (13, 29), (19, 1))
+    punches(d[4], (7, 55), (13, 31), (19, 1))
+    # The afternoon was never worked.
+    punches(d[5], (7, 55), (12, 0))
+    # A second punch near noon is an extra one.
+    punches(d[6], (7, 55), (12, 1), (12, 3), (15, 0), (19, 0))
+    # Ten minutes short of three hours: one part, whose break needs no punches.
+    ward.shift(person, d[7], (at(d[7], 8), at(d[7], 12)), (at(d[7], 14, 50), at(d[7], 19)))
+    punches(d[7], (7, 55), (19, 1))
+    # Three parts, the first two an hour apart: one break. Past midnight: a break into the next day.
+    split(d[8], (6, 8), (9, 11), (16, 18))
+    punches(d[8], (5, 58), (11, 4), (16, 2), (18, 0))
+    split(d[9], (20, 23), (27, 31))
+    punches(d[9], (19, 58), (23, 1), (26, 55), (31, 2))
+
+    found = by_date(attendance(conn, person, d[0], d[-1]))
+    noon, three = [at(day, 12) for day in d], [at(day, 15) for day in d]
+    ok = [(("ok", at(day, 7, 55), None), ("ok", at(day, 19, 1), None)) for day in d]
+    assert ends(found[d[0]]) == ok[0]
+    assert breaks(found[d[0]]) == [
+        (1, noon[0], three[0], ("ok", at(d[0], 12, 2), None), ("ok", at(d[0], 14, 58), None))]
+    assert found[d[0]]["shift"]["breaks"][0]["phase"] == "closed"
+    assert [role for role, _ in roles(found[d[0]])] == ["in", "out", "in", "out"]
+    assert ends(found[d[1]]) == ok[1]
+    assert breaks(found[d[1]])[0][3:] == (("early", at(d[1], 11, 40), 20), ("late", at(d[1], 15, 9), 9))
+    missing = ("missing", None, None)
+    assert ends(found[d[2]]) == ok[2] and breaks(found[d[2]])[0][3:] == (missing, missing)
+    assert breaks(found[d[3]])[0][3:] == (("ok", at(d[3], 13, 29), None), missing)
+    assert breaks(found[d[4]])[0][3:] == (missing, ("ok", at(d[4], 13, 31), None))
+    assert ends(found[d[5]]) == (("ok", at(d[5], 7, 55), None), missing)
+    assert breaks(found[d[5]])[0][3:] == (("ok", at(d[5], 12), None), missing)
+    assert [role for role, _ in roles(found[d[6]])] == ["in", "extra", "out", "in", "out"]
+    assert ends(found[d[7]]) == ok[7] and "breaks" not in found[d[7]]["shift"]
+    assert breaks(found[d[8]]) == [
+        (1, at(d[8], 11), at(d[8], 16), ("ok", at(d[8], 11, 4), None), ("late", at(d[8], 16, 2), 2))]
+    assert breaks(found[d[9]]) == [
+        (1, at(d[9], 23), at(d[9], 27), ("ok", at(d[9], 23, 1), None), ("ok", at(d[9], 26, 55), None))]
+    assert len(found[d[9]]["punches"]) == 4
+
+    # The day before the first one judged keeps to its two ends.
+    judge_breaks_from(conn, d[3])
+    found = by_date(attendance(conn, person, d[2], d[3]))
+    assert "breaks" not in found[d[2]]["shift"] and len(breaks(found[d[3]])) == 1
+
+
+def test_every_break_of_a_shift_is_judged_once_its_part_is_over(isolated_db):
+    conn = isolated_db
+    now = minute_now()
+    judge_breaks_from(conn, (now - timedelta(days=3)).date())
+    ward = Ward(conn)
+    first, last = (now - timedelta(days=2)).date(), (now + timedelta(days=1)).date()
+    person = ward.person()
+    start = now - timedelta(hours=9)
+
+    def h(hours, minutes=0):
+        return start + timedelta(hours=hours, minutes=minutes)
+
+    # 0–2, 5–8 and 11–13 hours from the start: nine hours in, the second part is over and the third has not begun.
+    ward.shift(person, start.date(), (h(0), h(2)), (h(5), h(8)), (h(11), h(13)))
+    ward.punch(person, h(0))
+    ward.punch(person, h(5, 6))
+    day = by_date(attendance(conn, person, first, last))[start.date()]
+    pending, missing = ("pending", None, None), ("missing", None, None)
+    assert day["shift"]["phase"] == "open" and ends(day) == (("ok", h(0), None), pending)
+    assert breaks(day) == [
+        (1, h(2), h(5), missing, ("late", h(5, 6), 6)), (2, h(8), h(11), missing, pending)]
+    assert [item["phase"] for item in day["shift"]["breaks"]] == ["closed", "closed"]
+
+    # A single early punch in a part still being worked is not its clock-out yet.
+    working = ward.person()
+    start = now - timedelta(hours=3)
+    ward.shift(working, start.date(), (h(0), h(4)), (h(7), h(9)))
+    ward.punch(working, h(0))
+    ward.punch(working, h(2, 30))
+    day = by_date(attendance(conn, working, first, last))[start.date()]
+    assert breaks(day) == [(1, h(4), h(7), pending, pending)]
+    assert (day["shift"]["breaks"][0]["phase"], [role for role, _ in roles(day)]) == ("open", ["in", "extra"])
+
+    # Someone who need not punch, or has no account, is not judged around breaks either.
+    exempt = ward.person(attendance_required=False, attendance_exception_reason="合成免打卡")
+    unlinked = ward.person(account=False)
+    for someone in (exempt, unlinked):
+        ward.shift(someone, PAST, (at(PAST, 8), at(PAST, 12)), (at(PAST, 15), at(PAST, 19)))
+    judge_breaks_from(conn, PAST)
+    assert "breaks" not in by_date(attendance(conn, exempt, PAST, PAST))[PAST]["shift"]
+    no_account = ("no_account", None, None)
+    assert breaks(by_date(attendance(conn, unlinked, PAST, PAST))[PAST])[0][3:] == (no_account, no_account)
+
+
+def test_leave_takes_the_punches_of_the_part_it_covers(isolated_db):
+    from test_leave_requests import leave_row
+
+    conn = isolated_db
+    judge_breaks_from(conn, PAST)
+    ward = Ward(conn)
+    person = ward.person()
+    d = [PAST + timedelta(days=offset) for offset in range(6)]
+    for day in d[:5]:
+        ward.shift(person, day, (at(day, 8), at(day, 12)), (at(day, 15), at(day, 19)))
+    ward.shift(person, d[5], (at(d[5], 6), at(d[5], 8)), (at(d[5], 11), at(d[5], 13)), (at(d[5], 17), at(d[5], 19)))
+
+    def leave(day, start, end, status="approved"):
+        leave_row(conn, person, "personal", (end - start) * 60, status, starts=at(day, start), ends=at(day, end),
+                  closed_at=datetime.now(TAIPEI) if status == "approved" else None)
+
+    leave(d[0], 15, 19)
+    leave(d[1], 8, 12)
+    leave(d[2], 10, 12)
+    leave(d[3], 8, 19)
+    leave(d[4], 15, 19, "submitted")
+    leave(d[5], 11, 13)
+    for day, times in {0: [(7, 55), (12, 1)], 1: [(14, 55), (19, 1)], 2: [(7, 55), (10, 1), (15, 0), (19, 0)],
+                       5: [(5, 55), (8, 1), (17, 0), (19, 0)]}.items():
+        for hour, minute in times:
+            ward.punch(person, at(d[day], hour, minute))
+
+    found = by_date(attendance(conn, person, d[0], d[-1]))
+    # What is left of the shift is one part, so its ends are the clock-in and the clock-out.
+    assert ends(found[d[0]]) == (("ok", at(d[0], 7, 55), None), ("ok", at(d[0], 12, 1), None))
+    assert ends(found[d[1]]) == (("ok", at(d[1], 14, 55), None), ("ok", at(d[1], 19, 1), None))
+    assert "breaks" not in found[d[0]]["shift"] and "breaks" not in found[d[1]]["shift"]
+    # Leave from 10:00 makes 10:00 the time to leave.
+    assert breaks(found[d[2]])[0][3:] == (("ok", at(d[2], 10, 1), None), ("ok", at(d[2], 15), None))
+    assert "in" not in found[d[3]]["shift"] and "breaks" not in found[d[3]]["shift"]
+    # Leave still being approved takes nothing.
+    assert len(breaks(found[d[4]])) == 1
+    # The middle part taken: its two punches go, those of the parts beside it stay.
+    assert breaks(found[d[5]]) == [(1, at(d[5], 8), at(d[5], 11), ("ok", at(d[5], 8, 1), None), None),
+                                   (2, at(d[5], 13), at(d[5], 17), None, ("ok", at(d[5], 17), None))]

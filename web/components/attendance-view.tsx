@@ -7,7 +7,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
   type LucideProps } from "lucide-react"
 import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
   type AttendanceEndpoint, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
 import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
 import { rosterTime } from "../lib/punch-roster"
@@ -99,9 +99,9 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
             <ul className={styles.rules}>
               <li>以已生效的班表比對，兩台卡機的打卡一起計算。跨午夜的班次歸在班表上的日期。</li>
               <li>班次開始前 2 小時到結束後 4 小時內的打卡屬於該班，前後兩班的範圍重疊時，歸給時間較近的班次。最早一筆是上班卡，晚於開始時間為遲到；最晚一筆是下班卡，早於結束時間為早退。時間以分鐘計，不計秒數。</li>
-              <li>多段時段的班次只看第一段開始與最後一段結束，中間休息不必打卡。其餘打卡列為其他打卡。</li>
-              <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。</li>
-              <li>班次結束 30 分鐘後才判定缺卡，之後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
+              <li>多段時段的班次，中間相隔不到 3 小時不必打卡；相隔 3 小時以上，前段下班與後段上班都要打卡，遲到、早退、缺卡各自計算。相隔期間的打卡歸給時間較近的一段。其餘打卡列為其他打卡。</li>
+              <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。中間要打卡的班次，每段分開判定。</li>
+              <li>班次結束 30 分鐘後才判定缺卡，中間的下班卡在前段結束 30 分鐘後判定。班次結束後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
               <li>補打卡核准後，該端以補打卡時間判定，原本判為該端的打卡改列其他打卡。</li>
               <li>長假依班表上的日期計算，期間內的班整班算請假；沒有班的日子顯示長假。</li>
               <li>請假核准後，以班次中沒有請假的時段判定上下班；整班請假或整班的請假還在簽核時，不判定這班。</li>
@@ -136,7 +136,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
           </Calendar>
           {!exempt && (
             <div className={styles.legend}>
-              <p>每天的圖示依序為上班、下班</p>
+              <p>每天的圖示依打卡順序排列，先上班、後下班</p>
               <ul>
                 {legend.map(({ mark, label }) => {
                   const Sign = marks[mark].icon
@@ -164,8 +164,7 @@ function DayMarks({ day, exempt }: { day?: AttendanceDay; exempt: boolean }) {
   if (shown.kind === "code") return <span className={styles.code} aria-hidden="true">{shown.code}</span>
   return (
     <span className={styles.marks} aria-hidden="true">
-      {[shown.in, shown.out].map((mark, index) => {
-        if (!mark) return <span key={index} className={styles.mark} />
+      {shown.marks.map((mark, index) => {
         const Sign = marks[mark].icon
         return <Sign key={index} className={styles.mark} data-mark={mark} />
       })}
@@ -196,7 +195,8 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
   const id = useId()
   const { shift, punches, date } = day
   const badges = dayBadges(day, exempt)
-  const judged = Boolean(shift?.in && shift.out)
+  const points = shift ? shiftPoints(shift, date) : []
+  const judged = points.length > 0
   const times = shift ? shiftTimes(shift, date) : []
   const blocked = dayActions(day, today, exempt, hasAccount)
   // Punches already shown as the clock-in or clock-out are not repeated.
@@ -216,10 +216,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount }: {
           <dt>班次</dt>
           <dd>{shift ? <>{shiftName(shift)}{times.map((time, index) => <Fragment key={index}>{index === 0 && " "}<span className={styles.segment}>{time}{index < times.length - 1 && "、"}</span></Fragment>)}</> : "尚未排班"}</dd>
         </div>
-        {judged && shift?.in && shift.out && <>
-          <div><dt>上班</dt><dd><Endpoint point={shift.in} date={date} /></dd></div>
-          <div><dt>下班</dt><dd><Endpoint point={shift.out} date={date} /></dd></div>
-        </>}
+        {points.map(({ key, label, point }) => <div key={key}><dt>{label}</dt><dd><Endpoint point={point} date={date} /></dd></div>)}
         {shift?.leave && <div><dt>請假</dt><dd><LeaveFact leave={shift.leave} /></dd></div>}
         {(listed.length > 0 || !judged) && (
           <div>
