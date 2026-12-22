@@ -486,3 +486,26 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 資料庫測試在 `database/tests/test_shift_swaps.py` 的 `test_swap_people_and_dates` 與 `database/tests/test_leave_requests.py` 的 `test_every_leave_type_is_taken`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁只會看到同單位的名單，不受影響。
 
 回復時先切回七種假別的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-swap-unit-and-leave-types.sql`，把兩個函式與假別限制還原為 `20261217200000` 的版本並刪除 journal 列；不刪除任何資料。已有產檢假、公傷假或育嬰假的申請時會拒絕執行，需先處理。若也要回復逐班代班人，先執行這支。
+
+## 長假
+
+`20261222140000_add_long_leave` migration 讓請假可以改以天申請（長假），並讓班表、出勤與簽核認得已核准的長假。不新增資料表、索引或觸發器，不寫入任何業務資料；`CREATE OR REPLACE` 保留函式的擁有者與權限。
+
+- 欄位與限制：`hr.leave_request` 新增 `by_day`（預設 `false`）。長假的 `starts_at` 為開始日 00:00，`ends_at` 為結束日隔天 00:00（台北時間），不超過 2 年，不能是特休；`minutes` 為送出當時已排班次的時數，可以是 0。依班次的請假時數仍須大於 0。
+- 新增的內部函式（擁有者 `hr`，不授權給其他角色）：
+  - `hr.leave_taken(請假, 歸屬日)`：某件請假對某個歸屬日的班次涵蓋哪段時間，出勤與工時都用它判斷。
+  - `hr.employee_month_shifts(員工, 月份)`：一人一個月的班次時段，含歸屬日。
+  - `hr.leave_day_quote(員工, 開始日, 結束日)`：長假的天數、已排班次與時數，以及沒有已生效班表的天數。
+  - `hr.long_leaves(員工們, 起日, 迄日, 是否含假別)`：期間內已核准的長假。
+- 調整的函式：
+  - `hr.leave_request_request`、`hr.leave_request_detail`、`hr.leave_request_card`：接受 `byDay`、`firstDate`、`lastDate`，回傳 `byDay` 與 `days`。
+  - `hr.attendance_shifts`、`hr.attendance_month`、`hr.employee_month_minutes`、`hr.case_month_hours`：長假依歸屬日計算；`attendance_month` 另回傳 `longLeaves`。
+  - `hr.shift_swap_plan`、`hr.substitute_plan`：長假期間不能調班或代班。
+  - `hr.roster_draft_save`、`hr.roster_member_submit`：已核准的長假日不能排班，只能清除，清除後才能送出。
+  - `hr.roster_packet_members`（兩個簽章）、`hr.roster_unit_stage`、`hr.roster_member_states`：整個月都在長假的人狀態為 `leave`，不列入應交件人數。
+  - `hr.roster_unit_view`、`hr.roster_review_month`：另回傳 `longLeaves`，前者不含假別。
+  - `hr.home_attention_counts`：退回的長假以開始日判斷能否重新送出。
+
+資料庫測試在 `database/tests/test_long_leave.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `byDay`，不受影響。
+
+回復時先切回不含長假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`：還原各函式與時數限制，刪除四個新函式、`by_day` 欄位與 journal 列。已有長假申請時會拒絕執行，需先處理。

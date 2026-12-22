@@ -7,7 +7,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
   type LucideProps } from "lucide-react"
 import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, type AttendanceAction, type AttendanceDay,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
   type AttendanceEndpoint, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
 import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
 import { rosterTime } from "../lib/punch-roster"
@@ -47,7 +47,8 @@ const actions: { action: AttendanceAction; label: string; icon: Icon; page: stri
  * and the picked day's punches with the requests that can be made for it.
  */
 export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
-  const { month, today, firstMonth, lastMonth, hasAccount, exempt, syncedAt, days } = attendance
+  const { month, today, firstMonth, lastMonth, hasAccount, exempt, syncedAt } = attendance
+  const days = withLongLeaves(attendance.days, attendance.longLeaves)
   const [selected, setSelected] = useState(() => initialAttendanceDate(month, today))
   const byDate = new Map(days.map((day) => [day.date, day]))
   const counts = summarize(days)
@@ -102,6 +103,7 @@ export function AttendanceView({ attendance }: { attendance: MyAttendance }) {
               <li>只有一筆打卡且落在班次中間時，在班次一半之前算上班卡，一半以後算下班卡。</li>
               <li>班次結束 30 分鐘後才判定缺卡，之後 4 小時內補打的下班卡仍會計入；卡機尚未回報這段時間的紀錄時，顯示打卡資料同步中。</li>
               <li>補打卡核准後，該端以補打卡時間判定，原本判為該端的打卡改列其他打卡。</li>
+              <li>長假依班表上的日期計算，期間內的班整班算請假；沒有班的日子顯示長假。</li>
               <li>請假核准後，以班次中沒有請假的時段判定上下班；整班請假或整班的請假還在簽核時，不判定這班。</li>
             </ul>
           </CollapsiblePanel>

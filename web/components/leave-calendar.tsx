@@ -9,6 +9,7 @@ import { Input } from "@ui-sdk/react/input"
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react"
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
 import { dateWeekday, dayMinutes, groupRosterDays, offsetMonth, rosterDateLabel, workWindow } from "../lib/roster-calendar"
+import { longLeaveOn, workedDays } from "../lib/long-leave"
 import { validRosterMonth } from "../lib/roster-draft"
 import { ownDayLabel, ownFirst, workingCount } from "../lib/roster-view"
 import { EmptyDayArt } from "./calendar-art"
@@ -38,6 +39,8 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
   const [monthIssue, setMonthIssue] = useState("")
   const viewerId = unit?.viewerId
   const grouped = useMemo(() => groupRosterDays(unit?.days ?? []), [unit])
+  // Who works each day: 長假 takes its people's shifts out.
+  const worked = useMemo(() => workedDays(grouped, unit?.longLeaves), [grouped, unit])
   // The viewer comes first, in the day's tracks and in its list.
   const people = useMemo(() => ownFirst(unit?.people ?? [], viewerId), [unit, viewerId])
   const previous = offsetMonth(month, -1)
@@ -97,12 +100,13 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
             <CalendarGrid className={roster.calendar} aria-label={`${month} 單位班表`}>
               <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
               <CalendarWeeks>{(cell) => {
-                const working = workingCount(people, grouped, cell.date)
+                const working = workingCount(people, worked, cell.date)
                 const lanes = people.map((person) => ({
                   own: person.employeeId === viewerId,
-                  slots: workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes),
+                  slots: workWindow(worked.get(person.employeeId), cell.date, 0, dayMinutes),
                 })).filter((lane) => lane.slots.length)
-                const self = ownDayLabel(viewerId === undefined ? undefined : grouped.get(viewerId)?.get(cell.date), false)
+                const self = ownDayLabel(viewerId === undefined ? undefined : grouped.get(viewerId)?.get(cell.date), false,
+                  longLeaveOn(unit.longLeaves, viewerId, cell.date))
                 return (
                   <CalendarDay value={cell.date} className={roster.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
                     aria-label={`${rosterDateLabel(cell.date)}，${self}，${working}/${people.length} 人上班`}>
@@ -126,8 +130,8 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
         </> : <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>目前沒有可顯示的單位班表。</p></div>}
       </section>
       {unit && <RosterDateDetails date={date} people={people} days={grouped} shifts={unit.shifts} weekly={false} draftAvailable
-        viewerId={unit.viewerId} ownId={unit.viewerId}
-        countText={`${workingCount(people, grouped, date)}/${people.length} 人上班`} />}
+        viewerId={unit.viewerId} ownId={unit.viewerId} longLeaves={unit.longLeaves}
+        countText={`${workingCount(people, worked, date)}/${people.length} 人上班`} />}
     </div>
   )
 }

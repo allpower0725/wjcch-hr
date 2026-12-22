@@ -35,9 +35,9 @@ test("workWindow tells which ranges come from effective days", () => {
 test("roster status labels say plainly whether a schedule is in force", () => {
   assert.equal(rosterEffectLabel({ effective: true }), "已生效")
   assert.equal(rosterEffectLabel({ effective: undefined }), "尚未生效")
-  assert.deepEqual(["draft", "submitted", "returned", "effective"].map((status) =>
+  assert.deepEqual(["draft", "submitted", "returned", "effective", "leave"].map((status) =>
     rosterMemberStatusLabel(status as Parameters<typeof rosterMemberStatusLabel>[0])),
-  ["未送出", "已送出・尚未生效", "已退回", "已生效"])
+  ["未送出", "已送出・尚未生效", "已退回", "已生效", "整月長假"])
 })
 
 test("ownFirst puts the viewer first and keeps everyone else in order", () => {

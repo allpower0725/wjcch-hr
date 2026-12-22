@@ -361,7 +361,8 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
     # Without an effective roster beyond this month, the next month cannot be opened.
     assert mine(login, next_month) == invalid
     result = mine(login, month)
-    assert set(result) == {"month", "today", "firstMonth", "lastMonth", "hasAccount", "exempt", "syncedAt", "days"}
+    assert set(result) == {"month", "today", "firstMonth", "lastMonth", "hasAccount", "exempt", "syncedAt", "longLeaves",
+                           "days"}
     assert (result["month"], result["today"]) == (month.strftime("%Y-%m"), today.isoformat())
     assert result["lastMonth"] == month.strftime("%Y-%m")
     # The punch before the hire date does not open an earlier month.

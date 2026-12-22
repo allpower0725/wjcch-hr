@@ -1,7 +1,7 @@
 import { ArrowLeftRight, CalendarMinus, ClipboardCheck } from "lucide-react"
 import { dayLabel, monthLabel } from "../lib/attendance"
 import {
-  formatLeaveHours, leaveRangeLabel, leaveStatusLabels, leaveStatusTones, leaveTypeLabels, type LeaveCard, type LeaveCase,
+  formatLeaveHours, leaveAmountLabel, leavePeriodLabel, leaveStatusLabels, leaveStatusTones, leaveTypeLabels, type LeaveCard, type LeaveCase,
 } from "../lib/leave-request"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { monthHoursRow, monthHoursText, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
@@ -20,6 +20,8 @@ const descriptions = {
   leave: {
     approve: "核准本關後送到下一關；所有必要簽核完成時請假生效，出勤扣除請假的時段重新判定。",
     approveCover: "核准本關後送到下一關；所有必要簽核完成時請假生效，各代班人接下所代的班次，產生新的生效班表。",
+    approveLong: "核准本關後送到下一關；所有必要簽核完成時長假生效，期間不再排班，已排的班算請假。",
+    approveLongCover: "核准本關後送到下一關；所有必要簽核完成時長假生效，期間不再排班，已排的班算請假，由代班人接下所代的班次。",
     return: "退回後，申請人可以修改後重新送出。",
     reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
   },
@@ -51,12 +53,13 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
     badges: [
       ...card.kind === "swap" ? [{ label: "調班", tone: "notice" } satisfies ApprovalBadge] : [],
       ...status ? [{ label: leaveStatusLabels[card.status], tone: leaveStatusTones[card.status] } satisfies ApprovalBadge] : [],
+      ...card.kind === "leave" && card.byDay ? [{ label: "長假", tone: "neutral" } satisfies ApprovalBadge] : [],
       ...card.kind === "leave" && card.late ? [{ label: "補申請", tone: "neutral" } satisfies ApprovalBadge] : [],
     ],
     meta: [
       card.kind === "swap"
         ? `調班 ${dayLabel(card.date)} ↔ ${card.target} ${dayLabel(card.targetDate)}`
-        : `${leaveTypeLabels[card.type]} ${formatLeaveHours(card.minutes)} · ${leaveRangeLabel(card.startsAt, card.endsAt)}`
+        : `${leaveTypeLabels[card.type]} ${leaveAmountLabel(card)} · ${leavePeriodLabel(card)}`
           + (card.substitute ? ` · 代班：${card.substitute}` : ""),
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
@@ -70,10 +73,11 @@ export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase }) {
   const swap = detail.type === "shift_swap"
   const text = swap ? descriptions.swap : descriptions.leave
   const approveText = swap ? descriptions.swap.approve
+    : detail.leave.byDay ? descriptions.leave[detail.leave.substitutes.length ? "approveLongCover" : "approveLong"]
     : detail.leave.substitutes.length ? descriptions.leave.approveCover : descriptions.leave.approve
   const subject = swap
     ? `${applicant.name} ${dayLabel(detail.swap.date)} 與 ${detail.swap.target.name} ${dayLabel(detail.swap.targetDate)}的調班`
-    : `${applicant.name} ${leaveRangeLabel(detail.leave.startsAt, detail.leave.endsAt)}的${detail.leave.type ? leaveTypeLabels[detail.leave.type] : "請假"}`
+    : `${applicant.name} ${leavePeriodLabel(detail.leave)}的${detail.leave.type ? leaveTypeLabels[detail.leave.type] : "請假"}`
   const noun = swap ? "調班簽核" : "請假簽核"
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
@@ -102,7 +106,7 @@ export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase }) {
       <h2 className={styles.title} id="leave-review-content">申請內容</h2>
       {swap ? <SwapContent swap={detail.swap} /> : <LeaveContent leave={detail.leave} />}
     </section>
-    {detail.hours && <MonthHoursTable hours={detail.hours} />}
+    {detail.hours && detail.hours.length > 0 && <MonthHoursTable hours={detail.hours} />}
     <section className={`${panel.panel} ${approval.stack}`} aria-labelledby="leave-review-steps">
       <h2 className={styles.title} id="leave-review-steps">簽核關卡</h2>
       <ApprovalSteps steps={detail.steps} />

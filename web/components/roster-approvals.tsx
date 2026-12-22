@@ -72,6 +72,7 @@ export function RosterApprovals({ inbox }: { inbox: ReviewInbox }) {
 /** A unit's roster for one month as its sender sees it: where the batch stands and the action to send it. */
 export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; month: string }) {
   const { unit, stage, people } = overview
+  const due = people.filter((person) => person.status !== "leave").length
   const received = people.filter((person) => person.status === "submitted" || person.status === "effective").length
   return (
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-stage-title">
@@ -80,7 +81,7 @@ export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; mo
         {stage && <span className={panel.count}>{reviewUnitStatusLabels[stage.status]}</span>}
       </div>
       <p className={styles.meta}>{stage?.canSubmit && stage.batchSize ? `本批 ${stage.batchSize} 人 · ` : ""}
-        已交件 {received}/{people.length} 人</p>
+        已交件 {received}/{due} 人{due < people.length && ` · 整月長假 ${people.length - due} 人`}</p>
       {stage?.reason && <p className={styles.warning}>{stage.reason}</p>}
       {stage && (stage.canSubmit || stage.caseId) && <div className={styles.actions}>
         {stage.canSubmit && <ApprovalAction

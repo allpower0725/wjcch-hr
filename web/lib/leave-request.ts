@@ -1,6 +1,7 @@
 import { clock, dayLabel, type Tone } from "./attendance"
 import type { CorrectionCase, CorrectionFailure, CorrectionRoute, CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
+import { offsetDate } from "./roster-calendar"
 import { validRosterDate } from "./roster-draft"
 import type { LeaveDay } from "./leave-times"
 import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, type SwapConfirmation, type SwapPerson } from "./shift-swap"
@@ -70,7 +71,15 @@ export type LeaveCover = { date: string; employeeId: number }
 export type CoverQuote = { changes: RosterChange[]; problems: { date: string; problem: string }[] }
 
 /** The hours a leave would take; with 代班人 asked for, whether they can cover their shifts. */
-export type LeaveQuote = { minutes: number; shifts: LeaveShift[]; missingDates: string[]; late: boolean; substitutes?: CoverQuote | null }
+export type LeaveQuote = { minutes: number; shifts: LeaveShift[]; missingDates: string[]; late: boolean; substitutes?: CoverQuote | null
+  /** For 長假: the days it covers, days off included, and how many of them have no effective roster yet. */
+  days?: number; unrosteredDays?: number }
+
+/**
+ * How a leave was asked for: by shift, or by day as 長假, with the days it covers. 長假 runs from the first day's 00:00 to
+ * the 00:00 after the last day.
+ */
+export type LeaveMode = { byDay: boolean; days: number | null }
 
 type ApplicationBase = {
   caseId: string
@@ -87,7 +96,7 @@ type ApplicationBase = {
 
 /** One of the employee's requests in the month, latest first: a leave starting in it, or a 調班 with a date in it. */
 export type LeaveApplication =
-  | ApplicationBase & {
+  | ApplicationBase & LeaveMode & {
       kind: "leave"
       type: LeaveType
       startsAt: string
@@ -139,7 +148,7 @@ export type LeaveSubstitute = {
  * What was asked: the type, the time, the shifts it took hours from when it was sent and why, and the 代班人 of each
  * shift that has one. A 代班人 does not see the type, the reasons or 特休.
  */
-export type LeaveRequestBody = {
+export type LeaveRequestBody = LeaveMode & {
   type: LeaveType | null
   startsAt: string
   endsAt: string
@@ -161,7 +170,7 @@ export type LeaveCase = Omit<CorrectionCase, "type" | "correction"> & {
 }
 
 /** A leave request as a card in 主管簽核. */
-export type LeaveCard = {
+export type LeaveCard = LeaveMode & {
   kind: "leave"
   /** The 代班人, each once, by the first shift they cover (joined with 、). */
   substitute: string | null
@@ -183,8 +192,11 @@ export type LeaveCard = {
 export type LeavePost =
   | { action: "leaveSubmit"; type: LeaveType; startsAt: string; endsAt: string; reason?: string; lateReason?: string;
       previousCaseId?: string; substitutes?: LeaveCover[] }
+  | { action: "leaveSubmit"; type: LeaveType; byDay: true; firstDate: string; lastDate: string; reason?: string; lateReason?: string;
+      previousCaseId?: string; substitutes?: LeaveCover[] }
   | { action: "leaveWithdraw"; caseId: string }
   | { action: "leaveQuote"; startsAt: string; endsAt: string; substitutes?: LeaveCover[] }
+  | { action: "leaveQuote"; byDay: true; firstDate: string; lastDate: string; substitutes?: LeaveCover[] }
   | { action: "swapPeople"; date: string }
   | { action: "swapDates"; date: string; targetId: number }
   | { action: "swapQuote"; date: string; targetId: number; targetDate: string }
@@ -227,6 +239,31 @@ export function leaveRangeLabel(startsAt: string, endsAt: string) {
   return startDate === endDate ? `${dayLabel(startDate)}${startTime}–${endTime}`
     : `${dayLabel(startDate)}${startTime} – ${dayLabel(endDate)}${endTime}`
 }
+
+type LeavePeriod = LeaveMode & { startsAt: string; endsAt: string }
+
+/** The first and the last day of 長假 from the moments it is kept as. */
+export const longLeaveDates = (leave: { startsAt: string; endsAt: string }) => ({
+  first: taipeiStamp(leave.startsAt).slice(0, 10), last: offsetDate(taipeiStamp(leave.endsAt).slice(0, 10), -1),
+})
+
+/** 3 月 1 日（一） – 4 月 25 日（日）, with the years when they differ, or the one day. */
+export function longLeaveRangeLabel(first: string, last: string) {
+  if (first === last) return dayLabel(first)
+  const year = (date: string) => first.slice(0, 4) === last.slice(0, 4) ? "" : `${date.slice(0, 4)} 年 `
+  return `${year(first)}${dayLabel(first)} – ${year(last)}${dayLabel(last)}`
+}
+
+/** When a leave is: its days for 長假, otherwise its times. */
+export function leavePeriodLabel(leave: LeavePeriod) {
+  if (!leave.byDay) return leaveRangeLabel(leave.startsAt, leave.endsAt)
+  const { first, last } = longLeaveDates(leave)
+  return longLeaveRangeLabel(first, last)
+}
+
+/** How much a leave is: 56 天 for 長假, otherwise 8 小時. */
+export const leaveAmountLabel = (leave: LeaveMode & { minutes: number }) =>
+  leave.byDay ? `${leave.days} 天` : formatLeaveHours(leave.minutes)
 
 /** 12 月 14 日（一）白班 08:00–17:00: a shift a leave meets, with its scheduled times. */
 export function leaveShiftLabel(shift: LeaveShift) {
@@ -280,6 +317,39 @@ export function leaveProblems(form: LeaveForm, now: Date, today: string, allowed
   return problems
 }
 
+export type LongLeaveForm = { type: string; firstDate: string; lastDate: string; reason: string; lateReason: string }
+
+/** The longest one 長假 can be. */
+export const longLeaveYears = 2
+
+/** What is wrong with the form for 長假, under the same names as leaveProblems: startsAt is its first day, endsAt its last. */
+export function longLeaveProblems(form: LongLeaveForm, today: string): LeaveProblems {
+  const problems: LeaveProblems = {}
+  const { firstDate, lastDate } = form
+  if (!isLeaveType(form.type) || form.type === "annual") problems.type = "請選擇假別。"
+  if (!validRosterDate(firstDate)) problems.startsAt = "請選擇開始日。"
+  else if (firstDate < addDays(today, -7)) problems.startsAt = "只能補申請 7 天內的請假。"
+  if (!validRosterDate(lastDate)) problems.endsAt = "請選擇結束日。"
+  else if (validRosterDate(firstDate)) {
+    if (lastDate < firstDate) problems.endsAt = "結束日不能早於開始日。"
+    // The same day two years later is the first one too many; 2/29 has none, and 2/28 takes its place as in the database.
+    else if (lastDate >= yearsLater(firstDate, longLeaveYears)) problems.endsAt = `長假一次最長 ${longLeaveYears} 年。`
+  }
+  if (length(trimLeaveText(form.reason)) > leaveTextLimit) problems.reason = `請假說明最多 ${leaveTextLimit} 字。`
+  if (validRosterDate(firstDate) && firstDate < today) {
+    const late = trimLeaveText(form.lateReason)
+    if (!late) problems.lateReason = "請填寫補申請原因。"
+    else if (length(late) > leaveTextLimit) problems.lateReason = `補申請原因最多 ${leaveTextLimit} 字。`
+  }
+  return problems
+}
+
+function yearsLater(date: string, years: number) {
+  const year = Number(date.slice(0, 4)) + years
+  const later: string = `${year}${date.slice(4)}`
+  return validRosterDate(later) ? later : `${year}-02-28`
+}
+
 const allowedKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every((key) => keys.includes(key))
 
 /** Optional text trimmed, or undefined when empty; null when it is not text or too long. */
@@ -312,6 +382,11 @@ function parseCovers(value: unknown): LeaveCover[] | null {
   return covers
 }
 
+/** The first and the last day of 長假 a page sends. */
+function parseDays({ byDay, firstDate, lastDate }: Record<string, unknown>) {
+  return byDay === true && validRosterDate(firstDate) && validRosterDate(lastDate) ? { byDay, firstDate, lastDate } as const : null
+}
+
 /**
  * Whether a post comes from a page older than 逐班代班人, which names one 代班人 for the whole leave or asks for
  * colleagues by purpose; the API asks it to reload instead of losing the 代班人.
@@ -337,6 +412,10 @@ export function parseLeavePost(value: unknown): LeavePost | null {
       return reason && length(reason) <= declineTextLimit ? { action: "swapDecline", caseId: body.caseId, reason } : null
     }
     case "leaveQuote":
+      if (body.byDay !== undefined) {
+        const days = allowedKeys(body, ["action", "byDay", "firstDate", "lastDate", "substitutes"]) && parseDays(body)
+        return days ? { action: "leaveQuote", ...days, ...(substitutes && { substitutes }) } : null
+      }
       return allowedKeys(body, ["action", "startsAt", "endsAt", "substitutes"]) && leaveStamp(body.startsAt) && leaveStamp(body.endsAt)
         ? { action: "leaveQuote", startsAt: body.startsAt, endsAt: body.endsAt, ...(substitutes && { substitutes }) }
         : null
@@ -363,17 +442,20 @@ export function parseLeavePost(value: unknown): LeavePost | null {
       }
     }
   }
-  if (body.action !== "leaveSubmit"
-    || !allowedKeys(body, ["action", "type", "startsAt", "endsAt", "reason", "lateReason", "previousCaseId", "substitutes"])) {
+  const byDay = body.byDay !== undefined
+  if (body.action !== "leaveSubmit" || !allowedKeys(body, ["action", "type", ...(byDay ? ["byDay", "firstDate", "lastDate"]
+    : ["startsAt", "endsAt"]), "reason", "lateReason", "previousCaseId", "substitutes"])) {
     return null
   }
   const { type, startsAt, endsAt, previousCaseId } = body
   const reason = optionalText(body.reason)
   const lateReason = optionalText(body.lateReason)
-  if (!isLeaveType(type) || !leaveStamp(startsAt) || !leaveStamp(endsAt) || reason === null || lateReason === null) return null
+  if (!isLeaveType(type) || reason === null || lateReason === null) return null
   if (previousCaseId !== undefined && !approvalCaseId(previousCaseId)) return null
+  const period = byDay ? parseDays(body) : leaveStamp(startsAt) && leaveStamp(endsAt) ? { startsAt, endsAt } : null
+  if (!period) return null
   return {
-    action: "leaveSubmit", type, startsAt, endsAt,
+    action: "leaveSubmit", type, ...period,
     ...(reason && { reason }), ...(lateReason && { lateReason }),
     ...(previousCaseId !== undefined && { previousCaseId }),
     ...(substitutes?.length ? { substitutes } : {}),

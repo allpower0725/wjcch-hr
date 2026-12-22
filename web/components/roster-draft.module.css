@@ -1160,6 +1160,18 @@
 }
 
 /* A day an approved 調班 or 代班 changed; solid blue so it reads apart from the effect tags. */
+.leaveTag {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border: 1px solid #893a38;
+  border-radius: 0.375rem;
+  background: #f8e7e4;
+  color: #893a38;
+  font-size: var(--text-small);
+  font-weight: 650;
+  line-height: 1.5;
+}
+
 .sourceTag {
   display: inline-block;
   margin-inline-start: 0.25rem;
@@ -1226,6 +1238,7 @@
   }
 
   .effectTag,
+  .leaveTag,
   .sourceTag {
     border-color: CanvasText;
   }
@@ -1379,4 +1392,15 @@
   .ownTag {
     border-color: CanvasText;
   }
+}
+
+/* 長假 in the month being edited; shifts still on it have to be cleared before the roster is sent. */
+.awayNote {
+  margin: 0;
+  color: var(--muted);
+}
+
+.awayNote[data-conflict] {
+  color: #893a38;
+  font-weight: 650;
 }

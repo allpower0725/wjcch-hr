@@ -46,6 +46,45 @@
   font-weight: 650;
 }
 
+/* 請假方式 stays one row, also at 320 px. */
+.modes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The first and last day of 長假 side by side, under each other when a date would not fit its half. */
+.longDays {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.longDate.longDate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem;
+  inline-size: 100%;
+  padding-inline: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.longDate [data-slot="date-input-segment"]:not([data-type="literal"]) {
+  inline-size: max(calc(2ch + 0.5rem), 48px);
+  block-size: auto;
+  min-block-size: 46px;
+}
+
+.longDate [data-slot="date-input-segment"][data-type="year"] {
+  inline-size: max(calc(4ch + 0.5rem), 64px);
+}
+
+.longDate[data-invalid] {
+  border-color: #a43d41;
+  background: #fff7f6;
+  box-shadow: 0 0 0 1px #a43d41;
+}
+
 /* Each end of the leave is a date and a time side by side, wrapping under each other when the row is narrow. */
 .moment {
   display: grid;

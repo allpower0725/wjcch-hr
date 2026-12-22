@@ -4,6 +4,7 @@ import { useMemo, useState } from "react"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-approval"
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
+import { longLeaveOn, workedDays } from "../lib/long-leave"
 import { ApprovalAction } from "./roster-approval-actions"
 import { RosterDateDetails, RosterTimeTrack } from "./roster-overview"
 import panel from "./roster-workspace.module.css"
@@ -18,8 +19,9 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
   overview: ReviewMonth
 }) {
   const [date, setDate] = useState(initialDate)
-  const { people, unit } = overview
+  const { people, unit, longLeaves } = overview
   const grouped = useMemo(() => groupRosterDays(overview.days), [overview.days])
+  const worked = useMemo(() => workedDays(grouped, longLeaves), [grouped, longLeaves])
   const byPerson = useMemo(() => new Map(people.map((person) => [person.employeeId, person])), [people])
 
   return (
@@ -33,15 +35,18 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
             <CalendarGrid className={calendar.calendar} aria-label={`${unit.name} ${month} 班表`}>
               <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
               <CalendarWeeks>{(cell) => {
-                const count = people.filter((person) => grouped.get(person.employeeId)?.has(cell.date)).length
-                const lanes = people.map((person) => workWindow(grouped.get(person.employeeId), cell.date, 0, dayMinutes))
+                const filled = (person: { employeeId: number }) => grouped.get(person.employeeId)?.has(cell.date)
+                const count = people.filter(filled).length
+                // Someone on 長假 has nothing to fill in that day.
+                const due = people.filter((person) => filled(person) || !longLeaveOn(longLeaves, person.employeeId, cell.date)).length
+                const lanes = people.map((person) => workWindow(worked.get(person.employeeId), cell.date, 0, dayMinutes))
                   .filter((slots) => slots.length)
                 return <CalendarDay value={cell.date} className={calendar.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                  aria-label={`${rosterDateLabel(cell.date)}，${count}/${people.length} 人已填`}>
+                  aria-label={`${rosterDateLabel(cell.date)}，${count}/${due} 人已填`}>
                   <span className={calendar.dayContent}>
                     <span className={calendar.dateNumber}>{Number(cell.date.slice(8))}</span>
                     <span className={`${calendar.dayCount} ${styles.reviewDayCount}`} data-filled={count > 0}>
-                      {count}/{people.length}
+                      {count}/{due}
                     </span>
                     <span className={calendar.dayTracks} aria-hidden="true">
                       {lanes.slice(0, 4).map((slots, index) =>
@@ -55,6 +60,7 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
           </Calendar>
         </section>
         <RosterDateDetails date={date} people={people} days={grouped} shifts={overview.shifts} weekly={false} draftAvailable
+          longLeaves={longLeaves}
           personStatus={(person) => {
             const status = byPerson.get(person.employeeId)?.status
             return status === "draft" || !status ? "未送出" : approvalMemberStatusLabels[status]

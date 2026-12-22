@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, validAttendanceMonth, type AttendanceDay,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay,
   type AttendanceShift } from "./attendance"
 
 const work = (changes: Partial<AttendanceShift> = {}): AttendanceShift => ({
@@ -210,4 +210,21 @@ test("leave shows in the day's words, badges and marks", () => {
 test("the month counts leave in hours and leaves shifts on leave throughout out of the shifts", () => {
   assert.deepEqual(summarize([day(onLeave()), day(work())]), { shifts: 1, late: 0, early: 0, missing: 0, leaveMinutes: 480 })
   assert.equal(summarize([day(work({ leave: partLeave }))]).leaveMinutes, 120)
+})
+
+test("長假 marks the days without a shift and leaves worked days to their own leave", () => {
+  const off = day({ kind: "off" }, "2026-12-08")
+  const shift = day(onLeave(), "2026-12-09")
+  const punched = { date: "2026-12-10", punches: [{ at: "2026-12-10T08:00:00+08:00", role: "extra" as const }] }
+  const days = [off, shift, punched]
+  assert.equal(withLongLeaves(days, undefined), days)
+  assert.equal(withLongLeaves(days, []), days)
+  const marked = withLongLeaves(days, [{ employeeId: 1, first: "2026-12-08", last: "2026-12-11", type: "maternity" }])
+  assert.deepEqual(marked.map((item) => [item.date, daySummary(item, false)]), [
+    ["2026-12-08", "長假（產假）"], ["2026-12-09", "A 班，請假（特休）8 小時"],
+    ["2026-12-10", "長假（產假），打卡 1 筆"], ["2026-12-11", "長假（產假）"]])
+  assert.deepEqual(dayBadges(marked[3], false), [{ label: "長假（產假）", tone: "neutral" }])
+  assert.deepEqual(dayMarks(marked[3], false), { kind: "leave" })
+  assert.equal(dayActions(marked[3], "2026-12-10", false, true).leave, "這天已核准長假。")
+  assert.equal(summarize(marked).shifts, 0)
 })

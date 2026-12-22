@@ -394,7 +394,7 @@ def test_inbox_lists_leave_cases(isolated_db):
                 Jsonb({"action": "approvalInbox", "type": "leave"}))
     assert ids(box["waiting"]) == [case]
     card = box["waiting"][0]
-    assert set(card) == {"kind", "caseId", "applicant", "employeeNo", "unit", "type", "startsAt", "endsAt", "minutes", "late",
+    assert set(card) == {"kind", "caseId", "applicant", "employeeNo", "unit", "type", "startsAt", "endsAt", "minutes", "byDay", "days", "late",
                          "substitute", "submittedAt", "closedAt", "status", "blockReason"}
     assert (card["applicant"], card["type"], card["minutes"], card["late"], card["status"]) == (
         org.name(org.staff), "official", 240, False, "submitted")

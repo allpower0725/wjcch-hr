@@ -8,6 +8,7 @@ import {
   type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
 import { validRosterDate, type RosterShiftType, type RosterSource } from "../lib/roster-draft"
+import { longLeaveLabel, longLeaveOn, workedDays, type LongLeave } from "../lib/long-leave"
 import { rosterEffectLabel, type RosterViewPerson } from "../lib/roster-view"
 import { rosterSourceHref, sourceLabel } from "../lib/shift-swap"
 import { PortalLink } from "./loading-state"
@@ -15,7 +16,7 @@ import panel from "./roster-workspace.module.css"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false, ownId }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false, ownId, longLeaves }: {
   date: string
   today: string
   people: RosterViewPerson[]
@@ -26,6 +27,7 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   showEffect?: boolean
   /** Whose row to mark as the viewer's own, in red with 「我」. */
   ownId?: number
+  longLeaves?: LongLeave[]
 }) {
   const week = weekDates(date)
   const previous = offsetDate(date, -7)
@@ -67,8 +69,9 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
               <th scope="row">{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</th>
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
-                return <td key={day} data-current={day === date}>{rosterEntrySummary(entry, shifts)}
-                  {showEffect && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}
+                const away = longLeaveOn(longLeaves, person.employeeId, day)
+                return <td key={day} data-current={day === date}>{away ? longLeaveLabel(away) : rosterEntrySummary(entry, shifts)}
+                  {showEffect && !away && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}
                   {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}</td>
               })}
             </tr>
@@ -114,7 +117,7 @@ export function RosterTimeTrack({ slots, start, end, showEffect = false, own = f
 }
 
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false, viewerId, ownId, countText }: {
+  showEffect = false, viewerId, ownId, countText, longLeaves }: {
   date: string
   people: RosterViewPerson[]
   days: RosterDays
@@ -130,18 +133,22 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   ownId?: number
   /** The count beside the title, in place of how many people have the day filled in. */
   countText?: string
+  /** Approved 長假: its people are away that day, whatever their roster still says. */
+  longLeaves?: LongLeave[]
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
-  const lanes = people.map((person) => workWindow(days.get(person.employeeId), date, start, end))
+  const worked = workedDays(days, longLeaves)
+  const lanes = people.map((person) => workWindow(worked.get(person.employeeId), date, start, end))
   const hasWork = lanes.some((slots) => slots.length)
   const ticks = weekly ? ["21:00", "00:00", "03:00", "06:00", "09:00"] : ["00:00", "06:00", "12:00", "18:00", "24:00"]
   const filled = people.filter((person) => days.get(person.employeeId)?.has(date)).length
+  const due = people.filter((person) => days.get(person.employeeId)?.has(date) || !longLeaveOn(longLeaves, person.employeeId, date)).length
   return (
     <section className={`${panel.panel} ${styles.dateDetails}`} aria-labelledby="roster-date-title">
       <div className={`${styles.detailHeader} ${styles.dateHeader}`}>
         <h2 id="roster-date-title">{rosterDateLabel(date)} 班表</h2>
-        <span className={panel.count}>{countText ?? (draftAvailable ? `${filled}/${people.length} 人已填` : `${people.length} 人`)}</span>
+        <span className={panel.count}>{countText ?? (draftAvailable ? `${filled}/${due} 人已填` : `${people.length} 人`)}</span>
       </div>
       <section className={styles.timeline} aria-labelledby="roster-timeline-title">
         <div className={styles.detailHeader}>
@@ -178,6 +185,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
       <ul className={styles.detailList}>
         {people.map((person) => {
           const entry = days.get(person.employeeId)?.get(date)
+          const away = longLeaveOn(longLeaves, person.employeeId, date)
           const status = personStatus?.(person)
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
             ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
@@ -185,7 +193,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
             <li key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
                 {status && <span>{status}</span>}</div>
-              {draftAvailable && (
+              {away && <span><span className={styles.leaveTag}>{longLeaveLabel(away)}</span></span>}
+              {draftAvailable && (!away || entry) && (
                 <span>
                   <span className={compactSummary ? styles.fullShiftSummary : undefined}>{rosterEntrySummary(entry, shifts)}</span>
                   {compactSummary && <span className={styles.compactShiftSummary} aria-hidden="true">{compactSummary}</span>}

@@ -76,6 +76,11 @@ test("orders the sections", () => {
 })
 
 test("writes each kind's key facts", () => {
+  const long = composeEmail(batch({ ...leaveItem, details: { type: "maternity", startsAt: "2027-03-01T00:00:00+08:00",
+    endsAt: "2027-04-26T00:00:00+08:00", minutes: 0, byDay: true, days: 56, late: false, substitute: null } }), origin, now).text
+  assert.ok(long.includes("長假：3 月 1 日（一） – 4 月 25 日（日）"))
+  assert.ok(long.includes("天數：共 56 天"))
+  assert.ok(!long.includes("時數"))
   const leave = composeEmail(batch(leaveItem), origin, now).text
   for (const fact of ["事假", "12/25（五）08:00–12:00", "4 小時", "李小華"]) assert.ok(leave.includes(fact), fact)
   assert.ok(composeEmail(batch(swapItem), origin, now).text.includes("12/25（五）王小明 ↔ 12/27（日）李小華"))

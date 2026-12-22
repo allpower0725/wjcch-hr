@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { annualProblem, formatLeaveHours, isLateLeave, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance,
-  type LeaveForm } from "./leave-request"
+import { annualProblem, formatLeaveHours, isLateLeave, leaveAmountLabel, leavePeriodLabel, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, longLeaveDates,
+  longLeaveProblems, longLeaveRangeLabel, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance,
+  type LeaveForm, type LongLeaveForm } from "./leave-request"
 
 const now = new Date("2026-12-11T09:00:00+08:00")
 const today = "2026-12-11"
@@ -139,4 +140,52 @@ test("調班 posts and 代班人 pass with only their own fields", () => {
   assert.equal(parseLeavePost({ action: "swapDecline", caseId: "12", reason: "說".repeat(501) }), null)
   assert.deepEqual(parseLeavePost({ action: "swapDecline", caseId: "12", reason: "說".repeat(500) }),
     { action: "swapDecline", caseId: "12", reason: "說".repeat(500) })
+})
+
+test("長假 posts carry whole days and never mix with times", () => {
+  const submit = { action: "leaveSubmit", type: "maternity", byDay: true, firstDate: "2027-03-01", lastDate: "2027-04-25" }
+  const quote = { action: "leaveQuote", byDay: true, firstDate: "2027-03-01", lastDate: "2027-04-25" }
+  const substitutes = [{ date: "2027-03-01", employeeId: 7 }]
+  assert.deepEqual(parseLeavePost(submit), submit)
+  assert.deepEqual(parseLeavePost({ ...submit, reason: " 待產 ", previousCaseId: "12", substitutes }),
+    { ...submit, reason: "待產", previousCaseId: "12", substitutes })
+  assert.deepEqual(parseLeavePost(quote), quote)
+  assert.deepEqual(parseLeavePost({ ...quote, substitutes }), { ...quote, substitutes })
+  for (const wrong of [{ byDay: false }, { byDay: "true" }, { firstDate: "2027-02-30" }, { lastDate: undefined },
+    { lastDate: "2027-04-25T00:00" }, { startsAt: "2027-03-01T08:00" }]) {
+    assert.equal(parseLeavePost({ ...submit, ...wrong }), null)
+    assert.equal(parseLeavePost({ ...quote, ...wrong }), null)
+  }
+  assert.equal(parseLeavePost({ action: "leaveQuote", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00", firstDate: "2026-12-14" }), null)
+})
+
+test("the 長假 form says what is wrong with each field", () => {
+  const long = (changes: Partial<LongLeaveForm> = {}) => longLeaveProblems({ type: "maternity", firstDate: "2027-03-01",
+    lastDate: "2027-04-25", reason: "", lateReason: "", ...changes }, today)
+  assert.deepEqual(long(), {})
+  assert.deepEqual(long({ lastDate: "2027-03-01" }), {})
+  assert.deepEqual(long({ type: "annual" }), { type: "請選擇假別。" })
+  assert.deepEqual(long({ firstDate: "", lastDate: "" }), { startsAt: "請選擇開始日。", endsAt: "請選擇結束日。" })
+  assert.deepEqual(long({ lastDate: "2027-02-28" }), { endsAt: "結束日不能早於開始日。" })
+  assert.deepEqual(long({ lastDate: "2029-02-28" }), {})
+  assert.deepEqual(long({ lastDate: "2029-03-01" }), { endsAt: "長假一次最長 2 年。" })
+  assert.deepEqual(long({ firstDate: "2028-02-29", lastDate: "2030-02-27" }), {})
+  assert.deepEqual(long({ firstDate: "2028-02-29", lastDate: "2030-02-28" }), { endsAt: "長假一次最長 2 年。" })
+  assert.deepEqual(long({ firstDate: today }), {})
+  assert.deepEqual(long({ firstDate: "2026-12-10" }), { lateReason: "請填寫補申請原因。" })
+  assert.deepEqual(long({ firstDate: "2026-12-04", lateReason: "住院" }), {})
+  assert.deepEqual(long({ firstDate: "2026-12-03", lateReason: "住院" }), { startsAt: "只能補申請 7 天內的請假。" })
+  assert.deepEqual(long({ reason: "說".repeat(201) }), { reason: "請假說明最多 200 字。" })
+})
+
+test("長假 reads as its days, without the midnight after the last one", () => {
+  const leave = { startsAt: "2027-02-28T16:00:00Z", endsAt: "2027-04-26T00:00:00+08:00", minutes: 960, byDay: true, days: 56 }
+  assert.deepEqual(longLeaveDates(leave), { first: "2027-03-01", last: "2027-04-25" })
+  assert.equal(leavePeriodLabel(leave), "3 月 1 日（一） – 4 月 25 日（日）")
+  assert.equal(leaveAmountLabel(leave), "56 天")
+  assert.equal(longLeaveRangeLabel("2027-03-01", "2027-03-01"), "3 月 1 日（一）")
+  assert.equal(longLeaveRangeLabel("2026-12-28", "2027-01-03"), "2026 年 12 月 28 日（一） – 2027 年 1 月 3 日（日）")
+  const shift = { startsAt: "2026-12-14T08:00:00+08:00", endsAt: "2026-12-14T12:00:00+08:00", minutes: 240, byDay: false, days: null }
+  assert.equal(leavePeriodLabel(shift), "12 月 14 日（一）08:00–12:00")
+  assert.equal(leaveAmountLabel(shift), "4 小時")
 })

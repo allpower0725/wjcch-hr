@@ -1,3 +1,4 @@
+import type { LongLeave } from "./long-leave"
 import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
 import type { RosterPerson, RosterUnit } from "./roster-db"
 
@@ -7,7 +8,8 @@ export type ApprovalState = {
   members?: Record<number, ApprovalMemberState>
 }
 
-export type ApprovalMemberStatus = "draft" | "submitted" | "returned" | "effective"
+/** leave: approved 長假 covers the whole month, so there is no roster to send. */
+export type ApprovalMemberStatus = "draft" | "submitted" | "returned" | "effective" | "leave"
 
 export type ApprovalMemberState = {
   status: ApprovalMemberStatus
@@ -17,6 +19,8 @@ export type ApprovalMemberState = {
   submissionId?: string | null
   reason?: string | null
   steps: ApprovalStep[]
+  /** Approved 長假 in the month and the week either side of it. */
+  longLeaves?: LongLeave[] | null
 }
 
 export type ApprovalCard = {
@@ -93,7 +97,7 @@ export type ApprovalRequest = ApprovalPost
   | { action: "detail"; caseId: string }
 export type ApprovalFailure = { error: string; status: number }
 
-export type ReviewUnitStatus = ApprovalMemberStatus | "ready" | "awaitingUnit"
+export type ReviewUnitStatus = Exclude<ApprovalMemberStatus, "leave"> | "ready" | "awaitingUnit"
 export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number; batchSize?: number }
 
 /** A month with roster work waiting on the viewer: units ready to send and cases at their step, not notices. */
@@ -127,6 +131,8 @@ export type ReviewMonth = {
   unit: RosterUnit
   people: (RosterPerson & { status: ApprovalMemberStatus; returnSubmissionId?: string })[]
   days: RosterDay[]
+  /** Approved 長假 in the month. */
+  longLeaves?: LongLeave[]
   shifts: RosterShiftType[]
   caseId: string | null
   assignedCaseId: string | null
@@ -218,7 +224,7 @@ export const reviewUnitStatusLabels: Record<ReviewUnitStatus, string> = {
   draft: "尚無可送出班表", ready: "可送出", awaitingUnit: "待單位送出", submitted: "簽核中", returned: "已退回", effective: "已生效",
 }
 export const approvalMemberStatusLabels: Record<ApprovalMemberStatus, string> = {
-  draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效",
+  draft: "未送出", submitted: "已送出", returned: "已退回", effective: "已生效", leave: "整月長假",
 }
 export const approvalStepActionLabels: Record<ApprovalStep["action"], string> = {
   approve: "簽核", notify: "知會", decide: "待前一關決定簽核或知會", confirm: "確認",

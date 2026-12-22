@@ -25,6 +25,7 @@ import {
 } from "../lib/roster-calendar"
 import { rosterNoteLimit, rosterSegmentIssue, validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry,
   type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
+import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { effectiveDays, mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { LoadingFeedback } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
@@ -100,6 +101,10 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const viewerShown = overviewPeople.some((person) => person.employeeId === viewerId)
   const overviewGrouped = useMemo(() => groupRosterDays(effectiveDays(
     mergeUnitDays(current.days, unitView?.days, editableIds), onlyEffective)), [current.days, unitView, editableIds, onlyEffective])
+  // The type of a 長假 comes only for people whose roster the viewer may see in full; the unit view names just the days.
+  const longLeaves = useMemo(() => mergeLongLeaves(Object.values(approval?.members ?? {}).flatMap((member) => member.longLeaves ?? []),
+    unitView?.longLeaves), [approval, unitView])
+  const overviewWorked = useMemo(() => workedDays(overviewGrouped, longLeaves), [overviewGrouped, longLeaves])
   const hoursGrouped = useMemo(() => onlyEffective ? groupRosterDays(effectiveDays(current.days, true)) : grouped,
     [onlyEffective, current.days, grouped])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
@@ -108,6 +113,10 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   const editable = Boolean(draft && memberApproval?.canEdit)
   const weekly = view === "week"
   const initialShift = batch ? undefined : personDays?.get(editorDates[0])
+  const awayOn = (date: string) => longLeaveOn(longLeaves, employee?.employeeId, date)
+  const awayDates = editMode ? monthDays.filter(awayOn) : []
+  const awayFilled = awayDates.filter((date) => personDays?.has(date))
+  const awayNames = [...new Set(awayDates.map((date) => longLeaveLabel(awayOn(date)!)))].join("、")
   const filled = current.days.filter((day) => day.date.startsWith(month + "-") && (!editMode || day.employeeId === employeeId)).length
 
   if (sourceDraft !== draft) {
@@ -204,7 +213,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     if (monthPending) return
     if (batch) {
       setBatchDates(Array.isArray(value) ? value.filter((date) =>
-        date.startsWith(month + "-") && (batch !== "delete" || personDays?.has(date)),
+        date.startsWith(month + "-") && (batch === "delete" ? personDays?.has(date) : !awayOn(date)),
       ) : [])
       return
     }
@@ -212,7 +221,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     if (!editMode) navigate(value)
     else if (value.startsWith(month + "-") && employee) {
       setActiveDate(value)
-      if (editable) openEditor([value])
+      if (!editable) return
+      if (awayOn(value) && !personDays?.has(value)) setStatus(`${rosterDateLabel(value)}已核准長假，不能排班。`)
+      else openEditor([value])
     }
   }
 
@@ -246,6 +257,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
   }
 
+  /** The next day of the month that can take a shift; 長假 days are passed over. */
+  const nextEditable = (date: string) => monthDays.find((day) => day > date && !awayOn(day))
+
   async function saveFromEditor(entry: RosterEntry | null, next: boolean, overwrite: boolean) {
     const targets = batch === "add" && !overwrite ? editorDates.filter((date) => !personDays?.has(date)) : editorDates
     if (!targets.length) return "選取的日期都已排班。若要替換，請勾選「覆蓋已排的日期」。"
@@ -253,8 +267,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     if (issue) return issue
     const skipped = editorDates.length - targets.length
     if (skipped) setStatus(`已儲存 ${targets.length} 日班次，保留 ${skipped} 日原班次。`)
-    const tomorrow = offsetDate(editorDates[0], 1)
-    if (next && !batch && tomorrow.startsWith(month + "-")) {
+    const tomorrow = nextEditable(editorDates[0])
+    if (next && !batch && tomorrow) {
       setActiveDate(tomorrow)
       setEditorDates([tomorrow])
       setDirty(false)
@@ -381,34 +395,42 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
               <p className={styles.personProgress}>{draft
                 ? `${filled}/${monthDays.length} 日已填 · ${editable ? "點日期編輯" : "唯讀"}`
                 : "草稿儲存尚未啟用"}</p>
+              {awayDates.length > 0 && <p className={styles.awayNote} data-conflict={editable && awayFilled.length > 0 ? "" : undefined}>
+                {awayDates.length === monthDays.length ? `整個月都是${awayNames}，不需排班。`
+                  : `${awayNames}共 ${awayDates.length} 天，不能排班。`}
+                {editable && awayFilled.length > 0 && `${awayFilled.map(shortRosterDate).join("、")} 已排班，請清除後再送出。`}</p>}
             </div>
           )}
           {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-            navigationPending={monthPending} selectDate={navigate} showEffect ownId={viewerId} /> : (
+            navigationPending={monthPending} selectDate={navigate} showEffect ownId={viewerId} longLeaves={longLeaves} /> : (
             <Calendar key={batch ?? view} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={datesValue} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false}
-              unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : undefined}
+              unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : batch === "add" ? awayDates : undefined}
               onValueChange={calendarChanged}>
               <CalendarGrid className={styles.calendar} aria-label={`${month} 班表`}>
                 <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
                 <CalendarWeeks>{(cell) => {
                   const entry = personDays?.get(cell.date)
-                  const count = editMode ? 0 : workingCount(overviewPeople, overviewGrouped, cell.date)
+                  const count = editMode ? 0 : workingCount(overviewPeople, overviewWorked, cell.date)
                   const lanes = editMode ? [] : overviewPeople.map((person) => ({
                     own: person.employeeId === viewerId,
-                    slots: workWindow(overviewGrouped.get(person.employeeId), cell.date, 0, dayMinutes),
+                    slots: workWindow(overviewWorked.get(person.employeeId), cell.date, 0, dayMinutes),
                   })).filter((lane) => lane.slots.length)
-                  const self = viewerShown ? `${ownDayLabel(overviewGrouped.get(viewerId)?.get(cell.date), true)}，` : ""
+                  const self = viewerShown ? `${ownDayLabel(overviewGrouped.get(viewerId)?.get(cell.date), true,
+                    longLeaveOn(longLeaves, viewerId, cell.date))}，` : ""
+                  const away = editMode ? awayOn(cell.date) : undefined
+                  const awayText = away ? `${longLeaveLabel(away)}${entry ? `，已排 ${rosterEntrySummary(entry, current.shifts)}，請清除` : ""}` : ""
                   return (
                     <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? rosterEntrySummary(entry, current.shifts) : `${self}${count}/${overviewPeople.length} 人上班`}`}>
+                      aria-label={`${rosterDateLabel(cell.date)}，${!draft ? "草稿尚未啟用" : editMode ? awayText || rosterEntrySummary(entry, current.shifts) : `${self}${count}/${overviewPeople.length} 人上班`}`}>
                       <span className={styles.dayContent}>
                         <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
                         {editMode ? <>
-                          <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
+                          {away && <span className={styles.dayBadge} data-kind="off" data-shift="L">假</span>}
+                          {(!away || entry) && <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
                             {entry ? shiftBadges[entry.code] ?? entry.code : editable ? "＋" : "—"}
-                          </span>
-                          {!batch && entry?.kind === "work" && <span className={styles.dayTimes}>{segmentRanges(entry.segments).map(rangeLabel).join("、")}</span>}
+                          </span>}
+                          {!batch && !away && entry?.kind === "work" && <span className={styles.dayTimes}>{segmentRanges(entry.segments).map(rangeLabel).join("、")}</span>}
                         </> : <>
                           <span className={styles.dayCount} data-filled={count > 0}>
                             {draft ? <>{count}<span className={styles.dayCountTotal}>/{overviewPeople.length}</span></> : "—"}
@@ -432,7 +454,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
               <div className={styles.actionRow}>
                 <Button className={batch === "add" ? buttons.basic : undefined} data-tone="neutral" onClick={() => setBatchDates(monthDays.filter((date) =>
-                  batch === "add" ? dateWeekday(date) >= 1 && dateWeekday(date) <= 5 : personDays?.has(date),
+                  batch === "add" ? dateWeekday(date) >= 1 && dateWeekday(date) <= 5 && !awayOn(date) : personDays?.has(date),
                 ))}><CalendarDays size={17} aria-hidden="true" /><span>{batch === "add" ? "選取週間" : "選取已排"}</span></Button>
                 <Button className={batch === "add" ? buttons.basic : undefined} data-tone="neutral" disabled={!batchDates.length} onClick={() => setBatchDates([])}>
                   <Eraser size={17} aria-hidden="true" /><span>清除選取</span>
@@ -468,8 +490,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
           <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
         </section>
         {!editMode && <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} ownId={viewerId}
-          countText={draft ? `${workingCount(overviewPeople, overviewGrouped, activeDate)}/${overviewPeople.length} 人上班` : undefined}
+          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
+          countText={draft ? `${workingCount(overviewPeople, overviewWorked, activeDate)}/${overviewPeople.length} 人上班` : undefined}
           personStatus={(person) => {
             const member = approval?.members?.[person.employeeId]
             return member ? rosterMemberStatusLabel(member.status) : undefined
@@ -492,7 +514,8 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
             </DialogDescription>
             {editorDates.length > 0 && <ShiftForm key={editorDates.join(",")} initial={initialShift} shifts={current.shifts} saving={saving} dirty={dirty}
               date={batch ? undefined : editorDates[0]}
-              batch={batch === "add"} canContinue={!batch && offsetDate(editorDates[0], 1).startsWith(month + "-")}
+              batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}
+              canContinue={!batch && nextEditable(editorDates[0]) !== undefined}
               markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
           </div>
         </DialogContent>
@@ -529,12 +552,14 @@ function BatchGuide({ kind, disabled, start }: { kind: BatchMode; disabled: bool
   )
 }
 
-function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, markDirty, save, dismissMessage }: {
+function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, markDirty, save, dismissMessage }: {
   initial?: RosterEntry
   shifts: RosterShiftType[]
   saving: boolean
   dirty: boolean
   batch: boolean
+  /** The day is on approved 長假: its shift can only be cleared. */
+  clearOnly: boolean
   date?: string
   canContinue: boolean
   markDirty(): void
@@ -554,7 +579,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
   const timeErrorId = useId()
   const shiftNoteId = useId()
   const choices = rosterShiftChoices(shifts, initial)
-  const selected = choices.find((shift) => shift.code === code)
+  const selected = clearOnly ? undefined : choices.find((shift) => shift.code === code)
   // The list in use belongs to the unit when its selectable work shifts carry its department, else to the defaults.
   const listScope = shifts.find((shift) => shift.selectable && shift.kind === "work")?.departmentId ?? null
   const choiceTitle = (shift: RosterShiftType) => rosterShiftTitle(shift) + (shift.selectable || shift.legacy ? ""
@@ -648,7 +673,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
             }}>清為未排</Button>
           </div>
         )}
-        <Select items={choices.map((shift) => ({ value: shift.code, label: choiceTitle(shift) }))}
+        {clearOnly ? <p className={styles.shiftHelp}>這天已核准長假，只能清除班次，不能改排。</p> : <Select items={choices.map((shift) => ({ value: shift.code, label: choiceTitle(shift) }))}
           value={code} name="code" placeholder="選擇班別" presentation="popover" disabled={saving} onValueChange={(value) => {
           const choice = choices.find((shift) => shift.code === value)
           if (!choice) return
@@ -665,7 +690,7 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
             <ShiftOptions heading="休假與其他" title={choiceTitle} shifts={choices.filter((shift) => !shift.legacy && shift.kind === "off")} />
             <ShiftOptions heading="既有班別" title={choiceTitle} shifts={choices.filter((shift) => shift.legacy)} />
           </SelectContent>
-        </Select>
+        </Select>}
         {selected?.note && <p id={shiftNoteId} className={styles.shiftHelp}>{selected.note}</p>}
         {selected?.kind === "work" && (
           <>
@@ -749,10 +774,10 @@ function ShiftForm({ initial, shifts, saving, dirty, batch, date, canContinue, m
         <DialogClose render={<Button focusableWhenDisabled />} className={batch ? buttons.basic : undefined} data-tone="neutral" disabled={saving}>
           <X size={17} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
         </DialogClose>
-        <Button className={batch ? buttons.basic : undefined} data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
+        {!clearOnly && <Button className={batch ? buttons.basic : undefined} data-tone="primary" type="submit" value="save" disabled={saving} focusableWhenDisabled>
           <Save size={17} aria-hidden="true" /><span>儲存班次</span>
-        </Button>
-        {canContinue && <Button data-tone="next" type="submit" value="next" disabled={saving} focusableWhenDisabled>
+        </Button>}
+        {!clearOnly && canContinue && <Button data-tone="next" type="submit" value="next" disabled={saving} focusableWhenDisabled>
           <ArrowRight size={17} aria-hidden="true" /><span>儲存並編下一日</span>
         </Button>}
       </div>

@@ -1,5 +1,5 @@
 import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
-import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
+import { formatLeaveHours, leaveTypeLabels, longLeaveDates, longLeaveRangeLabel, type LeaveType } from "./leave-request"
 import { profileSectionLabels, type ProfileSection } from "./profile-change"
 import { rosterDateLabel } from "./roster-calendar"
 import { dayLabelText } from "./shift-swap"
@@ -73,6 +73,11 @@ function rangeText(startsAt: string, endsAt: string) {
     : `${rosterDateLabel(startDate)}${startTime} – ${rosterDateLabel(endDate)}${endTime}`
 }
 
+function longLeaveText(startsAt: string, endsAt: string) {
+  const { first, last } = longLeaveDates({ startsAt, endsAt })
+  return longLeaveRangeLabel(first, last)
+}
+
 /** Who the item is about: the applicant, or the unit and month of a roster. */
 function subjectOf(item: EmailItem) {
   if (item.kind === "roster_approve" || item.kind === "roster_send") return `${item.unit} ${monthText(text(item.details.month))}`
@@ -93,8 +98,8 @@ function factsOf(item: EmailItem): string[] {
     }
     case "leave": {
       const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`,
-        `時間：${rangeText(text(details.startsAt), text(details.endsAt))}`,
-        `時數：${formatLeaveHours(Number(details.minutes) || 0)}`]
+        ...details.byDay === true ? [`長假：${longLeaveText(text(details.startsAt), text(details.endsAt))}`, `天數：共 ${Number(details.days)} 天`]
+          : [`時間：${rangeText(text(details.startsAt), text(details.endsAt))}`, `時數：${formatLeaveHours(Number(details.minutes) || 0)}`]]
       if (text(details.substitute)) facts.push(`代班人：${text(details.substitute)}`)
       if (details.late === true) facts.push("此為補申請")
       return facts

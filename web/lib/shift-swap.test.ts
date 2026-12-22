@@ -81,8 +81,9 @@ test("a 調班 lists both dates and the colleague, and a leave its 代班人", (
   const swap: LeaveApplication = { ...base, kind: "swap", date: "2026-12-19", targetDate: "2026-12-21", target: "陳美玲" }
   assert.equal(applicationTitle(swap), "調班 12 月 19 日（六） ↔ 陳美玲 12 月 21 日（一）")
   const leave: LeaveApplication = { ...base, kind: "leave", type: "personal", startsAt: "2026-12-19T00:00:00Z",
-    endsAt: "2026-12-19T08:00:00Z", minutes: 480, late: false, substitute: null }
+    endsAt: "2026-12-19T08:00:00Z", minutes: 480, byDay: false, days: null, late: false, substitute: null }
   assert.equal(applicationTitle(leave), "事假 8 小時")
+  assert.equal(applicationTitle({ ...leave, type: "maternity", minutes: 0, byDay: true, days: 56 }), "產假 56 天")
   assert.equal(applicationTitle({ ...leave, substitute: "陳美玲" }), "事假 8 小時 · 代班：陳美玲")
   assert.equal(applicationTitle({ ...leave, substitute: "陳美玲、林同仁" }), "事假 8 小時 · 代班：陳美玲、林同仁")
 })

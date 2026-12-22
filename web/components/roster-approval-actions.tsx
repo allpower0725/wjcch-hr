@@ -209,6 +209,17 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
   hasEntries: boolean
   disabled: boolean
 }) {
+  if (member.status === "leave") {
+    return (
+      <section className={`${panel.panel} ${styles.footer}`} aria-label={`${employeeName}的班表送出進度`}>
+        <div className={styles.heading}>
+          <h2 className={styles.title}>班表送出</h2>
+          <span className={panel.count} role="status">{approvalMemberStatusLabels.leave}</span>
+        </div>
+        <p>這個月都在已核准的長假內，不需排班或送出。</p>
+      </section>
+    )
+  }
   const isDraft = member.status === "draft" || member.status === "returned"
   const late = isDraft && approval.late
   const statusLabel = member.status === "submitted" ? "已送出 · 尚未生效" : approvalMemberStatusLabels[member.status]

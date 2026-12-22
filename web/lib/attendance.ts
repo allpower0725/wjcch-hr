@@ -1,4 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
+import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
+import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
 export type EndpointState = "ok" | "late" | "early" | "pending" | "syncing" | "missing" | "no_account"
@@ -51,7 +53,8 @@ function leaveName(leave: NonNullable<ShiftLeave["approved"]>) {
 
 export type PunchRole = "in" | "out" | "extra"
 export type AttendancePunch = { at: string; role: PunchRole }
-export type AttendanceDay = { date: string; shift?: AttendanceShift; punches: AttendancePunch[] }
+/** longLeave: approved 長假 over a day without a work shift; a work shift carries it as its leave. */
+export type AttendanceDay = { date: string; shift?: AttendanceShift; punches: AttendancePunch[]; longLeave?: LongLeave }
 
 export type MyAttendance = {
   month: string
@@ -63,6 +66,21 @@ export type MyAttendance = {
   exempt: boolean
   syncedAt: string | null
   days: AttendanceDay[]
+  /** The employee's approved 長假 in the month. */
+  longLeaves?: LongLeave[]
+}
+
+/** The month's days with 長假 marked on those without a work shift, adding the days that had nothing to show. */
+export function withLongLeaves(days: AttendanceDay[], leaves: LongLeave[] | undefined): AttendanceDay[] {
+  if (!leaves?.length) return days
+  const byDate = new Map(days.map((day) => [day.date, day]))
+  for (const leave of leaves) {
+    for (let date = leave.first; date <= leave.last; date = offsetDate(date, 1)) {
+      const day = byDate.get(date) ?? { date, punches: [] }
+      if (day.shift?.kind !== "work") byDate.set(date, { ...day, longLeave: longLeaveOn(leaves, leave.employeeId, date) })
+    }
+  }
+  return [...byDate.values()].sort((first, second) => first.date.localeCompare(second.date))
 }
 
 export type AttendanceFailure = { status: number; error: string }
@@ -156,6 +174,7 @@ export const hasIssue = (day: AttendanceDay) => dayIssues(day).length > 0
  */
 export function dayBadges(day: AttendanceDay, exempt: boolean): DayBadge[] {
   const shift = day.shift
+  if (day.longLeave) return [{ label: longLeaveLabel(day.longLeave), tone: "neutral" }]
   if (!shift) return [{ label: "尚未排班", tone: "neutral" }]
   if (shift.kind === "off") return [{ label: "休假", tone: "neutral" }]
   const { approved, pending } = shift.leave ?? {}
@@ -199,10 +218,11 @@ const markOf: Partial<Record<EndpointState, CalendarMark>> = {
 /**
  * What a calendar day shows: a mark for each end of a shift once it has started, otherwise its code (before it starts,
  * for staff who need not punch, or without a punch account), 休 on a day off, 假 for a shift on leave throughout
- * (approved or being approved), and nothing without a roster.
+ * (approved or being approved) and for 長假, and nothing without a roster.
  */
 export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMarks {
   const shift = day?.shift
+  if (day?.longLeave) return { kind: "leave" }
   if (!shift) return { kind: "none" }
   if (shift.kind === "off") return { kind: "off" }
   if (onLeaveThroughout(shift)) return { kind: "leave" }
@@ -219,6 +239,7 @@ export function dayMarks(day: AttendanceDay | undefined, exempt: boolean): DayMa
 export function daySummary(day: AttendanceDay | undefined, exempt: boolean) {
   const shift = day?.shift
   const punches = day?.punches.length ?? 0
+  if (day?.longLeave) return longLeaveLabel(day.longLeave) + (punches ? `，打卡 ${punches} 筆` : "")
   if (!shift) return punches ? `尚未排班，打卡 ${punches} 筆` : "尚未排班"
   const name = shiftName(shift)
   if (shift.kind === "off") return name === "休假" ? name : `${name}，休假`
@@ -278,7 +299,7 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (!clockOut.corrected && (clockOut.state === "early" || clockOut.state === "missing")) return null
     return clockIn.corrected || clockOut.corrected ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
   })()
-  const leave = !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
+  const leave = day.longLeave ? "這天已核准長假。" : !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
     : day.date < leaveStart(today) ? "只能補申請 7 天內的請假。" : null
   return { correction, leave }
 }

@@ -142,6 +142,8 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 逐班代班人使用 `add_leave_substitutes` migration。請假試算的每個受影響班次下方有選填的「代班人」下拉選單（UI SDK Select，手機為底部面板），選項為「不指定」與今天起那天可代班的同單位同仁，沒有人時寫「當天沒有可代班的同仁」；跨天與只請部分時段的請假都可以選，選了之後即時顯示「代班後的班表」，有問題時在該班下方說明原因且不能送出，簽核路徑在主管前列出每位代班人的確認關。請求以 `substitutes`（每班的日期與代班人）送到 `/api/leave`，舊頁面送出 `substituteId` 或 `purpose` 時回覆 409「頁面已更新，請重新整理後再試。」。「我的申請」顯示「待 A、B 確認」，申請明細以標籤列出每位代班人的待確認、已同意或不同意與班表變更；代班人在「待我確認」只看到自己要接的班。調班與請假在任何一位主管核准前都能取回。畫面矮或文字放大（高度不到 30em）時，申請對話框的標題、請假／調班切換與按鈕跟著欄位一起捲動。部署時先套用 migration 再推送網頁。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-substitutes.sql`。
 
+長假使用 `add_long_leave` migration。請假表單在假別上方以「依班次／長假」單選切換，長假以 UI SDK DateInput 填開始日與結束日（與員工資料的日期欄位相同，離開欄位後才檢查），不列特休。試算與送出以 `byDay`、`firstDate`、`lastDate` 送到 `/api/leave`，不能和 `startsAt`、`endsAt` 混用。長假的共用判斷在 `lib/long-leave.ts`：班表、單位班表與主管簽核用它標示長假並排除上班人數。部署時先套用 migration 再推送網頁；舊網頁搭配新資料庫仍可使用。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-long-leave.sql`。
+
 若須停止驗收，撤銷專用資料庫角色的登入與函式權限，撤除 Vercel 的正式名冊設定並回復部署。撤銷 P271 的驗收授權時保留授權歷史。
 
 ## Email 通知

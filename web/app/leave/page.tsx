@@ -83,7 +83,9 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
     if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
 
-    const month = caseDate(detail).slice(0, 7)
+    // 長假 can start in a month the page does not reach yet; it is listed from the month it was sent.
+    const long = detail.type === "leave" && detail.leave.byDay
+    const month = long && caseDate(detail).slice(0, 7) > thisMonth ? thisMonth : caseDate(detail).slice(0, 7)
     // Sending a returned request again checks 特休 and the route as they stand now; a leave starts again in its month.
     const [list, route] = detail.canResubmit
       ? await Promise.all([
@@ -131,7 +133,7 @@ function LeaveDetail({ detail, annual, today, workDays, leaveDays, month, route,
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-case-title">
       <div className={styles.heading}>
         <h2 className={styles.title} id="leave-case-title">
-          {dayLabel(caseDate(detail))}的{detail.type === "shift_swap" ? "調班申請" : "請假申請"}</h2>
+          {dayLabel(caseDate(detail))}{detail.type === "shift_swap" ? "的調班申請" : detail.leave.byDay ? "起的長假申請" : "的請假申請"}</h2>
         {declined ? <span className={styles.badge} data-tone="issue">對方不同意</span>
           : <span className={styles.badge} data-tone={leaveStatusTones[detail.status]}>{leaveStatusLabels[detail.status]}</span>}
       </div>
