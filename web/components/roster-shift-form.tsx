@@ -254,11 +254,15 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
                   aria-describedby={missing && area === kind ? missingId : undefined}>
                   {choices.filter((shift) => shift.kind === kind).map((shift) => {
                     const detail = choiceDetail(shift)
+                    const coded = kind === "work" && !shift.legacy
+                    // Most unit shifts are named by their code, as 「A班」 or 「D8」, which the badge shows already.
+                    const title = (coded && shift.name.replace(/\s*班$/, "") === shift.code ? "" : shift.name) +
+                      (shift.selectable ? "" : "（原班別）")
                     return <label key={shift.id} className={dialog.choice}>
                       <Radio value={shift.code} disabled={outOfReach(shift)}><RadioIndicator /></Radio>
-                      {kind === "work" && !shift.legacy && <span className={dialog.code}>{shift.code}</span>}
+                      {coded && <span className={dialog.code}>{shift.code}</span>}
                       <span className={dialog.choiceText}>
-                        <strong>{shift.name}{!shift.selectable && "（原班別）"}</strong>
+                        {title && <strong>{title}</strong>}
                         {detail && <span>{detail}</span>}
                       </span>
                     </label>
