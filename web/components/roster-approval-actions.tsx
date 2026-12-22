@@ -53,11 +53,10 @@ const hospitalActions: { value: HospitalAction; label: string; recipientLabel: s
   { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
-export function ApprovalAction({ request, disabled, late, needsHospitalAction, hospitalRecipient, subject, outlined,
+export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, outlined,
   endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
   request: ApprovalPost | CaseReview
   disabled?: boolean
-  late?: boolean
   needsHospitalAction?: boolean
   hospitalRecipient?: HospitalRecipient | null
   subject?: string
@@ -152,8 +151,7 @@ export function ApprovalAction({ request, disabled, late, needsHospitalAction, h
       <DialogContent className={styles.dialog}>
         <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
         {subject && <p className={styles.subject}>{subject}</p>}
-        <DialogDescription>{description ?? (approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action])}
-          {late && " 本次送出會標示為逾期。"}</DialogDescription>
+        <DialogDescription>{description ?? (approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action])}</DialogDescription>
         <form method="post" action={endpoint} onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
           {chooseHospitalAction && <Field>
@@ -224,7 +222,6 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
     )
   }
   const isDraft = member.status === "draft" || member.status === "returned"
-  const late = isDraft && approval.late
   const statusLabel = member.status === "submitted" ? "已送出 · 尚未生效" : approvalMemberStatusLabels[member.status]
 
   return (
@@ -233,8 +230,6 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
         <h2 id={rosterApprovalHeading} className={styles.title} tabIndex={-1}>班表送出</h2>
         <span className={panel.count} role="status">{statusLabel}</span>
       </div>
-      <p>截止日 <time dateTime={approval.dueDate}>{approval.dueDate}</time> 24:00
-        {late && <span className={styles.warning}> · 已逾期，仍可送出</span>}</p>
       <div className={styles.stack}>
         <h3 className={styles.subheading}>簽核流程</h3>
         <ApprovalSteps steps={member.steps} aggregation />
@@ -243,7 +238,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
       {isDraft && member.canSubmit && !hasEntries && <p className={styles.meta}>請至少排定一天的班次或休息日。</p>}
       {isDraft && (member.canEdit || member.canSubmit) && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberSubmit", unitId, employeeId, month, revision }}
-          disabled={disabled || !hasEntries || !member.canSubmit} late={late} subject={employeeName} outlined />
+          disabled={disabled || !hasEntries || !member.canSubmit} subject={employeeName} outlined />
       </div>}
       {member.canWithdraw && member.submissionId && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberWithdraw", submissionId: member.submissionId }}

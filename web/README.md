@@ -106,7 +106,7 @@ Vercel 專案的 Production 環境設定 `HR_LINE_PILOT_HOST`、`LINE_LIFF_ID` �
 
 Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草稿。要回復名冊唯讀，移除該設定並重新部署，或切回先前的唯讀部署，再撤銷 `hr_web_pilot` 對 `hr.roster_web_pilot_draft_read`、`hr.roster_web_pilot_draft_save` 的執行權。已儲存的草稿保留於正式庫。
 
-班表送出期限使用 `HR_ROSTER_SUBMISSION_DAY`。本機可在 `web/.env.local` 依 `.env.example` 設定，Vercel 使用同名的伺服器環境變數。預設為前月 25 日 24:00，採台北時間。逾期送出會在送出紀錄標記。
+班表沒有送出期限，原本的 `HR_ROSTER_SUBMISSION_DAY` 設定已不再讀取。下個月班表尚未送出時，首頁標籤與待處理事項從每月 19 日起提醒。
 
 「主管簽核」原名「班表簽核」，網址由 `/roster/approvals` 改為 `/approvals`，`next.config.ts` 以永久轉址保留舊網址與查詢參數，`featureForPath` 也接受舊路徑，讓 LINE 登入返回舊網址時仍回到此頁。
 

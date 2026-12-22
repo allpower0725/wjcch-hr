@@ -39,11 +39,10 @@ test("names returned requests by kind and leaves confirmations to the page", () 
 
 test("says why a roster waits", () => {
   const roster: RosterAttention = {
-    month: "2027-01", unitId: 1, employeeId: 2, status: "draft", reason: null, dueDate: "2026-12-25", late: false,
+    month: "2027-01", unitId: 1, employeeId: 2, status: "draft", reason: null,
   }
-  assert.deepEqual(rosterAttention(roster), { title: "2027 年 1 月班表", status: "尚未送出", due: "截止日 12 月 25 日（五）" })
-  assert.equal(rosterAttention({ ...roster, late: true }).due, "截止日 12 月 25 日（五），已逾期，仍可送出")
-  assert.deepEqual(rosterAttention({ ...roster, status: "returned", late: true }), { title: "2027 年 1 月班表", status: "已退回", due: "" })
+  assert.deepEqual(rosterAttention(roster), { title: "2027 年 1 月班表", status: "尚未送出" })
+  assert.deepEqual(rosterAttention({ ...roster, status: "returned" }), { title: "2027 年 1 月班表", status: "已退回" })
 })
 
 test("names the days of a calendar update", () => {

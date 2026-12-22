@@ -285,13 +285,13 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
       {attention.length > 0 && <div className={styles.attention} inert={saving}>
         <AttentionList>
           {attention.map((item) => {
-            const { title, status: label, due } = rosterAttention(item)
+            const { title, status: label } = rosterAttention(item)
             const query = new URLSearchParams({ month: item.month, person: String(item.employeeId) })
             if (units.some((option) => option.id === item.unitId)) query.set("unit", String(item.unitId))
             const here = item.month === month && item.unitId === unit.id
             const go = <><ArrowRight size={18} aria-hidden="true" /><span>前往</span></>
             return (
-              <AttentionItem key={item.month} icon={CalendarClock} title={title} meta={due || undefined} reason={item.reason}
+              <AttentionItem key={item.month} icon={CalendarClock} title={title} reason={item.reason}
                 badges={[{ label, tone: item.status === "returned" ? "issue" : "notice" }]}
                 action={here
                   ? <Button className={buttons.basic} data-tone="primary" aria-label={`前往${title}`}

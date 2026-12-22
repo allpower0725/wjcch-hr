@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 import pytest
 
 from test_employee_maintenance import WEB_ROLES, isolated_db, make_admin, sign_in, token_hash
-from test_home_attention import count, next_month, roster_request
+from test_home_attention import count, next_month, roster_request, roster_waits
 from test_leave_requests import approve_all, ask, leave, leave_row, taken, today
 from test_my_attendance import TAIPEI, at, attendance, by_date, ends
 from test_punch_corrections import Org, decide, state
@@ -222,15 +222,15 @@ def test_a_whole_month_away_has_no_roster_to_send(isolated_db):
 
     total = stage()["total"]
     approved(conn, org, org.staff, today() + timedelta(days=1), middle)
-    assert (member(org.staff)["status"], count(conn, org.staff, "roster", due=1)) == ("draft", 1)
+    assert (member(org.staff)["status"], count(conn, org.staff, "roster")) == ("draft", roster_waits())
     # An extension from the next day on makes up the month together with the first one.
     approved(conn, org, org.staff, middle + timedelta(days=1), following + timedelta(days=9), kind="parental")
     mine = member(org.staff)
     assert (mine["status"], mine["canEdit"], mine["canSubmit"]) == ("leave", False, False)
     assert [item["type"] for item in mine["longLeaves"]] == ["maternity", "parental"]
     assert member(org.staff, following)["status"] == "draft"
-    assert count(conn, org.staff, "roster", due=1) == 0
-    assert count(conn, org.other, "roster", due=1) == 1
+    assert count(conn, org.staff, "roster") == 0
+    assert count(conn, org.other, "roster") == roster_waits()
     assert stage()["total"] == total - 1
     assert stage(when=following)["total"] == total
     assert org.staff not in [row[0] for row in conn.execute(

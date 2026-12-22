@@ -29,7 +29,7 @@ function waitingItem(item: InboxItem): ApprovalListItem {
       href: rosterInboxHref(item),
       Icon: Send,
       title: `${item.unit} · ${rosterMonthLabel(item.month)}班表`,
-      badges: [{ label: "可送出", tone: "primary" }, ...item.late ? [{ label: "含逾期交件", tone: "notice" } as const] : []],
+      badges: [{ label: "可送出", tone: "primary" }],
       meta: [`本批 ${item.batchSize} 人 · 已交件 ${item.received}/${item.total} 人`, at(item.since, "最早交件")],
     }
   }
@@ -38,7 +38,7 @@ function waitingItem(item: InboxItem): ApprovalListItem {
     href: rosterInboxHref(item),
     Icon: CalendarDays,
     title: caseTitle(item),
-    badges: [{ label: "待我簽核", tone: "primary" }, ...item.late ? [{ label: "逾期送出", tone: "notice" } as const] : []],
+    badges: [{ label: "待我簽核", tone: "primary" }],
     meta: [version(item), at(item.submittedAt, "送出")],
     warning: item.blockReason,
   }
@@ -113,8 +113,7 @@ export function RosterCaseSummary({ detail }: { detail: ReviewCase }) {
         <h2 className={styles.title} id="approval-case-title">{units} · {rosterMonthLabel(detail.month)}班表</h2>
         <span className={panel.count}>{approvalStatusLabels[detail.status]}</span>
       </div>
-      <p className={styles.meta}>第 {detail.version} 版 · {at(detail.submittedAt, "送出")}
-        {detail.late && <span className={styles.warning}> · 逾期送出</span>}</p>
+      <p className={styles.meta}>第 {detail.version} 版 · {at(detail.submittedAt, "送出")}</p>
       {detail.notice && <p className={styles.meta}>院級知會</p>}
       {detail.initiatedBy && <p className={styles.meta}>發起人 {detail.initiatedBy}
         {detail.initiatorRole && ` · ${approvalRoleLabel(detail.initiatorRole)}`}</p>}

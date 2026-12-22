@@ -365,6 +365,15 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含「待處理事項」的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-attention-items.sql`：還原兩個函式、刪除兩個新函式與 journal 列。回復 `20261218180000` 前須先執行此腳本。
 
+`20261222233000_remove_roster_due_date` migration 移除班表截止日。除 journal 列外不寫入任何資料。
+
+- 送出、單位送出與簽核的函式不再計算或回傳逾期，月份狀態不再回傳截止日；誰能送出與簽核流程不變。刪除 `hr.roster_approval_due`。
+- `hr.home_attention_items`：下個月班表尚未送出時，從每月 19 日起列出。
+- `roster_member_submission.is_late` 與 `roster_approval_case.is_late` 保留既有紀錄，新資料一律為預設值 `false`。
+- 各函式保留截止日參數但不再使用。
+
+部署時先更新不顯示截止日的網頁，再套用資料庫。回復時以 `psql -1` 執行 `database/tools/rollback-roster-due-date.sql`，並切回傳入截止日的網頁部署。
+
 ## 組織架構
 
 `20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。

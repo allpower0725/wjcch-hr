@@ -3,7 +3,7 @@ import "server-only"
 import type { AttentionCard, AttentionItems } from "./attention-items"
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { switchedSlugs } from "./home-attention"
-import { canUseRosterDrafts, rosterDueDay, rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest,
+import { canUseRosterDrafts, rosterPool, rosterSessionHash, rosterSwitchHash, rosterSwitchRequest, unusedDueDay,
   type RosterMode } from "./roster-db"
 
 type Body<C extends AttentionCard> = { items: AttentionItems[C][] } | { status: number; error: string }
@@ -14,9 +14,8 @@ async function read<C extends AttentionCard>(mode: RosterMode, card: C): Promise
   if (switchHash) return rosterSwitchRequest<Body<C>>(mode, { action: "homeAttentionItems", card }, switchHash)
   const hash = await rosterSessionHash(mode)
   if (!hash) return
-  const dueDay = rosterDueDay()
   const sql = "SELECT hr.my_attention_items($1, $2, $3) AS body"
-  const params = [hash, Number.isInteger(dueDay) ? dueDay : null, card]
+  const params = [hash, unusedDueDay, card]
   return (mode === "cloud-pilot" ? await queryCloudPilot<{ body: Body<C> }>(sql, params)
     : (await rosterPool(mode).query<{ body: Body<C> }>(sql, params)).rows[0])?.body
 }

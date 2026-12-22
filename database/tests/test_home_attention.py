@@ -16,21 +16,21 @@ PERSONAL = {"corrections", "leave", "roster"}
 LISTED = PERSONAL | {"profile", "calendar"}
 
 
-def counts(conn, personal=None, own=None, due=25):
-    return conn.execute("SELECT hr.home_attention_counts(%s, %s, %s)", (personal, own, due)).fetchone()[0]
+def counts(conn, personal=None, own=None):
+    return conn.execute("SELECT hr.home_attention_counts(%s, %s, NULL)", (personal, own)).fetchone()[0]
 
 
-def count(conn, person, card, due=25):
-    result = counts(conn, personal=person, due=due) if card in PERSONAL else counts(conn, own=person, due=due)
+def count(conn, person, card):
+    result = counts(conn, personal=person) if card in PERSONAL else counts(conn, own=person)
     if card in LISTED:
-        assert len(items(conn, person, card, due)) == result[card]
+        assert len(items(conn, person, card)) == result[card]
     return result[card]
 
 
-def items(conn, person, card, due=25):
+def items(conn, person, card):
     """What the page behind the card lists: the same things its label counts."""
     people = (person, None) if card in PERSONAL else (None, person)
-    listed = conn.execute("SELECT hr.home_attention_items(%s, %s, %s, %s)", (*people, due, card)).fetchone()[0]
+    listed = conn.execute("SELECT hr.home_attention_items(%s, %s, NULL, %s)", (*people, card)).fetchone()[0]
     assert set(listed) == {card}
     return listed[card]
 
@@ -47,8 +47,13 @@ def next_month():
     return (datetime.now(TAIPEI).date().replace(day=1) + timedelta(days=32)).replace(day=1)
 
 
+def roster_waits():
+    """How many of next month's unsent rosters a person has waiting: one from the 19th, none before."""
+    return int(today().day >= 19)
+
+
 def roster_request(conn, actor, action, **fields):
-    return conn.execute("SELECT hr.roster_approval_request(%s, %s, 25)",
+    return conn.execute("SELECT hr.roster_approval_request(%s, %s, NULL)",
                         (actor, Jsonb({"action": action, **fields}))).fetchone()[0]
 
 
@@ -224,26 +229,21 @@ def test_roster_counts_unsent_and_returned_rosters(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    # Due on the 1st, next month's roster is always within 7 days of its due date; due on the 31st, only late in the
-    # month.
-    late = conn.execute("SELECT statement_timestamp() >= hr.roster_approval_due(%s, 31) - interval '7 days'",
-                        (month,)).fetchone()[0]
-    assert (count(conn, org.staff, "roster", due=1), count(conn, org.staff, "roster", due=31)) == (1, int(late))
-    assert "roster" not in counts(conn, personal=org.staff, due=0)
-
-    assert items(conn, org.staff, "roster", due=1) == [{
-        "month": month.strftime("%Y-%m"), "unitId": org.unit, "employeeId": org.staff, "status": "draft", "reason": None,
-        "dueDate": today().replace(day=1).isoformat(), "late": today().day > 1}]
-    assert conn.execute("SELECT hr.home_attention_items(%s, NULL, 0, 'roster')", (org.staff,)).fetchone()[0] == {}
+    # Next month's roster waits from the 19th; a returned one waits whatever the day.
+    waits = roster_waits()
+    assert count(conn, org.staff, "roster") == waits
+    assert items(conn, org.staff, "roster") == [{
+        "month": month.strftime("%Y-%m"), "unitId": org.unit, "employeeId": org.staff, "status": "draft",
+        "reason": None}][:waits]
 
     submission = roster_send(conn, org.unit, org.staff)
-    assert count(conn, org.staff, "roster", due=1) == 0
+    assert count(conn, org.staff, "roster") == 0
     assert roster_request(conn, org.head, "returnMember", submissionId=submission,
                           reason="請修正")["submissionId"] == submission
-    assert (count(conn, org.staff, "roster", due=1), count(conn, org.staff, "roster", due=31)) == (1, 1)
-    returned, = items(conn, org.staff, "roster", due=31)
+    assert count(conn, org.staff, "roster") == 1
+    returned, = items(conn, org.staff, "roster")
     assert (returned["month"], returned["status"], returned["reason"]) == (month.strftime("%Y-%m"), "returned", "請修正")
-    assert count(conn, org.other, "roster", due=1) == 1
+    assert count(conn, org.other, "roster") == waits
 
 
 # --- 我的資料 ----------------------------------------------------------------------------------------------------------
@@ -384,29 +384,27 @@ def test_the_list_entry_follows_the_sign_in_and_the_switch_follows_the_person(is
     Days(org.ward, org.staff)
 
     def mine(login, card):
-        return conn.execute("SELECT hr.my_attention_items(%s, 1, %s)", (login, card)).fetchone()[0]
+        return conn.execute("SELECT hr.my_attention_items(%s, NULL, %s)", (login, card)).fetchone()[0]
 
     assert mine(token_hash(), "corrections") == {"status": 401, "error": "請重新登入。"}
     login = sign_in(conn, org.staff)
     for card in LISTED:
-        assert mine(login, card) == {"items": items(conn, org.staff, card, due=1)}
-    assert len(mine(login, "corrections")["items"]) == 2 and len(mine(login, "roster")["items"]) == 1
+        assert mine(login, card) == {"items": items(conn, org.staff, card)}
+    assert len(mine(login, "corrections")["items"]) == 2 and len(mine(login, "roster")["items"]) == roster_waits()
     for card in ("admin/email-log", "approvals", "", None):
         assert mine(login, card)["status"] == 400
-    # Without a due day there is no roster list, as there is no count.
-    assert conn.execute("SELECT hr.my_attention_items(%s, NULL, 'roster')", (login,)).fetchone()[0] == {"items": []}
 
     admin_login = sign_in(conn, make_admin(conn))
     token = token_hash()
 
     def switch(action, **fields):
-        return conn.execute("SELECT hr.admin_identity_switch_request(%s, %s, %s, 1, false)",
+        return conn.execute("SELECT hr.admin_identity_switch_request(%s, %s, %s, NULL, false)",
                             (admin_login, token, Jsonb({"action": action, **fields}))).fetchone()[0]
 
     assert switch("homeAttentionItems", card="corrections")["status"] == 409
     switch("start", employeeId=org.staff)
     for card in PERSONAL:
-        assert switch("homeAttentionItems", card=card) == {"items": items(conn, org.staff, card, due=1)}
+        assert switch("homeAttentionItems", card=card) == {"items": items(conn, org.staff, card)}
     assert switch("homeAttentionItems", card="profile")["status"] == 400
     assert switch("homeAttentionItems")["status"] == 400
 

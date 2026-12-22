@@ -23,15 +23,13 @@ export type ReturnedLeave = LeaveSummary & { caseId: string; reason: string | nu
 /** Also what a colleague asks this person to agree to, which the page has in full as a SwapConfirmation. */
 export type LeaveAttention = { kind: "confirm"; caseId: string } | ReturnedLeave
 
-/** The person's own roster of a month: not sent yet, or returned. late once the due date has passed. */
+/** The person's own roster of a month: not sent yet, or returned. */
 export type RosterAttention = {
   month: string
   unitId: number
   employeeId: number
   status: "draft" | "returned"
   reason: string | null
-  dueDate: string
-  late: boolean
 }
 
 export type ProfileAttention = { section: ProfileSection; caseId: string; reason: string | null }
@@ -76,11 +74,10 @@ export const returnedLeaves = (items: LeaveAttention[]) =>
 
 export const returnedLeaveText = (item: ReturnedLeave) => ({ title: applicationTitle(item), period: applicationPeriod(item) })
 
-export function rosterAttention({ month, status, dueDate, late }: RosterAttention) {
+export function rosterAttention({ month, status }: RosterAttention) {
   return {
     title: `${monthLabel(month)}班表`,
     status: status === "returned" ? "已退回" : "尚未送出",
-    due: status === "returned" ? "" : `截止日 ${dayLabel(dueDate)}${late ? "，已逾期，仍可送出" : ""}`,
   }
 }
 

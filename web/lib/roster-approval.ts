@@ -3,8 +3,6 @@ import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster
 import type { RosterPerson, RosterUnit } from "./roster-db"
 
 export type ApprovalState = {
-  late: boolean
-  dueDate: string
   members?: Record<number, ApprovalMemberState>
 }
 
@@ -31,7 +29,6 @@ export type ApprovalCard = {
   status: string
   submittedAt: string
   submittedBy: string
-  late: boolean
   position: number | null
   assignee: string | null
   canReview: boolean
@@ -116,7 +113,7 @@ export type ReviewCase = Omit<ApprovalDetail, "days"> & { units: ReviewUnit[] }
 /** A unit with personal rosters ready to send in one month. */
 export type InboxUnit = {
   kind: "unit"; unitId: number; unit: string; month: string; batchSize: number; received: number; total: number
-  since: string; late: boolean
+  since: string
 }
 /** A unit roster case in one of the 班表 tab's lists; at is when it reached the list, lastAction what the viewer did. */
 export type InboxCase = ApprovalCard & {

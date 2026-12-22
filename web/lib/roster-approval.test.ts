@@ -13,7 +13,7 @@ const waiting: WaitingMonth[] = [
 
 const unit: InboxUnit = {
   kind: "unit", unitId: 15, unit: "資訊組", month: "2027-01", batchSize: 3, received: 3, total: 5,
-  since: "2026-12-16T06:20:00Z", late: false,
+  since: "2026-12-16T06:20:00Z",
 }
 const card = { caseId: "9", unit: "資訊組", sourceUnits: ["資訊組"] } as InboxCase
 
