@@ -3,7 +3,9 @@ import test from "node:test"
 
 import { workWindow, groupRosterDays } from "./roster-calendar"
 import type { RosterDay } from "./roster-draft"
-import { effectiveDays, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, workingCount } from "./roster-view"
+import {
+  initialRosterView, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge, workingCount,
+} from "./roster-view"
 
 const day = (employeeId: number, date: string, effective?: boolean, note: string | null = null): RosterDay => ({
   employeeId, date, code: "D", note, kind: "work", effective,
@@ -20,10 +22,16 @@ test("mergeUnitDays keeps editable people's own days and adds only colleagues fr
   assert.equal(mergeUnitDays(own, undefined, [1]), own)
 })
 
-test("effectiveDays hides everything that has not taken effect only when asked", () => {
-  const days = [day(1, "2026-12-01", true), day(1, "2026-12-02", false), day(1, "2026-12-03")]
-  assert.equal(effectiveDays(days, false), days)
-  assert.deepEqual(effectiveDays(days, true).map((item) => item.date), ["2026-12-01"])
+test("the roster opens on the week unless the month is asked for, old 班表編輯 links included", () => {
+  assert.equal(initialRosterView("month"), "month")
+  for (const value of ["week", "edit", undefined, ["month"]]) assert.equal(initialRosterView(value), "week")
+})
+
+test("shiftBadge names the day's shift, and offers a blank day only when it can be filled in", () => {
+  assert.equal(shiftBadge(day(1, "2026-12-01"), true), "D")
+  assert.equal(shiftBadge({ code: "R" }, false), "例")
+  assert.equal(shiftBadge(undefined, true), "＋")
+  assert.equal(shiftBadge(undefined, false), "")
 })
 
 test("workWindow tells which ranges come from effective days", () => {

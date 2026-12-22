@@ -14,8 +14,8 @@ import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView
 import { readRosterDraft, readRosterUnitView } from "../../lib/roster-draft-db"
 import type { ApprovalState } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
-import { offsetMonth } from "../../lib/roster-calendar"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
+import { initialRosterView } from "../../lib/roster-view"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: rosterFeature.title }
@@ -34,7 +34,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
     </AppShell>
   }
 
-  const { unit, month: requestedMonth, date, view, overview, person } = await searchParams
+  const { unit, month: requestedMonth, date, view, person } = await searchParams
   if (requestedMonth !== undefined && !validRosterMonth(requestedMonth)) notFound()
   let unitId: number | null = null
   if (unit !== undefined) {
@@ -49,13 +49,11 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const selected = roster.units.find((item) => item.id === roster.selectedUnitId)
   if (unitId !== null && !selected) notFound()
   const today = taipeiDate()
-  const currentMonth = today.slice(0, 7)
-  const initialView = view === "edit" || view === "week" ? view : "month"
-  const month = requestedMonth ?? (initialView === "edit" ? offsetMonth(currentMonth, 1) : currentMonth)
+  const month = requestedMonth ?? today.slice(0, 7)
   const initialDate = validRosterDate(date) && date.startsWith(month + "-") ? date
     : today.startsWith(month + "-") ? today : month + "-01"
   const initialPerson = typeof person === "string" && /^[1-9][0-9]{0,9}$/.test(person) ? Number(person) : undefined
-  // People who only see themselves read their whole unit in the overview through the read-only unit view.
+  // People who only see themselves read the rest of their unit through the read-only unit view.
   const ownOnly = roster.people.length === 1 && roster.people[0].employeeId === roster.viewerId
   const [draft, result, unitView] = selected && canUseRosterDrafts(mode)
     ? await Promise.all([
@@ -80,8 +78,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               unit={selected} units={roster.units} month={month} today={today} back={back} people={roster.people}
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
-              initialDate={initialDate} initialView={initialView} initialPerson={initialPerson}
-              monthExplicit={requestedMonth !== undefined} initialOverview={initialView === "week" || overview === "week" ? "week" : "month"}
+              initialDate={initialDate} initialView={initialRosterView(view)} initialPerson={initialPerson}
               readsUnit={ownOnly} unitView={unitView} />
           ) : <>
             <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>

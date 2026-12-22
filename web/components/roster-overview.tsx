@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
+import { ChevronLeft, ChevronRight, Clock3, Plus } from "lucide-react"
 import {
   concurrentStaffing, dateWeekday, dayMinutes, durationLabel, offsetDate, rangeLabel, rosterAllowanceNote, rosterDateLabel,
   rosterEntrySummary, rosterMonthHours, rosterShiftFor, segmentRanges, shortRosterDate, weekDates, workWindow,
@@ -16,7 +16,31 @@ import panel from "./roster-workspace.module.css"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, showEffect = false, ownId, longLeaves }: {
+export function RosterWeekNav({ date, navigationPending, selectDate }: {
+  date: string
+  navigationPending: boolean
+  selectDate(date: string): void
+}) {
+  const week = weekDates(date)
+  const previous = offsetDate(date, -7)
+  const next = offsetDate(date, 7)
+  return (
+    <div className={styles.weekNav} role="group" aria-label="切換週">
+      <Button className={styles.navButton} aria-label="上一週" disabled={navigationPending || !validRosterDate(previous)}
+        focusableWhenDisabled={navigationPending} onClick={() => selectDate(previous)}>
+        <ChevronLeft size={20} aria-hidden="true" />
+      </Button>
+      <p className={styles.weekRange} aria-live="polite">{shortRosterDate(week[0])}–{shortRosterDate(week[6])}</p>
+      <Button className={styles.navButton} aria-label="下一週" disabled={navigationPending || !validRosterDate(next)}
+        focusableWhenDisabled={navigationPending} onClick={() => selectDate(next)}>
+        <ChevronRight size={20} aria-hidden="true" />
+      </Button>
+    </div>
+  )
+}
+
+/** The unit's week: a table where there is room, and just the dates on narrow screens, with the day's list below. */
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, ownId, selectedId, longLeaves, cellAction }: {
   date: string
   today: string
   people: RosterViewPerson[]
@@ -24,14 +48,15 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   shifts: RosterShiftType[]
   navigationPending: boolean
   selectDate(date: string): void
-  showEffect?: boolean
   /** Whose row to mark as the viewer's own, in red with 「我」. */
   ownId?: number
+  /** Whose row to tint as the person being scheduled. */
+  selectedId?: number
   longLeaves?: LongLeave[]
+  /** What pressing someone's day does; without one the cell is plain text. */
+  cellAction?(person: RosterViewPerson, date: string): { label: string; run(): void } | undefined
 }) {
   const week = weekDates(date)
-  const previous = offsetDate(date, -7)
-  const next = offsetDate(date, 7)
   const dateButton = (day: string) => (
     <Button key={day} className={styles.dayLink} aria-label={rosterDateLabel(day)} aria-pressed={day === date}
       aria-current={day === today ? "date" : undefined}
@@ -44,17 +69,6 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   )
   return (
     <section className={styles.weekSection} aria-label="每週班表">
-      <div className={styles.weekNav}>
-        <Button className={styles.navButton} aria-label="上一週" disabled={navigationPending || !validRosterDate(previous)}
-          focusableWhenDisabled={navigationPending} onClick={() => selectDate(previous)}>
-          <ChevronLeft size={22} aria-hidden="true" />
-        </Button>
-        <h3 className={styles.weekRange}>{shortRosterDate(week[0])}–{shortRosterDate(week[6])}</h3>
-        <Button className={styles.navButton} aria-label="下一週" disabled={navigationPending || !validRosterDate(next)}
-          focusableWhenDisabled={navigationPending} onClick={() => selectDate(next)}>
-          <ChevronRight size={22} aria-hidden="true" />
-        </Button>
-      </div>
       <div className={styles.weekDates} role="group" aria-label="選擇查看日期">{week.map(dateButton)}</div>
       <div className={styles.tableScroll} role="region" aria-label="每週班表，可左右捲動" tabIndex={0}>
         <table className={styles.weekTable}>
@@ -65,14 +79,25 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
             </th>
           ))}</tr></thead>
           <tbody>{people.map((person) => (
-            <tr key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
+            <tr key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}
+              data-selected={person.employeeId === selectedId ? "true" : undefined}>
               <th scope="row">{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</th>
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
                 const away = longLeaveOn(longLeaves, person.employeeId, day)
-                return <td key={day} data-current={day === date}>{away ? longLeaveLabel(away) : rosterEntrySummary(entry, shifts)}
-                  {showEffect && !away && entry && entry.effective !== true && <span className={styles.effectTag}>未生效</span>}
-                  {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}</td>
+                const summary = away ? `${longLeaveLabel(away)}${entry ? `，已排 ${rosterEntrySummary(entry, shifts)}` : ""}` : rosterEntrySummary(entry, shifts)
+                const pending = !away && entry && entry.effective !== true
+                const action = cellAction?.(person, day)
+                const content = <>
+                  {action && !entry && !away ? <Plus size={18} aria-hidden="true" /> : <span>{away ? longLeaveLabel(away) : summary}</span>}
+                  {pending && <span className={styles.effectTag}>未生效</span>}
+                  {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}
+                </>
+                return <td key={day} data-current={day === date}>{action
+                  ? <Button className={styles.weekCell} data-empty={!entry && !away} disabled={navigationPending} focusableWhenDisabled
+                    aria-label={`${person.name} ${rosterDateLabel(day)}，${summary}${pending ? "（未生效）" : ""}${entry?.source ? `（${sourceLabel(entry.source)}）` : ""}，${action.label}`}
+                    onClick={action.run}>{content}</Button>
+                  : content}</td>
               })}
             </tr>
           ))}</tbody>
@@ -219,12 +244,11 @@ function SourceNote({ source, viewerId }: { source: RosterSource; viewerId?: num
   return <p className={styles.sourceNote}>由請假/調班申請產生{href && <> · <PortalLink href={href}>查看申請</PortalLink></>}</p>
 }
 
-export function RosterMonthlyHours({ month, unitName, people, days, effectiveOnly }: {
+export function RosterMonthlyHours({ month, unitName, people, days }: {
   month: string
   unitName: string
   people: RosterViewPerson[]
   days: RosterDays
-  effectiveOnly?: boolean
 }) {
   const totals = people.map((person) => rosterMonthHours(days.get(person.employeeId), month))
   const unit = totals.reduce((sum, hours) => ({
@@ -239,7 +263,7 @@ export function RosterMonthlyHours({ month, unitName, people, days, effectiveOnl
       <DialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
         <DialogTitle className={styles.dialogTitle}>月結時數</DialogTitle>
         <DialogDescription className={styles.description}>
-          {unitName} · {month} · {effectiveOnly === undefined ? "排定工時" : effectiveOnly ? "僅計算已生效班次" : "含尚未生效班次"}
+          {unitName} · {month} · 含尚未生效班次
         </DialogDescription>
         <table className={styles.hoursTable}>
           <thead><tr><th scope="col">人員</th><th scope="col">工作時數</th><th scope="col">加給時數</th></tr></thead>

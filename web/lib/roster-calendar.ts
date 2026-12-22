@@ -3,7 +3,7 @@ import { rosterMinutes, type RosterDay, type RosterEntry, type RosterSegment, ty
 export const dayMinutes = 24 * 60
 const weekdays = ["日", "一", "二", "三", "四", "五", "六"]
 
-export type RosterView = "month" | "week" | "edit"
+export type RosterView = "month" | "week"
 export type MinuteRange = { start: number; end: number }
 export type RosterDays = Map<number, Map<string, RosterDay>>
 

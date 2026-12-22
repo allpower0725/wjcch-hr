@@ -1,8 +1,8 @@
 import { longLeaveLabel, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus } from "./roster-approval"
-import { rangeLabel, segmentRanges, type RosterDays } from "./roster-calendar"
+import { rangeLabel, segmentRanges, type RosterDays, type RosterView } from "./roster-calendar"
 import type { RosterPerson } from "./roster-db"
-import type { RosterDay } from "./roster-draft"
+import type { RosterDay, RosterEntry } from "./roster-draft"
 
 export type RosterViewPerson = Pick<RosterPerson, "employeeId" | "name" | "jobTitle">
 /** longLeaves: approved 長假 in the month and the week either side of it, without the type. */
@@ -14,8 +14,15 @@ export function mergeUnitDays(own: RosterDay[], unit: RosterDay[] | undefined, e
   return own.concat(unit.filter((day) => !editable.includes(day.employeeId)))
 }
 
-export function effectiveDays(days: RosterDay[], onlyEffective: boolean) {
-  return onlyEffective ? days.filter((day) => day.effective === true) : days
+/** The week unless the month is asked for; links from before the two calendars merged say `view=edit`. */
+export const initialRosterView = (value: unknown): RosterView => value === "month" ? "month" : "week"
+
+const shiftBadges: Record<string, string> = { R: "例", L: "假", OFF: "休", X: "自" }
+
+/** A shift in one or two characters for a date cell; a blank day shows 「＋」 only where it can be filled in. */
+export function shiftBadge(entry: Pick<RosterEntry, "code"> | undefined, editable: boolean) {
+  if (!entry) return editable ? "＋" : ""
+  return shiftBadges[entry.code] ?? entry.code
 }
 
 /** The viewer first, everyone else in their order, so the viewer's own shifts lead each day's tracks and lists. */

@@ -41,7 +41,7 @@ function orderRosterUnits(units: ReviewUnit[]) {
   }).map(({ unit }) => unit)
 }
 
-export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId, monthExplicit = true }: {
+export function RosterUnitSelect({ units, selectedId, month, date, view, review = false, caseId }: {
   units: ReviewUnit[]
   selectedId: number
   month: string
@@ -49,7 +49,6 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   view?: RosterView
   review?: boolean
   caseId?: string
-  monthExplicit?: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -61,8 +60,7 @@ export function RosterUnitSelect({ units, selectedId, month, date, view, review 
   const select = (
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
-        const search = new URLSearchParams({ unit: next, date })
-        if (monthExplicit) search.set("month", month)
+        const search = new URLSearchParams({ unit: next, month, date })
         if (view) search.set("view", view)
         if (caseId) search.set("case", caseId)
         startTransition(() => router.replace(`${review ? "/approvals" : "/roster"}?${search}`, { scroll: false }))

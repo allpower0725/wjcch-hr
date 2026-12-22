@@ -4,6 +4,12 @@
   min-inline-size: 0;
 }
 
+@container roster (min-width: 54rem) {
+  .surface {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
 .panel {
   display: grid;
   gap: 0.5rem;

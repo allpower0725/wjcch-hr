@@ -23,8 +23,39 @@
   text-align: start;
 }
 
-.unitControl {
+/* Unit, person and batch buttons share one row where there is room, the unit slightly wider than the person. */
+.controls {
+  display: grid;
+  gap: 0.375rem 0.75rem;
   margin-block-end: 0.625rem;
+}
+
+.unitControl,
+.personControl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.controls [data-slot="select-label"] {
+  margin: 0;
+}
+
+@container roster (max-width: 15rem) {
+  .unitControl,
+  .personControl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}
+
+@container roster (min-width: 54rem) {
+  .controls {
+    grid-template-columns: minmax(0, 9fr) minmax(0, 7fr) auto;
+    align-items: center;
+  }
 }
 
 .monthField,
@@ -60,10 +91,6 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.1875rem;
-}
-
-.weekNav {
-  margin-block-end: 0.375rem;
 }
 
 .monthInput {
@@ -140,61 +167,39 @@
   margin-block: 0.375rem;
 }
 
-.overviewToolbar {
+.periodToolbar {
   container: roster-period / inline-size;
   align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-block-start: 0;
 }
 
 @container roster (max-width: 40rem) {
-  .overviewToolbar .monthField {
+  .periodToolbar .monthField {
     flex: 1 1 calc(96px + 6.375rem);
+  }
+
+  /* The week moves to its own row under the month, so 「月／週」 stays put when it is pressed. */
+  .periodToolbar .weekNav {
+    order: 1;
+    inline-size: 100%;
   }
 }
 
 .personProgress {
-  flex: 1 1 7rem;
-  align-self: center;
+  margin-block-end: 0.375rem;
   color: var(--muted);
   line-height: 1.25;
 }
 
-.periodSwitch,
-.batchTools {
-  margin-inline-start: auto;
-}
-
 .periodSwitch {
+  margin-inline-start: auto;
   grid-template-columns: repeat(2, minmax(3rem, max-content));
 }
 
 .batchTools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  align-self: end;
-}
-
-.personProgress {
-  flex-basis: 100%;
-}
-
-.personControl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  flex: 1 1 12rem;
-  gap: 0.5rem;
-  min-inline-size: 0;
-}
-
-.personControl .personLabel {
-  margin: 0;
-}
-
-.personTrigger,
-.dateSelect {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.25rem;
 }
 
@@ -248,16 +253,16 @@
 }
 
 @container roster (max-width: 12rem) {
-  .overviewToolbar {
+  .periodToolbar {
     margin-inline: -0.5rem;
     column-gap: 0.125rem;
   }
 
-  .overviewToolbar .monthNav {
+  .periodToolbar .monthNav {
     column-gap: 0.125rem;
   }
 
-  .overviewToolbar .monthInput {
+  .periodToolbar .monthInput {
     padding-inline: 0.125rem;
   }
 
@@ -308,7 +313,7 @@
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 0;
+  gap: 0.0625rem;
   min-block-size: 3rem;
   padding-block: 0.1875rem;
   line-height: 1.2;
@@ -371,7 +376,13 @@
 
 .dayBadge {
   max-inline-size: 100%;
+  padding-inline: 0.375rem;
+  border-radius: 0.375rem;
   overflow-wrap: anywhere;
+}
+
+.dayBadge[data-kind="work"] {
+  background: #dbe9f9;
 }
 
 .dayCount[data-filled="true"],
@@ -380,18 +391,12 @@
 }
 
 .dayBadge[data-kind="off"] {
-  border-radius: 0.25rem;
   background: #e5ecf3;
-  padding-inline: 0.125rem;
 }
 
 .dayBadge[data-shift="L"] {
   background: #f8e7e4;
   color: #893a38;
-}
-
-.dayTimes {
-  display: none;
 }
 
 .dayCountTotal {
@@ -415,22 +420,12 @@
 }
 
 @container roster (min-width: 54rem) {
-  .surface[data-view="month"] {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  }
-
   .dayCountTotal {
     display: inline;
   }
 
   .dayTracks .timeTrack:nth-child(n) {
     display: block;
-  }
-
-  .dayTimes {
-    display: grid;
-    line-height: 1.35;
-    padding: 0.2rem;
   }
 }
 
@@ -550,6 +545,15 @@
   overflow-wrap: anywhere;
 }
 
+.detailList li:has(> .dayAction) {
+  align-items: center;
+}
+
+.dayAction {
+  align-self: center;
+  margin-inline-start: auto;
+}
+
 .compactShiftSummary {
   display: none;
 }
@@ -566,6 +570,24 @@
 
   .compactShiftSummary {
     display: inline;
+  }
+}
+
+/* Beside its button, a person takes one line for the name and one for the shift. */
+@container roster-detail (max-width: 36rem) {
+  .detailList li:has(> .dayAction) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .detailList li:has(> .dayAction) > * {
+    grid-column: 1;
+    text-align: start;
+  }
+
+  .detailList li:has(> .dayAction) > .dayAction {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 
@@ -666,6 +688,14 @@
   }
 }
 
+/* Enlarged text on a small phone: the week takes three rows, so no date runs past the edge. */
+@container roster (max-width: 12rem) {
+  .weekDates {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 0.25rem;
+  }
+}
+
 .tableScroll {
   display: none;
   overflow: auto;
@@ -692,9 +722,13 @@
   border-block-end: 1px solid var(--line);
 }
 
-.weekTable th,
-.weekTable td {
-  min-inline-size: 7.5rem;
+.weekTable {
+  table-layout: fixed;
+  min-inline-size: 52rem;
+}
+
+.weekTable td:has(> .weekCell) {
+  padding: 0.375rem;
 }
 
 .hoursTable th,
@@ -712,6 +746,60 @@
 
 .weekTable [data-current="true"] {
   background: #ecf4ff;
+}
+
+/* The person being scheduled; the bar at the edge keeps the row apart without the tint. */
+.weekTable tr[data-selected="true"] > * {
+  background: #f1f7ff;
+}
+
+.weekTable tr[data-selected="true"] > [data-current="true"] {
+  background: #e0edfc;
+}
+
+.weekTable tr[data-selected="true"] > th:first-child {
+  box-shadow: inset 3px 0 var(--blue), 1px 0 var(--line);
+}
+
+.weekCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: flex-start;
+  gap: 0.125rem 0.25rem;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  block-size: auto;
+  padding: 0.25rem;
+  border: 1px solid #c3d3e5;
+  border-radius: 0.5rem;
+  background: #ffffffb3;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  white-space: normal;
+}
+
+.weekCell[data-empty="true"] {
+  justify-content: center;
+  border: 1px dashed #8ba2ba;
+  color: var(--blue-hover);
+}
+
+.weekCell :is(.effectTag, .sourceTag) {
+  margin-inline-start: 0;
+}
+
+.weekCell:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--blue);
+  background: var(--white);
+}
+
+.weekCell:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .dayLink {
@@ -1126,26 +1214,6 @@
   border-block-start: 1px solid var(--line);
 }
 
-.overviewFilters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem 0.5rem;
-  margin-block: 0.25rem 0.375rem;
-}
-
-.filterSwitch {
-  grid-template-columns: repeat(2, minmax(4.5rem, max-content));
-}
-
-.overviewNote {
-  flex: 1 1 16rem;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-small);
-  text-wrap: pretty;
-}
-
 .effectTag {
   display: inline-block;
   margin-inline-start: 0.25rem;
@@ -1241,50 +1309,6 @@
   .leaveTag,
   .sourceTag {
     border-color: CanvasText;
-  }
-}
-
-.filterIcon {
-  display: none;
-  flex: none;
-}
-
-.downloadError {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-/* Narrow screens keep the filters on one row with icons; the text stays for screen readers. */
-@container roster (max-width: 40rem) {
-  .filterIcon {
-    display: block;
-    margin-inline: auto;
-  }
-
-  .filterSwitch {
-    grid-template-columns: repeat(2, minmax(3rem, max-content));
-  }
-
-  .filterSwitch [data-slot="segmented-control-item"] {
-    min-inline-size: 3rem;
-  }
-
-  .downloadButton {
-    inline-size: 3rem;
-    padding-inline: 0;
-  }
-
-  .filterText,
-  .downloadText {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
   }
 }
 
