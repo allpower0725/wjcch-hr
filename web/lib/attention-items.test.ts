@@ -13,8 +13,9 @@ test("folds a long list, never for a single item", () => {
 })
 
 test("counts the days of 補打卡 that wait in one month", () => {
-  const items = ["2026-12-22", "2026-12-04", "2026-11-30"].map((date) => ({ date }))
-  assert.equal(correctionsWaiting(items, "2026-11"), 1)
+  const items = [...["2026-12-22", "2026-12-04", "2026-11-30"].map((date) => ({ date })),
+    { date: "2026-11-30", overtime: { startsAt: "2026-11-30T17:00:00+08:00", endsAt: "2026-11-30T19:00:00+08:00" } }]
+  assert.equal(correctionsWaiting(items, "2026-11"), 2)
   assert.equal(correctionsWaiting(items, "2026-12"), 2)
   assert.equal(correctionsWaiting(items, "2026-10"), 0)
   assert.equal(correctionsWaiting([], "2026-11"), 0)

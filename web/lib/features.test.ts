@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { correctionFeature, featureForPath, features, identitySwitchFeature, leaveFeature, rosterApprovalFeature } from "./features"
+import { correctionFeature, featureForPath, features, identitySwitchFeature, leaveFeature, overtimeFeature, rosterApprovalFeature } from "./features"
 
 test("the approvals feature answers its new and old paths", () => {
   assert.equal(featureForPath("/approvals"), rosterApprovalFeature)
@@ -19,4 +19,11 @@ test("請假/調班 is a personal service at /leave", () => {
   assert.equal(featureForPath("/leave"), leaveFeature)
   assert.deepEqual([leaveFeature.title, leaveFeature.icon, leaveFeature.group], ["請假/調班", "calendarMinus", "personal"])
   assert.equal(features.findIndex((feature) => feature.slug === "leave"), features.findIndex((feature) => feature.slug === "corrections") + 1)
+})
+
+test("加班申請 is a personal service at /overtime", () => {
+  assert.equal(featureForPath("/overtime"), overtimeFeature)
+  assert.deepEqual([overtimeFeature.title, overtimeFeature.description, overtimeFeature.icon, overtimeFeature.group],
+    ["加班申請", "申請加班、查看認列時數與簽核進度", "timer", "personal"])
+  assert.equal(features.findIndex((feature) => feature.slug === "overtime"), features.findIndex((feature) => feature.slug === "leave") + 1)
 })

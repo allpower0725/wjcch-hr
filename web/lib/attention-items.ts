@@ -2,19 +2,33 @@ import { dayLabel, monthLabel } from "./attendance"
 import type { CalendarKind } from "./hospital-calendar"
 import { applicationPeriod } from "./leave-cancellation"
 import type { LeaveSummary } from "./leave-request"
+import type { Compensation } from "./overtime"
 import type { ProfileSection } from "./profile-change"
 import { applicationTitle } from "./shift-swap"
 
 // 待處理事項: what the pages behind the home page cards list at the top, each thing the card's 關注標籤 counts with why it
 // is there. hr.home_attention_items makes both the counts and these lists.
 
-/** A day of 補打卡 with a punch missing or a correction returned. The page lists its shifts by month, so it only counts these. */
-export type CorrectionAttention = { date: string }
+/**
+ * A shift, or approved overtime, of 補打卡 with a punch missing or a correction returned. The page lists them by month, so
+ * it only counts these.
+ */
+export type CorrectionAttention = { date: string; overtime?: { startsAt: string; endsAt: string } }
 
 /** A request of 請假/調班 returned to the applicant that can still be sent again. */
 export type ReturnedLeave = LeaveSummary & { caseId: string; reason: string | null }
 /** Also what a colleague asks this person to agree to, which the page has in full as a SwapConfirmation. */
 export type LeaveAttention = { kind: "confirm"; caseId: string } | ReturnedLeave
+
+/** Overtime returned to the applicant that can still be sent again. */
+export type OvertimeAttention = {
+  caseId: string
+  startsAt: string
+  endsAt: string
+  minutes: number
+  compensation: Compensation
+  reason: string | null
+}
 
 /** The person's own roster of a month: not sent yet, or returned. */
 export type RosterAttention = {
@@ -40,6 +54,7 @@ export type CalendarUpdate = {
 export type AttentionItems = {
   corrections: CorrectionAttention
   leave: LeaveAttention
+  overtime: OvertimeAttention
   roster: RosterAttention
   profile: ProfileAttention
   calendar: CalendarUpdate
@@ -54,7 +69,7 @@ export function splitAttention<T>(items: T[]): [shown: T[], folded: T[]] {
   return items.length <= attentionShown + 1 ? [items, []] : [items.slice(0, attentionShown), items.slice(attentionShown)]
 }
 
-/** How many days of 補打卡 wait in a month (YYYY-MM). */
+/** How many shifts and overtime of 補打卡 wait in a month (YYYY-MM). */
 export const correctionsWaiting = (items: CorrectionAttention[], month: string) =>
   items.filter((item) => item.date.startsWith(`${month}-`)).length
 

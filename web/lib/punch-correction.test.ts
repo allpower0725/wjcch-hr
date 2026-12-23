@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { AttendanceShift } from "./attendance"
-import { askedEnds, correctionBounds, correctionEnds, correctionProblems, correctionStatusLabels, correctionTimeNote, endsText, judgedEnds,
-  parseCorrectionPost, parseApprovalCasePost, postedTimes, requestedEnds, resolveCorrectionEnd, resolveCorrectionTime, taipeiClock,
-  type CorrectionInput } from "./punch-correction"
+import { askedEnds, askedOvertimeEnds, correctionBounds, correctionEnds, correctionPoints, correctionProblems, correctionStatusLabels,
+  correctionTimeNote, endsText, judgedEnds, overtimeCorrection, parseCorrectionPost, parseApprovalCasePost,
+  postedTimes, requestedEnds, resolveCorrectionEnd, resolveCorrectionTime, taipeiClock, type CorrectionInput, type OvertimeCorrectionItem } from "./punch-correction"
 
 const iso = (value: string) => new Date(value).toISOString()
 
@@ -207,4 +207,56 @@ test("a correction carries the times around breaks by their number", () => {
   assert.equal(endsText(askedEnds(asked, "2026-12-23").map(({ label }) => label)), " 12:00 下班、17:00 上班與下班")
   assert.equal(endsText(["上班", "下班"]), "上班與下班")
   assert.equal(endsText(["上班"]), "上班")
+})
+
+const overtimePost = {
+  action: "correctionSubmit", date: "2026-12-22", overtimeCaseId: "31", outAt: "2026-12-22T19:00", reason: "忘記打卡",
+}
+
+test("a correction of overtime names its case and has no breaks", () => {
+  assert.deepEqual(parseCorrectionPost(overtimePost), overtimePost)
+  assert.deepEqual(parseCorrectionPost({ ...overtimePost, inAt: "2026-12-22T17:00", previousCaseId: "40" }),
+    { ...overtimePost, inAt: "2026-12-22T17:00", previousCaseId: "40" })
+  assert.equal(parseCorrectionPost({ ...overtimePost, breaks: [{ no: 1, inAt: "2026-12-22T17:58" }] }), null)
+  assert.equal(parseCorrectionPost({ ...overtimePost, outAt: undefined }), null)
+  for (const overtimeCaseId of ["0", "x", 31, null]) assert.equal(parseCorrectionPost({ ...overtimePost, overtimeCaseId }), null)
+})
+
+const overtime = (changes: Partial<OvertimeCorrectionItem["result"]>): OvertimeCorrectionItem => ({
+  caseId: "31", date: "2026-12-22", startsAt: "2026-12-22T17:00:00+08:00", endsAt: "2026-12-22T19:00:00+08:00",
+  result: { state: "counted", minutes: 107, inAt: null, inCorrected: false, outAt: "2026-12-22T18:47:00+08:00", outCorrected: false,
+    earlyMinutes: 0, lateMinutes: 0, apply: ["out"], pending: {}, ...changes },
+})
+
+test("overtime lists the ends that need a punch, against the time approved", () => {
+  const early = overtimeCorrection(overtime({}))
+  assert.equal(early.date, "2026-12-22")
+  assert.equal(early.overtimeCaseId, "31")
+  assert.deepEqual(correctionPoints(early).map(({ key }) => key), ["out"])
+  assert.deepEqual(correctionEnds(early), [{ end: "out", label: "下班 18:47，早於核准時段 13 分鐘", tone: "issue" }])
+  const missing = overtimeCorrection(overtime({ state: "missing", minutes: 0, inAt: "2026-12-22T17:12:30+08:00", outAt: null, apply: ["in", "out"] }))
+  assert.deepEqual(correctionEnds(missing), [
+    { end: "in", label: "上班 17:12，晚於核准時段 12 分鐘", tone: "issue" },
+    { end: "out", label: "缺下班卡", tone: "issue" },
+  ])
+  assert.deepEqual(correctionEnds(overtimeCorrection(overtime({ outAt: null, apply: [], pending: { out: "9" } }))),
+    [{ end: "out", label: "下班補打卡簽核中", tone: "notice" }])
+})
+
+test("a corrected time of overtime stays around the time approved", () => {
+  const item = overtimeCorrection(overtime({ state: "missing", outAt: null, apply: ["in", "out"] }))
+  const check = (inTime: string, outTime: string) => correctionProblems(
+    { ends: { in: { on: true, time: inTime }, out: { on: true, time: outTime } }, reason: "忘記打卡" }, item, new Date("2026-12-23T12:00:00+08:00"))
+  assert.deepEqual(check("16:58", "19:03"), {})
+  assert.equal(check("14:59", "19:03").in, "上班時間要在加班開始前 2 小時到加班結束之間。")
+  assert.equal(check("16:58", "23:01").out, "下班時間要在加班開始後到加班結束後 4 小時之間。")
+})
+
+test("overtime past midnight is listed on the day it starts", () => {
+  const item = overtimeCorrection({ ...overtime({ outAt: null, state: "missing" }), date: "2026-12-21",
+    startsAt: "2026-12-22T00:30:00+08:00", endsAt: "2026-12-22T02:00:00+08:00" })
+  assert.equal(item.date, "2026-12-22")
+  assert.deepEqual(askedOvertimeEnds({ inAt: null, outAt: "2026-12-22T18:10:00Z" }, "2026-12-22T17:00:00+08:00"), ["補下班 次日 02:10"])
+  assert.deepEqual(askedOvertimeEnds({ inAt: "2026-12-22T16:58:00+08:00", outAt: "2026-12-22T19:02:00+08:00" }, "2026-12-22T17:00:00+08:00"),
+    ["補上班 16:58", "補下班 19:02"])
 })

@@ -4,12 +4,13 @@ import { Fragment, useId, useRef, useState, type ComponentType, type Ref } from 
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, X,
+import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, Timer, X,
   type LucideProps } from "lucide-react"
-import { clock, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
-  type AttendanceEndpoint, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
+import { clock, correctableOvertime, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
+  initialAttendanceDate, isRostered, monthEnd, monthLabel, overtimeMinutes, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
+  type AttendanceEndpoint, type AttendanceOvertime, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
 import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
+import { compensationLabels, formatMinutes, resultText } from "../lib/overtime"
 import { rosterTime } from "../lib/punch-roster"
 import { dateWeekday, offsetMonth } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
@@ -40,6 +41,7 @@ const legend: { mark: CalendarMark; label: string }[] = [
 const actions: { action: AttendanceAction; label: string; icon: Icon; page: string }[] = [
   { action: "correction", label: "補打卡", icon: Fingerprint, page: "/corrections" },
   { action: "leave", label: "請假/調班", icon: CalendarMinus, page: "/leave" },
+  { action: "overtime", label: "加班申請", icon: Timer, page: "/overtime" },
 ]
 
 /**
@@ -57,6 +59,7 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
   const monthHref = other?.monthHref ?? "/attendance?month="
   const byDate = new Map(days.map((day) => [day.date, day]))
   const counts = summarize(days)
+  const overtime = <div><dt>加班</dt><dd>{formatMinutes(overtimeMinutes(attendance.overtime))}</dd></div>
   const previous = offsetMonth(month, -1)
   const next = offsetMonth(month, 1)
   const details = useRef<HTMLElement>(null)
@@ -81,15 +84,17 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
           <h2 id="attendance-month" className={styles.month}>{monthLabel(month)}</h2>
           <MonthLink href={monthHref + next} enabled={next <= lastMonth} label="下個月" />
         </div>
-        {exempt ? (
+        {exempt ? <>
           <p className={styles.note}>{whom}不需打卡，這裡只列出班表與打卡時間，不判定遲到、早退或缺卡。</p>
-        ) : (
+          <dl className={styles.stats}>{overtime}</dl>
+        </> : (
           <dl className={styles.stats}>
             <div><dt>應出勤</dt><dd>{counts.shifts} 班</dd></div>
             <Count label="遲到" value={counts.late} />
             <Count label="早退" value={counts.early} />
             <Count label="缺卡" value={counts.missing} />
             <div><dt>請假</dt><dd>{formatLeaveHours(counts.leaveMinutes)}</dd></div>
+            {overtime}
           </dl>
         )}
         {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到{whom}，請洽系統管理者。</p>}
@@ -110,6 +115,7 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
               <li>補打卡核准後，該端以補打卡時間判定，原本判為該端的打卡改列其他打卡。</li>
               <li>長假依班表上的日期計算，期間內的班整班算請假；沒有班的日子顯示長假。</li>
               <li>請假核准後，以班次中沒有請假的時段判定上下班；整班請假或整班的請假還在簽核時，不判定這班。</li>
+              <li>加班核准後，以核准時段與打卡重疊的時間認列，以分鐘計。接在班後的加班看下班卡，接在班前的看上班卡，單獨的加班兩端都要打卡。加班與班次相隔不到 3 小時時，班次的打卡範圍含加班，下班卡在加班結束 30 分鐘後判定。</li>
             </ul>
           </CollapsiblePanel>
         </Collapsible>
@@ -155,7 +161,8 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
           )}
         </section>
         <DayDetails key={selected} ref={details} day={byDate.get(selected) ?? { date: selected, punches: [] }}
-          today={today} exempt={exempt} hasAccount={hasAccount} own={!other} />
+          today={today} exempt={exempt} hasAccount={hasAccount} own={!other} overtimeFrom={attendance.overtimeFrom} rostered={isRostered(days)}
+          overtime={(attendance.overtime ?? []).filter((item) => item.date === selected)} />
       </div>
     </div>
   )
@@ -190,13 +197,16 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 /** The picked day: its shift and punches, then for one's own day the requests, each available or with the reason it is not. */
-function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
+function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, overtimeFrom, rostered }: {
   ref: Ref<HTMLElement>
   day: AttendanceDay
   today: string
   exempt: boolean
   hasAccount: boolean
   own: boolean
+  overtime: AttendanceOvertime[]
+  overtimeFrom?: string
+  rostered: boolean
 }) {
   const id = useId()
   const { shift, punches, date } = day
@@ -204,7 +214,9 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
   const points = shift ? shiftPoints(shift, date) : []
   const judged = points.length > 0
   const times = shift ? shiftTimes(shift, date) : []
-  const blocked = dayActions(day, today, exempt, hasAccount)
+  const blocked = dayActions(day, today, exempt, hasAccount, overtimeFrom, rostered)
+  // Overtime can lack a punch on a day whose shift does not, or that has none.
+  const overtimeCase = blocked.correction && hasAccount && !exempt ? correctableOvertime(overtime, today) : undefined
   // Punches already shown as the clock-in or clock-out are not repeated.
   const listed = judged ? punches.filter((punch) => punch.role === "extra") : punches
 
@@ -224,6 +236,8 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
         </div>
         {points.map(({ key, label, point }) => <div key={key}><dt>{label}</dt><dd><Endpoint point={point} date={date} /></dd></div>)}
         {shift?.leave && <div><dt>請假</dt><dd><LeaveFact leave={shift.leave} linked={own} /></dd></div>}
+        {overtime.length > 0 && <div><dt>加班</dt><dd className={styles.overtime}>
+          {overtime.map((item) => <OvertimeFact key={item.caseId} item={item} date={date} linked={own} />)}</dd></div>}
         {(listed.length > 0 || !judged) && (
           <div>
             <dt>{judged ? "其他打卡" : "打卡"}</dt>
@@ -234,7 +248,9 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
       {own && <div className={styles.requests}>
         <ul className={styles.actions} aria-label="申請">
           {actions.map(({ action, label, icon: Sign, page }) => {
-            const reason = blocked[action]
+            const correcting = action === "correction" && overtimeCase
+            const reason = correcting ? null : blocked[action]
+            const href = correcting ? `${page}?month=${date.slice(0, 7)}&overtime=${overtimeCase}` : `${page}?date=${date}`
             const content = <><Sign size={18} aria-hidden="true" /><span>{label}</span></>
             return (
               <li key={action}>
@@ -243,7 +259,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own }: {
                     aria-describedby={`${id}-${action}`}>
                     {content}
                   </Button>
-                  : <Button className={buttons.basic} data-tone="primary" render={<PortalLink href={`${page}?date=${date}`} />}>
+                  : <Button className={buttons.basic} data-tone="primary" render={<PortalLink href={href} />}>
                     {content}
                   </Button>}
                 {reason && <p id={`${id}-${action}`} className={styles.reason}>{reason}</p>}
@@ -268,6 +284,20 @@ function LeaveFact({ leave, linked }: { leave: ShiftLeave; linked: boolean }) {
           請假簽核中{pending.caseIds.length > 1 && ` ${index + 1}`}
         </PortalLink>
       )) : <span className={styles.state} data-tone="notice">請假簽核中</span>)}
+    </span>
+  )
+}
+
+/** 17:00–19:00 補休 已認列 1 小時 47 分, linked to its request for the person themselves. */
+function OvertimeFact({ item, date, linked }: { item: AttendanceOvertime; date: string; linked: boolean }) {
+  const times = `${clock(item.startsAt, date)}–${clock(item.endsAt, date)}`
+  const { label, tone } = item.status === "submitted" ? { label: "簽核中", tone: "notice" }
+    : item.result ? resultText(item.result, item.startsAt, item.endsAt) : { label: "已核准", tone: "ok" }
+  return (
+    <span className={styles.endpoint}>
+      {linked ? <PortalLink href={`/overtime?case=${item.caseId}`}>{times}</PortalLink> : <span>{times}</span>}
+      <span>{compensationLabels[item.compensation]}</span>
+      <span className={styles.state} data-tone={tone}>{label}</span>
     </span>
   )
 }

@@ -316,6 +316,30 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 回復時先切回不含補打卡的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-punch-corrections.sql`：依序重建 `attendance_shifts`（`20261210160000`）、`admin_identity_switch_request`（`20261210130000`）與 `roster_review_access` 的原函式，刪除新函式與四張資料表，並刪除 journal 列。資料表內的申請會一併刪除，需要保存時先匯出。
 
+## 加班申請
+
+`20261224100000_add_overtime_requests` migration 新增加班申請、加班的補打卡與依打卡認列。除 journal 列外不寫入任何資料，也不修改 `hr.punch_correction` 與 `hr.employee_month_minutes`；`CREATE OR REPLACE` 保留函式的擁有者與權限。規則見[開發規範 §3.3](../docs/development-requirements.md#33-臨時調班與請假)與[設計文件](../docs/superpowers/specs/2026-12-23-overtime-design.md)。
+
+- 限制條件：`hr.approval_case` 的案件類型與 `hr.email_notification` 的種類各加 `overtime`、`overtime_correction`。
+- 資料表（皆啟用 RLS，擁有者 `hr`，不授權給其他角色）：
+  - `hr.overtime_request`：歸屬日、起迄（5 分鐘的倍數，不超過 24 小時）、`compensation`（`comp_leave` 補休、`pay` 加班費）、原因（1–200 字）與送出當時的快照。索引 `ix_overtime_request_employee`。
+  - `hr.overtime_correction`：所屬加班案件、補打卡的上下班時間（至少一端、精確到分鐘）、原因與送出當時的認列快照。索引 `ix_overtime_correction_overtime`。
+- 新增的內部函式：
+  - `hr.overtime_start_date`：啟用日。要改日期時以小型 migration 更新這個函式。
+  - `hr.overtime_work_date`、`hr.overtime_results`、`hr.overtime_usage`、`hr.overtime_quote`：歸屬日、認列結果、當日與本月累計，以及送出前的試算。認列每次即時計算，不另存結果。
+  - `hr.overtime_request_request`、`hr.overtime_card`、`hr.overtime_detail`：月份清單、試算、路徑、送出、取回，以及簽核卡片與明細。送出以員工的交易鎖排隊。
+  - `hr.overtime_correction_request`、`hr.overtime_correction_card`、`hr.overtime_correction_detail`：加班補打卡的送出、卡片與明細。
+- 網頁入口：`hr.my_overtime_requests(登入雜湊, 要求)`，`SECURITY DEFINER`，依實際登入判斷員工，未登入回傳 401。只授權 `hr_web_pilot` 執行。
+- 取代的函式：`hr.approval_case_request`、`hr.punch_correction_request`、`hr.attendance_month`、`hr.home_attention_items`、`hr.my_attention_items`、`hr.email_due_items`、`hr.admin_identity_switch_request`，只加入加班的部分。
+- `hr.attendance_shifts`：與班次相隔不到 3 小時的已核准加班併入該班，打卡範圍改為整段出勤開始前 2 小時到結束後 4 小時，下班卡在加班結束 30 分鐘後才判定。併入的規則與 `hr.overtime_results` 相同；沒有相連加班的班次判定不變。
+- 權限：兩張表與新函式撤銷 PUBLIC、`anon`、`authenticated`、`service_role`、`hr_collector`、`hr_line_web_test`、`hr_line_web_tunnel` 與 `hr_web_pilot` 的權限，再授予上述入口的 EXECUTE。
+
+資料庫測試為 `database/tests/test_overtime.py`，使用合成資料。
+
+套用順序：須在 `20261223130000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境 8 個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁；舊網頁不受影響。
+
+回復順序：先切回不含加班的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+
 ## 我的資料
 
 `20261210230000_add_my_profile` migration 新增唯讀入口 `hr.my_profile(登入雜湊)`，`SECURITY DEFINER`，依實際登入判斷員工（不隨系統管理者的身分切換），在職與留職停薪可用，未登入回傳 401。回傳 `{ today, profile }`：取自 `hr.employee_maintenance_record` 的本人資料，只保留員編、姓名、性別、出生日期、單位路徑、職稱、職務、聘用類別、人事狀態、到職日、聯絡資料、大頭照、現任與預定的主管職（單位路徑、角色、起迄）、學歷與證照。身分證號只回傳前三碼與末兩碼，中間以 `*****` 遮蔽；不含員工、單位與職稱等代碼，也不含備註、異動紀錄與打卡帳號。不改資料表、欄位、索引、限制或觸發器，也不寫入資料。函式撤銷 PUBLIC 與各應用角色的權限，只授予 `hr_web_pilot` EXECUTE。

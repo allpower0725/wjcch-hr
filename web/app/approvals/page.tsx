@@ -9,6 +9,7 @@ import { ApprovalTypeTabs } from "../../components/approval-type-tabs"
 import { CorrectionApprovals, CorrectionReviewCase } from "../../components/correction-approvals"
 import { LeaveApprovals, LeaveReviewCase, type LeaveInbox } from "../../components/leave-approvals"
 import { PortalLink } from "../../components/loading-state"
+import { OvertimeApprovals, OvertimeReviewCase, type OvertimeInbox } from "../../components/overtime-approvals"
 import { PortalEntry } from "../../components/portal"
 import { ProfileApprovals, ProfileReviewCase } from "../../components/profile-approvals"
 import { RosterApprovals, RosterCaseHistory, RosterCaseSummary, RosterUnitStage } from "../../components/roster-approvals"
@@ -20,8 +21,9 @@ import type { CancelCase } from "../../lib/leave-cancellation"
 import type { LeaveCase } from "../../lib/leave-request"
 import type { SwapCase } from "../../lib/shift-swap"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
+import type { OvertimeCase } from "../../lib/overtime"
 import type { ProfileCase, ProfileInbox } from "../../lib/profile-change"
-import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure } from "../../lib/punch-correction"
+import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure, OvertimeCorrectionCase } from "../../lib/punch-correction"
 import { approvalCases } from "../../lib/punch-correction-db"
 import { approvalCaseId, type ReviewCase, type ReviewInbox, type ReviewMonth } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
@@ -37,10 +39,17 @@ const rosterList = "/approvals?type=roster"
 const correctionsUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取補打卡簽核。" }
 const profileUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取個人資料審核。" }
 const leaveUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取請假簽核。" }
-type SharedCase = CorrectionCase | ProfileCase | LeaveCase | SwapCase | CancelCase
-type SharedType = "corrections" | "leave" | "profile"
-const sharedCaseTypes = { corrections: ["punch_correction"], leave: ["leave", "shift_swap", "leave_cancel"], profile: ["profile_change"] } as const
-const sharedUnavailable = { corrections: correctionsUnavailable, leave: leaveUnavailable, profile: profileUnavailable }
+const overtimeUnavailable: CorrectionFailure = { status: 503, error: "暫時無法讀取加班簽核。" }
+type SharedCase = CorrectionCase | OvertimeCorrectionCase | ProfileCase | LeaveCase | SwapCase | CancelCase | OvertimeCase
+const sharedCaseTypes = {
+  corrections: ["punch_correction", "overtime_correction"], leave: ["leave", "shift_swap", "leave_cancel"], overtime: ["overtime"],
+  profile: ["profile_change"],
+} as const satisfies Record<string, readonly SharedCase["type"][]>
+type SharedType = keyof typeof sharedCaseTypes
+const isSharedType = (type: unknown): type is SharedType => typeof type === "string" && Object.hasOwn(sharedCaseTypes, type)
+const sharedUnavailable: Record<SharedType, CorrectionFailure> = {
+  corrections: correctionsUnavailable, leave: leaveUnavailable, overtime: overtimeUnavailable, profile: profileUnavailable,
+}
 
 export const metadata: Metadata = { title: rosterApprovalFeature.title }
 
@@ -52,7 +61,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   if (!identity) return <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
   if (!canUseRosterDrafts(mode)) notFound()
   const { case: caseId, month: requestedMonth, unit, date, type } = await searchParams
-  if (type !== undefined && type !== "roster" && type !== "corrections" && type !== "leave" && type !== "profile") notFound()
+  if (type !== undefined && type !== "roster" && !isSharedType(type)) notFound()
   const title = rosterApprovalFeature.title
   const identitySwitch = await rosterSwitchView(mode)
   if (identitySwitch && "error" in identitySwitch) {
@@ -86,18 +95,16 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     </AppShell>
   )
 
-  // A case a manager opened from the 補打卡, 請假/調班 or 個人資料 tab; the database decides who may see it, and each tab
-  // opens only its own kind.
-  if ((type === "corrections" || type === "leave" || type === "profile") && caseId) {
+  // A case a manager opened from the 補打卡, 請假/調班, 加班 or 個人資料 tab; the database decides who may see it, and each
+  // tab opens only its own kind.
+  if (isSharedType(type) && caseId) {
     const shared = await approvalCases<SharedCase>(mode, { action: "approvalCase", caseId })
-      .catch(() => sharedUnavailable[type as SharedType])
+      .catch(() => sharedUnavailable[type])
     if ("error" in shared && shared.status === 401) return signIn
     if ("error" in shared && shared.status !== 503) notFound()
-    if (!("error" in shared) && !(sharedCaseTypes[type as SharedType] as readonly string[]).includes(shared.type)) notFound()
+    if (!("error" in shared) && !(sharedCaseTypes[type] as readonly string[]).includes(shared.type)) notFound()
     return shell(`/approvals?type=${type}`, `返回${title}`, "error" in shared
-      ? <p className="notice error" role="alert">{shared.error}</p>
-      : shared.type === "punch_correction" ? <CorrectionReviewCase detail={shared} />
-        : shared.type === "leave" || shared.type === "shift_swap" || shared.type === "leave_cancel" ? <LeaveReviewCase detail={shared} /> : <ProfileReviewCase detail={shared} />)
+      ? <p className="notice error" role="alert">{shared.error}</p> : reviewCase(shared))
   }
 
   // A unit roster case, opened from the 班表 list or a 通知信: its summary and actions, the roster it carries and its route.
@@ -151,34 +158,45 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   }
 
   // The lists of every tab are read together for their counts. Without a choice, the page opens on the first kind with
-  // work waiting, in the order 班表, 補打卡, 請假/調班, 個人資料; a link with only a month, from before rosters were listed
+  // work waiting, in the order 班表, 補打卡, 請假/調班, 加班, 個人資料; a link with only a month, from before rosters were listed
   // across months, opens the 班表 list.
   const plain = requestedMonth === undefined && date === undefined
-  const [access, rosterInbox, inbox, leaveInbox, profileInbox] = await Promise.all([
+  const [access, rosterInbox, inbox, leaveInbox, overtimeInbox, profileInbox] = await Promise.all([
     rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, employeeNo).catch(() => unavailable),
     rosterApproval<ReviewInbox>(mode, { action: "reviewInbox" }, employeeNo).catch(() => unavailable),
     approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => correctionsUnavailable),
     approvalCases<LeaveInbox>(mode, { action: "approvalInbox", type: "leave" }).catch(() => leaveUnavailable),
+    approvalCases<OvertimeInbox>(mode, { action: "approvalInbox", type: "overtime" }).catch(() => overtimeUnavailable),
     approvalCases<ProfileInbox>(mode, { action: "approvalInbox", type: "profile_change" }).catch(() => profileUnavailable),
   ])
-  if ([access, rosterInbox, inbox, leaveInbox, profileInbox].some((result) => "error" in result && result.status === 401)) return signIn
+  if ([access, rosterInbox, inbox, leaveInbox, overtimeInbox, profileInbox].some((result) => "error" in result && result.status === 401)) return signIn
   if ("error" in access ? access.status === 403 || access.status === 404 : !access.canOpen) notFound()
   const counts = {
     roster: "error" in rosterInbox ? 0 : rosterInbox.waiting.length,
     corrections: "error" in inbox ? 0 : inbox.waiting.length,
     leave: "error" in leaveInbox ? 0 : leaveInbox.waiting.length,
+    overtime: "error" in overtimeInbox ? 0 : overtimeInbox.waiting.length,
     profile: "error" in profileInbox ? 0 : profileInbox.waiting.length,
   }
   const fallback = type === undefined && plain && counts.roster === 0
-  const current = type === "corrections" || type === "leave" || type === "profile" ? type
-    : !fallback ? "roster"
-      : counts.corrections > 0 ? "corrections" : counts.leave > 0 ? "leave" : counts.profile > 0 ? "profile" : "roster"
+  const current = isSharedType(type) ? type
+    : (fallback && (["corrections", "leave", "overtime", "profile"] as const).find((key) => counts[key] > 0)) || "roster"
   const failure = (error: string) => <p className="notice error" role="alert">{error}</p>
   return shell("/", "返回工作台", <>
     <ApprovalTypeTabs current={current} counts={counts} />
     {current === "roster" ? "error" in rosterInbox ? failure(rosterInbox.error) : <RosterApprovals inbox={rosterInbox} />
       : current === "corrections" ? "error" in inbox ? failure(inbox.error) : <CorrectionApprovals inbox={inbox} />
         : current === "leave" ? "error" in leaveInbox ? failure(leaveInbox.error) : <LeaveApprovals inbox={leaveInbox} />
-          : "error" in profileInbox ? failure(profileInbox.error) : <ProfileApprovals inbox={profileInbox} />}
+          : current === "overtime" ? "error" in overtimeInbox ? failure(overtimeInbox.error) : <OvertimeApprovals inbox={overtimeInbox} />
+            : "error" in profileInbox ? failure(profileInbox.error) : <ProfileApprovals inbox={profileInbox} />}
   </>)
+}
+
+function reviewCase(detail: SharedCase) {
+  switch (detail.type) {
+    case "punch_correction": case "overtime_correction": return <CorrectionReviewCase detail={detail} />
+    case "leave": case "shift_swap": case "leave_cancel": return <LeaveReviewCase detail={detail} />
+    case "overtime": return <OvertimeReviewCase detail={detail} />
+    case "profile_change": return <ProfileReviewCase detail={detail} />
+  }
 }

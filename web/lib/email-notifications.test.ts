@@ -163,3 +163,31 @@ test("銷假 names the leave before and after, and asks a 代班人 to agree wit
   assert.ok(asked.text.includes("王小明要銷假，不需要您代以下班次，請確認是否同意。"))
   assert.ok(asked.text.includes("2026 年 12 月 25 日（五）白班 08:00–17:00") || asked.text.includes("白班 08:00–17:00"))
 })
+
+const overtimeItem = item({
+  key: "case:31:1", kind: "overtime", caseId: "31", path: "/approvals?type=overtime&case=31",
+  details: { workDate: "2026-12-22", startsAt: "2026-12-22T17:00:00+08:00", endsAt: "2026-12-22T22:30:00+08:00", minutes: 330,
+    compensation: "comp_leave", late: true, overDay: true, overMonth: false, reason: "系統更新後異常" },
+})
+const overtimeCorrectionItem = item({
+  key: "case:32:1", kind: "overtime_correction", caseId: "32", path: "/approvals?type=corrections&case=32",
+  details: { date: "2026-12-22", overtime: { startsAt: "2026-12-22T17:00:00+08:00", endsAt: "2026-12-22T19:00:00+08:00" },
+    inAt: null, outAt: "2026-12-22T19:02:00+08:00", reason: "忘記打卡" },
+})
+
+test("overtime lists its time, hours and what it is exchanged for, without the reason", () => {
+  const email = composeEmail(batch(overtimeItem), origin, now)
+  assert.equal(email.subject, "【人資工作台】加班申請待您簽核：王小明")
+  assert.deepEqual(emailCards([overtimeItem])[0].facts,
+    ["時間：12/22（二）17:00–22:30", "時數：5 小時 30 分", "換成：補休", "此為事後補申請", "超過上限：單日 12 小時"])
+  assert.ok(email.html.includes("待您簽核") && !email.html.includes("系統更新") && !email.text.includes("系統更新"))
+  const before = item({ ...overtimeItem, details: { ...overtimeItem.details, compensation: "pay", late: false, overMonth: true } })
+  assert.deepEqual(emailCards([before])[0].facts.slice(2), ["換成：加班費", "超過上限：單日 12 小時、每月 46 小時"])
+})
+
+test("a correction of overtime names the overtime and the times, without the reason", () => {
+  const email = composeEmail(batch(overtimeCorrectionItem), origin, now)
+  assert.equal(email.subject, "【人資工作台】加班補打卡待您簽核：王小明")
+  assert.deepEqual(emailCards([overtimeCorrectionItem])[0].facts, ["加班：12/22（二）17:00–19:00", "補下班 19:02"])
+  assert.ok(email.html.includes("加班補打卡 · 王小明（資訊組）") && !email.html.includes("忘記打卡") && !email.text.includes("忘記打卡"))
+})

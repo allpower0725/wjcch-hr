@@ -7,7 +7,7 @@ import { HomeServices } from "./home-services"
 import { HomeAnnouncementBoard } from "./home-announcements"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
-import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, profileFeature,
+import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, overtimeFeature, profileFeature,
   emailLogFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, unitAttendanceFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import type { HomeLayout } from "../lib/home-layout"
@@ -128,7 +128,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
             <section className="features" aria-labelledby="personal-title">
               <h2 id="personal-title">個人服務</h2>
               <HomeServices section="personal" saved={homeLayout.personal}
-                features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, rosterFeature, calendarFeature, orgChartFeature]} />
+                features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, overtimeFeature, rosterFeature, calendarFeature, orgChartFeature]} />
             </section>
           )}
           {management.length > 0 && (

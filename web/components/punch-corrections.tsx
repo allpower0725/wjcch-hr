@@ -10,18 +10,20 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { TimeInput } from "@ui-sdk/react/time-input"
-import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Undo2, X } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Timer, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import {
   clock, dayLabel, monthLabel, pointSide, shiftName, shiftPoints, shiftTimes, type AttendanceShift, type ShiftPoint,
 } from "../lib/attendance"
 import {
-  askedEnds, correctionEnds, correctionProblems, correctionStatusLabels, correctionStatusTones, correctionTimeNote, endsText,
-  judgedEnds, judgedPoint, postedTimes, requestedEnds, resolveCorrectionEnd, taipeiClock, trimCorrectionReason,
-  type CorrectionApplication, type CorrectionCase, type CorrectionEnd, type CorrectionFailure, type CorrectionInput,
+  askedEnds, askedOvertimeEnds, correctionEnds, correctionPoints, correctionProblems, correctionStatusLabels, correctionStatusTones,
+  correctionTimeNote, endsText, judgedEnd, judgedEnds, overtimeCorrection, postedTimes, requestedEnds, resolveCorrectionEnd,
+  taipeiClock, trimCorrectionReason, type CorrectionApplication, type CorrectionCase, type CorrectionEnd, type CorrectionFailure, type CorrectionInput,
   type CorrectionMonth, type CorrectionPost, type CorrectionRequestBody, type CorrectionRoute, type CorrectionShift,
-  type CorrectionTimes,
+  type CorrectionTimes, type OvertimeCorrectionApplication, type OvertimeCorrectionBody, type OvertimeCorrectionCase,
+  type OvertimeCorrectionItem,
 } from "../lib/punch-correction"
+import { formatMinutes, overtimeDate, overtimePeriod, overtimeTimes } from "../lib/overtime"
 import type { ApprovalStep } from "../lib/roster-approval"
 import { offsetMonth } from "../lib/roster-calendar"
 import { useRosterIdentity } from "./admin-identity-controls"
@@ -66,9 +68,9 @@ async function postCorrection(body: CorrectionPost, identity: string): Promise<{
 
 /**
  * One month of 補打卡 (this or last month) for the signed-in employee or the person an administrator switched to: the
- * shifts with an end that can still be corrected, and the corrections sent for the month.
+ * shifts and approved overtime with an end that can still be corrected, and the corrections sent for the month.
  */
-export function PunchCorrections({ data, route, waitingBefore, initialDate, missingDate }: {
+export function PunchCorrections({ data, route, waitingBefore, initialDate, missingDate, initialOvertime, missingOvertime }: {
   data: CorrectionMonth
   route: CorrectionRoute | CorrectionFailure
   /** What the 關注標籤 of the home page card counts in the month before, named on 上個月. */
@@ -77,13 +79,22 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
   initialDate?: string
   /** A date asked for that has nothing to correct and no application. */
   missingDate?: string
+  /** Listed overtime whose application dialog opens on load. */
+  initialOvertime?: string
+  /** Overtime was asked for that has nothing to correct and no application. */
+  missingOvertime?: boolean
 }) {
-  const { month, firstMonth, lastMonth, hasAccount, exempt, shifts, applications } = data
+  const { month, firstMonth, lastMonth, hasAccount, exempt, shifts } = data
   const router = useRouter()
   const root = useRef<HTMLDivElement>(null)
   const lists = useRef<HTMLDivElement>(null)
   const [refreshing, startRefresh] = useTransition()
-  const listed = exempt || !hasAccount ? [] : shifts
+  const listed: Listed[] = exempt || !hasAccount ? [] : [
+    ...shifts.map((item) => ({ item })),
+    ...(data.overtime ?? []).map((overtime) => ({ item: overtimeCorrection(overtime), overtime })),
+  ].sort((first, second) => second.item.shift.start!.localeCompare(first.item.shift.start!))
+  const applications = [...data.applications, ...(data.overtimeApplications ?? [])]
+    .sort((first, second) => second.submittedAt.localeCompare(first.submittedAt))
   const pending = applications.filter((item) => item.status === "submitted").length
   const previous = offsetMonth(month, -1)
   const next = offsetMonth(month, 1)
@@ -111,7 +122,7 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
         <div className={styles.heroText}>
           <h2 id="corrections-month" className={styles.month}>{monthLabel(month)}</h2>
           <dl className={styles.stats}>
-            <div data-stat><dt>需補打卡</dt><dd><span className={styles.big}>{listed.length}</span> 班</dd></div>
+            <div data-stat><dt>需補打卡</dt><dd><span className={styles.big}>{listed.length}</span> 筆</dd></div>
             <div data-stat><dt>簽核中</dt><dd><span className={styles.big}>{pending}</span> 件</dd></div>
           </dl>
           <p className={styles.breakdown} data-stat>可申請本月與上個月的補打卡。上班遲到可隨時申請，其他問題在該段上班時間結束 30 分鐘後申請。</p>
@@ -125,29 +136,32 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
       </nav>
 
       {missingDate && <p className="notice info">{dayLabel(missingDate)}沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
+      {missingOvertime && <p className="notice info">這件加班沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
 
       <div ref={lists} className={styles.lists}>
         <section className={`${panel.panel} ${styles.section}`} aria-labelledby="corrections-shifts">
           <div className={styles.heading}>
-            <h2 id="corrections-shifts" className={styles.title}>需補打卡的班次</h2>
+            <h2 id="corrections-shifts" className={styles.title}>需補打卡的班次與加班</h2>
             {!exempt && hasAccount && <span className={panel.count}>{listed.length} 筆</span>}
           </div>
           {exempt ? <p className={styles.note}>您不需打卡，不需申請補打卡。</p>
             : !hasAccount ? <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到您，請洽系統管理者。</p>
-              : listed.length === 0 ? <Empty text="這個月沒有需要補打卡的班次。" />
+              : listed.length === 0 ? <Empty text="這個月沒有需要補打卡的班次或加班。" />
                 : <ul className={styles.items}>
-                  {listed.map((item) => <li key={item.date} className={styles.item} data-tone="issue">
-                    <span className={styles.itemIcon}><Fingerprint size={20} aria-hidden="true" /></span>
+                  {listed.map(({ item, overtime }) => <li key={overtime?.caseId ?? item.date} className={styles.item} data-tone="issue">
+                    <span className={styles.itemIcon}>
+                      {overtime ? <Timer size={20} aria-hidden="true" /> : <Fingerprint size={20} aria-hidden="true" />}</span>
                     <div className={styles.itemBody}>
-                      <h3 className={styles.itemTitle}>{dayLabel(item.date)} {shiftName(item.shift)}</h3>
-                      <p className={styles.itemMeta}>{shiftTimes(item.shift, item.date).join("、")}</p>
+                      <h3 className={styles.itemTitle}>{itemName(item)}</h3>
                       <ul className={styles.badges}>
                         {correctionEnds(item).map((end) => <li key={end.end} className={styles.badge} data-tone={end.tone}>{end.label}</li>)}
                       </ul>
+                      <p className={styles.itemMeta}>{shiftTimes(item.shift, item.date).join("、")}
+                        {overtime && ` · 目前認列 ${formatMinutes(overtime.result.minutes)}`}</p>
                     </div>
                     <div className={styles.itemAction}>
-                      <CorrectionDialog item={item} route={route} initiallyOpen={item.date === initialDate}
-                        onDone={refresh} />
+                      <CorrectionDialog item={item} route={route} onDone={refresh}
+                        initiallyOpen={overtime ? overtime.caseId === initialOvertime : item.date === initialDate} />
                     </div>
                   </li>)}
                 </ul>}
@@ -167,23 +181,30 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
   )
 }
 
-function ApplicationItem({ item }: { item: CorrectionApplication }) {
-  const asked = requestedEnds(item, item.date)
+type Listed = { item: CorrectionShift; overtime?: OvertimeCorrectionItem }
+
+/** 12 月 9 日（三） A 班, or 12 月 22 日（二）加班 */
+const itemName = ({ date, shift, overtimeCaseId }: CorrectionShift) => dayLabel(date) + (overtimeCaseId ? "加班" : ` ${shiftName(shift)}`)
+
+function ApplicationItem({ item }: { item: CorrectionApplication | OvertimeCorrectionApplication }) {
+  const overtime = "overtimeCaseId" in item
+  const name = overtime ? `${dayLabel(overtimeDate(item.startsAt))}加班` : `${dayLabel(item.date)} ${shiftName(item.shift)}`
+  const asked = overtime ? askedOvertimeEnds(item, item.startsAt) : requestedEnds(item, item.date)
   return (
     <li className={styles.item}>
       <span className={styles.itemIcon}><ClipboardList size={20} aria-hidden="true" /></span>
       <div className={styles.itemBody}>
-        <h3 className={styles.itemTitle}>{dayLabel(item.date)} {shiftName(item.shift)}</h3>
+        <h3 className={styles.itemTitle}>{name}</h3>
         <ul className={styles.badges}>
           <li className={styles.badge} data-tone={correctionStatusTones[item.status]}>{correctionStatusLabels[item.status]}</li>
         </ul>
-        <p className={styles.itemMeta}><Ends texts={asked} separator="、" /></p>
+        <p className={styles.itemMeta}>{overtime && `${overtimeTimes(item.startsAt, item.endsAt)} · `}<Ends texts={asked} separator="、" /></p>
         <p className={styles.itemMeta}>送出 <time dateTime={item.submittedAt}>{timestamp.format(new Date(item.submittedAt))}</time>
           {item.status === "submitted" && item.assignee && ` · 目前簽核人 ${item.assignee}`}</p>
         {item.blockReason && item.status === "submitted" && <p className={styles.warning}>{item.blockReason}</p>}
       </div>
       <div className={styles.itemAction}>
-        <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${dayLabel(item.date)}的補打卡申請`}
+        <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${overtime ? name : dayLabel(item.date)}的補打卡申請`}
           render={<PortalLink href={`/corrections?case=${item.caseId}`} />}>
           <Eye size={18} aria-hidden="true" /><span>查看</span>
         </Button>
@@ -238,7 +259,7 @@ function CorrectionArt({ className }: { className?: string }) {
 
 type Previous = CorrectionTimes & { caseId: string; reason: string }
 
-/** The application dialog for one shift, opened from its 申請 button, or 修改後重新送出 when previous is a returned case. */
+/** The application dialog for one shift or overtime, opened from its 申請 button, or 修改後重新送出 when previous is a returned case. */
 export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone }: {
   item: CorrectionShift
   route: CorrectionRoute | CorrectionFailure
@@ -269,7 +290,7 @@ export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone 
     }}>
       <LoadingFeedback message={sending ? "正在送出補打卡申請…" : undefined} />
       <DialogTrigger render={<Button />} className={buttons.basic} data-tone="primary"
-        aria-label={previous ? undefined : `申請${dayLabel(item.date)}的補打卡`}>
+        aria-label={previous ? undefined : `申請${item.overtimeCaseId ? itemName(item) : dayLabel(item.date)}的補打卡`}>
         <Icon size={18} aria-hidden="true" /><span>{previous ? "修改後重新送出" : "申請"}</span>
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${styles.dialog}`}>
@@ -331,8 +352,8 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
 }) {
   const identity = useRosterIdentity()
   const id = useId()
-  const { date, shift } = item
-  const points = shiftPoints(shift, date)
+  const { date, shift, overtimeCaseId } = item
+  const points = correctionPoints(item)
   const [initial] = useState<CorrectionInput>(() => {
     const before = previous && askedEnds(previous, date)
     return {
@@ -385,7 +406,7 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
       return at ? [{ end: key, label, at }] : []
     })
     const body: CorrectionPost = {
-      action: "correctionSubmit", date, ...postedTimes(asked),
+      action: "correctionSubmit", date, ...(overtimeCaseId && { overtimeCaseId }), ...postedTimes(asked),
       reason: trimCorrectionReason(values.reason), ...(previous && { previousCaseId: previous.caseId }),
     }
     setSending(true)
@@ -397,15 +418,15 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
       return
     }
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    onSent(result.caseId, `${dayLabel(date)}的${endsText(asked.map(({ label }) => label))}補打卡已送出${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+    onSent(result.caseId, `${dayLabel(date)}${overtimeCaseId ? "加班" : ""}的${endsText(asked.map(({ label }) => label))}補打卡已送出${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
   }
 
   return <>
     <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "申請補打卡"}</DialogTitle>
     <DialogDescription render={<div />} className={styles.context}>
-      <p>{dayLabel(date)} {shiftName(shift)} {shiftTimes(shift, date).join("、")}</p>
+      <p>{itemName(item)} {shiftTimes(shift, date).join("、")}</p>
       {/* The rows below say how each end was judged; four or more of them in a line read as one long sentence. */}
-      {!shift.breaks && <p>{judgedEnds(shift, date).join(" · ")}</p>}
+      {!shift.breaks && !overtimeCaseId && <p>{judgedEnds(shift, date).join(" · ")}</p>}
     </DialogDescription>
     <form className={draft.form} method="post" action="/api/corrections" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
@@ -430,7 +451,7 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
                 <span>{name}</span>
               </label>
               <p id={`${id}-${end}-judged`} className={styles.judged}>
-                原判定 {judgedPoint(point, date)}{!can && ` · ${endBlock(item, entry)}`}
+                {overtimeCaseId ? "目前" : "原判定"} {judgedEnd(item, point)}{!can && ` · ${endBlock(item, entry)}`}
               </p>
               {can && checked && <Field name={`${end}Time`} invalid={problem ? true : undefined} className={shared.field}>
                 <div className={styles.timeLine}>
@@ -510,9 +531,25 @@ export function CorrectionContent({ correction }: { correction: CorrectionReques
   )
 }
 
+/** What a correction of overtime asks for: what the overtime came to when it was sent, that day's punches, the times and why. */
+export function OvertimeCorrectionContent({ correction }: { correction: OvertimeCorrectionBody }) {
+  const { overtime: { caseId, startsAt, endsAt, minutes }, result, date, punches, inAt, outAt, reason } = correction
+  const item = overtimeCorrection({ caseId, date, startsAt, endsAt, result })
+  return (
+    <dl className={styles.facts}>
+      <div><dt>加班</dt><dd>{overtimePeriod(startsAt, endsAt)}（{formatMinutes(minutes)}）</dd></div>
+      <div><dt>送出時判定</dt><dd><Ends separator="、" texts={correctionPoints(item).map(({ label, point }) => `${label} ${judgedEnd(item, point)}`)} /></dd></div>
+      <div><dt>送出時認列</dt><dd>{formatMinutes(result.minutes)}</dd></div>
+      <div><dt>當天打卡</dt><dd>{punches.length ? punches.map((punch) => clock(punch.at, item.date)).join("、") : "沒有打卡"}</dd></div>
+      <div><dt>申請補打卡</dt><dd><Ends texts={requestedEnds({ shift: item.shift, inAt, outAt }, item.date)} separator="、" /></dd></div>
+      <div><dt>原因</dt><dd>{reason}</dd></div>
+    </dl>
+  )
+}
+
 /** The applicant's actions on a correction: withdraw it before anyone acted, or change and send again after a return. */
 export function CorrectionCaseActions({ detail, current, route, resubmitBlock }: {
-  detail: CorrectionCase
+  detail: CorrectionCase | OvertimeCorrectionCase
   current?: CorrectionShift
   route: CorrectionRoute | CorrectionFailure
   resubmitBlock?: string
@@ -520,19 +557,18 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
   const router = useRouter()
   const [moving, startMove] = useTransition()
   if (!detail.canWithdraw && !detail.canResubmit) return null
-  const { correction } = detail
   return (
     <div className={styles.actions}>
       <LoadingFeedback message={moving ? "正在開啟補打卡申請…" : undefined} />
       {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} onDone={() => startMove(() => router.refresh())} />}
       {detail.canResubmit && current && <CorrectionDialog item={current} route={route}
-        previous={{ ...correction, caseId: detail.caseId }}
+        previous={{ ...(detail.type === "punch_correction" ? detail.correction : { ...detail.correction, shift: current.shift }), caseId: detail.caseId }}
         onDone={(caseId) => startMove(() => router.push(`/corrections?case=${caseId}`))} />}
       {detail.canResubmit && !current && <>
         <Button className={buttons.basic} data-tone="primary" disabled focusableWhenDisabled aria-describedby="resubmit-block">
           <FilePen size={18} aria-hidden="true" /><span>修改後重新送出</span>
         </Button>
-        <p id="resubmit-block" className={styles.note}>{resubmitBlock ?? "這天已沒有可以補打卡的上班或下班。"}</p>
+        <p id="resubmit-block" className={styles.note}>{resubmitBlock ?? `${detail.type === "punch_correction" ? "這天" : "這件加班"}已沒有可以補打卡的上班或下班。`}</p>
       </>}
     </div>
   )
@@ -571,10 +607,10 @@ function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) 
   }
 
   let content: ReactNode
-  if (done) content = <Done title="已取回補打卡申請" text="申請的上下班已重新列入需補打卡的班次，可以修改後再申請。" />
+  if (done) content = <Done title="已取回補打卡申請" text="申請的上下班已重新列入需補打卡的清單，可以修改後再申請。" />
   else content = <>
     <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-    <DialogDescription className={draft.description}>取回後，申請的上下班會重新列入需補打卡的班次。</DialogDescription>
+    <DialogDescription className={draft.description}>取回後，申請的上下班會重新列入需補打卡的清單。</DialogDescription>
     <form className={draft.form} method="post" action="/api/corrections" onSubmit={send} aria-busy={sending}>
       <div className={draft.fields}>
         {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}

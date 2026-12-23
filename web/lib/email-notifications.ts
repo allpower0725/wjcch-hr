@@ -1,13 +1,14 @@
 import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
 import { cancelPeriods } from "./leave-cancellation"
 import { formatLeaveHours, leaveTypeLabels, longLeaveDates, longLeaveRangeLabel, type LeaveType } from "./leave-request"
+import { compensationLabels, formatMinutes, type Compensation } from "./overtime"
 import { profileSectionLabels, type ProfileSection } from "./profile-change"
-import { askedEnds, type CorrectionBreak } from "./punch-correction"
+import { askedEnds, askedOvertimeEnds, type CorrectionBreak } from "./punch-correction"
 import { rosterDateLabel } from "./roster-calendar"
 import { dayLabelText } from "./shift-swap"
 
 export type EmailItemKind = "punch_correction" | "leave" | "shift_swap" | "profile_change" | "roster_approve" | "roster_send"
-  | "leave_cancel" | "leave_confirm" | "swap_confirm" | "leave_cancel_confirm"
+  | "leave_cancel" | "leave_confirm" | "swap_confirm" | "leave_cancel_confirm" | "overtime" | "overtime_correction"
 
 /** One thing waiting on the recipient, as hr.email_dispatch_begin gives it. */
 export type EmailItem = {
@@ -41,15 +42,18 @@ const kindLabels: Record<EmailItemKind, string> = {
   leave_confirm: "代班待您確認",
   swap_confirm: "調班待您確認",
   leave_cancel_confirm: "銷假待您確認",
+  overtime: "加班申請待您簽核",
+  overtime_correction: "加班補打卡待您簽核",
 }
 /** The short name of each kind, as a card's label in the email and in 發信紀錄. */
 export const emailCardLabels: Record<EmailItemKind, string> = {
   punch_correction: "補打卡", leave: "請假", shift_swap: "調班", leave_cancel: "銷假", profile_change: "個人資料",
   roster_approve: "班表簽核", roster_send: "班表送出", leave_confirm: "代班確認", swap_confirm: "調班確認",
-  leave_cancel_confirm: "銷假確認",
+  leave_cancel_confirm: "銷假確認", overtime: "加班", overtime_correction: "加班補打卡",
 }
 const sections: { title: string; kinds: EmailItemKind[] }[] = [
-  { title: "待您簽核", kinds: ["punch_correction", "leave", "leave_cancel", "shift_swap", "profile_change", "roster_approve"] },
+  { title: "待您簽核", kinds: ["punch_correction", "overtime_correction", "leave", "leave_cancel", "shift_swap", "overtime", "profile_change",
+    "roster_approve"] },
   { title: "待您確認", kinds: ["leave_confirm", "swap_confirm", "leave_cancel_confirm"] },
   { title: "待您送出班表", kinds: ["roster_send"] },
 ]
@@ -101,6 +105,18 @@ function factsOf(item: EmailItem): string[] {
         breaks: details.breaks as CorrectionBreak[] | undefined }, date)
       return [...facts, ...asked.map(({ label, at }) => label.includes(" ") ? `補 ${label}卡 ${taipeiStamp(at).slice(11)}`
         : `補${label} ${taipeiStamp(at).slice(11)}`)]
+    }
+    case "overtime": {
+      const limits = [...(details.overDay === true ? ["單日 12 小時"] : []), ...(details.overMonth === true ? ["每月 46 小時"] : [])]
+      return [`時間：${rangeText(text(details.startsAt), text(details.endsAt))}`, `時數：${formatMinutes(Number(details.minutes) || 0)}`,
+        `換成：${compensationLabels[details.compensation as Compensation] ?? "未填"}`,
+        ...(details.late === true ? ["此為事後補申請"] : []), ...(limits.length ? [`超過上限：${limits.join("、")}`] : [])]
+    }
+    case "overtime_correction": {
+      const overtime = (details.overtime ?? {}) as { startsAt?: unknown; endsAt?: unknown }
+      const startsAt = text(overtime.startsAt)
+      return [`加班：${rangeText(startsAt, text(overtime.endsAt))}`,
+        ...askedOvertimeEnds({ inAt: text(details.inAt) || null, outAt: text(details.outAt) || null }, startsAt)]
     }
     case "leave": {
       const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`,

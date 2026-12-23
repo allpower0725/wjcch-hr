@@ -1,0 +1,160 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {
+  compensationLabels, defaultOvertimeStart, formatMinutes, newOvertimeForm, overtimeDateProblem, overtimeEnd, overtimePeriod, overtimeProblems, overtimeShiftLabel,
+  overtimeStateLabels, parseOvertimePost, resultGaps, resultText, usageWarnings, type OvertimeDay, type OvertimeResult, type OvertimeUsage,
+} from "./overtime"
+
+const usage = (values: Partial<OvertimeUsage>): OvertimeUsage => {
+  const all = { shiftMinutes: 480, dayMinutes: 600, monthMinutes: 600, dayLimit: 720, monthLimit: 2760, ...values }
+  return { ...all, overDay: all.dayMinutes > all.dayLimit, overMonth: all.monthMinutes > all.monthLimit }
+}
+const result = (values: Partial<OvertimeResult>): OvertimeResult => ({
+  state: "counted", minutes: 120, inAt: null, inCorrected: false, outAt: null, outCorrected: false,
+  earlyMinutes: 0, lateMinutes: 0, apply: [], pending: {}, ...values,
+})
+const starts = "2026-12-22T17:00:00+08:00"
+const ends = "2026-12-22T19:00:00+08:00"
+const day = (date: string, kind: "work" | "off", name: string, segments: [string, string][] = []): OvertimeDay =>
+  ({ date, kind, name, segments: segments.map(([start, end]) => ({ start: `${start}:00+08:00`, end: `${end}:00+08:00` })) })
+
+test("writes minutes as hours and minutes", () => {
+  assert.deepEqual([107, 120, 45, 0].map(formatMinutes), ["1 小時 47 分", "2 小時", "45 分", "0 分"])
+})
+
+test("an end at or before the start is on the next day", () => {
+  assert.deepEqual(overtimeEnd("2026-12-22", "17:00", "19:30"),
+    { startsAt: "2026-12-22T17:00", endsAt: "2026-12-22T19:30", nextDay: false })
+  assert.deepEqual(overtimeEnd("2026-12-22", "22:00", "02:00"),
+    { startsAt: "2026-12-22T22:00", endsAt: "2026-12-23T02:00", nextDay: true })
+  assert.deepEqual(overtimeEnd("2026-12-31", "08:00", "08:00"),
+    { startsAt: "2026-12-31T08:00", endsAt: "2027-01-01T08:00", nextDay: true })
+})
+
+test("names the time, marking an end on the next day", () => {
+  assert.equal(overtimePeriod(starts, ends), "12 月 22 日（二）17:00–19:00")
+  assert.equal(overtimePeriod("2026-12-22T14:00:00+00:00", "2026-12-22T18:00:00+00:00"), "12 月 22 日（二）22:00–次日 02:00")
+})
+
+test("warns only past the limits", () => {
+  assert.deepEqual(usageWarnings(usage({ dayMinutes: 720, monthMinutes: 2760 })), [])
+  assert.deepEqual(usageWarnings(usage({ dayMinutes: 725, monthMinutes: 2880 })),
+    ["當日工時將達 12 小時 5 分，超過 12 小時", "本月加班將達 48 小時，超過 46 小時"])
+})
+
+test("says what the punches came to", () => {
+  assert.deepEqual(resultText(result({ minutes: 107, outAt: "2026-12-22T18:47:00+08:00", apply: ["out"] }), starts, ends),
+    { label: "已認列 1 小時 47 分", tone: "ok", notes: ["下班打卡 18:47"] })
+  assert.deepEqual(resultText(result({ minutes: 0, outAt: "2026-12-22T17:02:00+08:00", apply: ["out"] }), starts, ends),
+    { label: "已認列 0 分", tone: "neutral", notes: ["下班打卡 17:02"] })
+  assert.deepEqual(resultText(result({ inAt: "2026-12-22T16:52:00+08:00", outAt: "2026-12-23T00:03:00+08:00", outCorrected: true }), starts, ends).notes,
+    ["上班打卡 16:52", "下班補打卡 次日 00:03"])
+  assert.deepEqual(resultText(result({}), starts, ends).notes, [])
+})
+
+test("points out time beyond what was approved", () => {
+  assert.deepEqual(resultText(result({ outAt: "2026-12-22T19:40:00+08:00", lateMinutes: 40 }), starts, ends).notes,
+    ["打卡到 19:40，超出核准時段 40 分鐘"])
+  assert.deepEqual(resultText(result({ inAt: "2026-12-22T16:30:00+08:00", earlyMinutes: 30 }), starts, ends).notes,
+    ["16:30 開始打卡，超出核准時段 30 分鐘"])
+})
+
+test("names the missing punches", () => {
+  assert.deepEqual(resultText(result({ state: "missing", minutes: 0, inAt: "2026-12-22T16:56:00+08:00", apply: ["out"] }), starts, ends),
+    { label: "缺下班卡", tone: "issue", notes: ["上班打卡 16:56，補打卡核准後重新認列"] })
+  assert.deepEqual(resultText(result({ state: "missing", minutes: 0, apply: ["in", "out"] }), starts, ends),
+    { label: "缺上下班卡", tone: "issue", notes: ["補打卡核准後重新認列"] })
+  assert.deepEqual(resultText(result({ state: "missing", minutes: 0, apply: ["out"], pending: { in: "8" } }), starts, ends),
+    { label: "缺上下班卡", tone: "issue", notes: ["補打卡簽核中"] })
+  assert.equal(resultText(result({ state: "missing", minutes: 0, outAt: ends, apply: ["in"] }), starts, ends).label, "缺上班卡")
+})
+
+test("says what is still ahead of the matching", () => {
+  assert.deepEqual(resultText(result({ state: "upcoming", minutes: 0 }), starts, ends), { label: "待加班", tone: "neutral", notes: [] })
+  assert.deepEqual(resultText(result({ state: "pending", minutes: 0 }), starts, ends),
+    { label: "比對中", tone: "notice", notes: ["加班結束 30 分鐘且打卡資料同步後認列"] })
+  assert.deepEqual(resultText(result({ state: "no_account", minutes: 0 }), starts, ends),
+    { label: "無法認列", tone: "notice", notes: ["未設定打卡帳號，無法認列"] })
+  assert.deepEqual(Object.values(overtimeStateLabels), ["待加班", "比對中", "已認列", "缺卡", "無法認列"])
+  assert.deepEqual(compensationLabels, { comp_leave: "補休", pay: "加班費" })
+})
+
+test("explains why less than what was asked for counts", () => {
+  assert.deepEqual(resultGaps(result({ minutes: 107, outAt: "2026-12-22T18:47:00+08:00" }), starts, ends),
+    ["下班打卡 18:47，早於申請的結束時間 13 分鐘"])
+  assert.deepEqual(resultGaps(result({ inAt: "2026-12-22T17:10:00+08:00", outAt: "2026-12-22T19:03:00+08:00" }), starts, ends),
+    ["上班打卡 17:10，晚於申請的開始時間 10 分鐘"])
+  assert.deepEqual(resultGaps(result({ outAt: "2026-12-22T19:40:00+08:00", lateMinutes: 40 }), starts, ends),
+    ["打卡到 19:40，超出申請時段 40 分鐘，超出的時間需另提申請"])
+  assert.deepEqual(resultGaps(result({ state: "missing", minutes: 0, apply: ["out"] }), starts, ends), ["缺下班卡，補打卡核准後重新認列"])
+  assert.deepEqual(resultGaps(result({ state: "no_account", minutes: 0 }), starts, ends), ["未設定打卡帳號，無法認列"])
+  assert.deepEqual(resultGaps(result({ outAt: "2026-12-22T19:03:00+08:00" }), starts, ends), [])
+})
+
+test("starts from the shift that ends on the day", () => {
+  const days = [
+    day("2026-12-21", "work", "大夜班 C", [["2026-12-21T22:00", "2026-12-22T06:00"]]),
+    day("2026-12-22", "off", "休假"),
+    day("2026-12-23", "work", "日班 A", [["2026-12-23T08:00", "2026-12-23T12:00"], ["2026-12-23T13:00", "2026-12-23T17:00"]]),
+    day("2026-12-24", "work", "大夜班 C", [["2026-12-24T22:00", "2026-12-25T06:00"]]),
+    day("2026-12-25", "work", "小夜班 B", [["2026-12-25T16:00", "2026-12-26T00:00"]]),
+    day("2026-12-27", "work", "日班", [["2026-12-27T08:00", "2026-12-27T17:03"]]),
+  ]
+  assert.equal(defaultOvertimeStart(days, "2026-12-23"), "17:00")
+  assert.equal(defaultOvertimeStart(days, "2026-12-22"), "06:00")
+  assert.equal(defaultOvertimeStart(days, "2026-12-24"), "")
+  assert.equal(defaultOvertimeStart(days, "2026-12-21"), "")
+  assert.equal(defaultOvertimeStart(days, "2026-12-27"), "")
+  assert.equal(defaultOvertimeStart(days, "2026-12-28"), "")
+})
+
+test("a new request starts at the end of the day's shift, for 補休", () => {
+  const days = [day("2026-12-23", "work", "日班", [["2026-12-23T08:00", "2026-12-23T17:00"]])]
+  assert.deepEqual(newOvertimeForm(days, "2026-12-23"), { date: "2026-12-23", start: "17:00", end: "", compensation: "comp_leave", reason: "" })
+  assert.deepEqual(newOvertimeForm(days), { date: null, start: "", end: "", compensation: "comp_leave", reason: "" })
+})
+
+test("says why a day cannot be asked for", () => {
+  const data = { today: "2027-01-10", startDate: "2027-01-01", exempt: false, days: [day("2027-01-04", "off", "休假"), day("2027-01-12", "off", "休假")] }
+  assert.equal(overtimeDateProblem("2027-01-04", data), undefined)
+  assert.equal(overtimeDateProblem("2027-01-12", data), undefined)
+  assert.equal(overtimeDateProblem("2026-12-31", data), "加班申請自 1 月 1 日起使用。")
+  assert.equal(overtimeDateProblem("2027-01-02", data), "只能補申請 7 天內的加班。")
+  assert.equal(overtimeDateProblem("2027-02-01", data), "這天沒有已生效的班表，不能申請加班。")
+  assert.equal(overtimeDateProblem("2027-01-12", { ...data, exempt: true, days: [] }), "免打卡人員請在加班結束後申請。")
+})
+
+test("names the shift of the day", () => {
+  assert.equal(overtimeShiftLabel(day("2026-12-22", "work", "日班 A", [["2026-12-22T08:00", "2026-12-22T12:00"], ["2026-12-22T13:00", "2026-12-22T17:00"]])),
+    "日班 A 08:00–12:00、13:00–17:00")
+  assert.equal(overtimeShiftLabel(day("2026-12-22", "work", "大夜班 C", [["2026-12-22T22:00", "2026-12-23T06:00"]])), "大夜班 C 22:00–次日 06:00")
+  assert.equal(overtimeShiftLabel(day("2026-12-26", "off", "休假")), "休假")
+  assert.equal(overtimeShiftLabel({ date: "2026-12-26", kind: "off", name: null, segments: null }), "休假")
+})
+
+test("asks for each field that is still empty", () => {
+  const values = { date: "2026-12-22", start: "17:00", end: "19:00", compensation: "pay" as const, reason: "月底盤點" }
+  assert.deepEqual(overtimeProblems(values), {})
+  assert.deepEqual(overtimeProblems({ date: null, start: "17:", end: "", compensation: null, reason: " 　\n" }), {
+    date: "請選擇加班日期。", start: "請選擇開始時間。", end: "請選擇結束時間。", compensation: "請選擇補休或加班費。", reason: "請填寫加班原因。",
+  })
+  assert.deepEqual(overtimeProblems({ ...values, reason: "字".repeat(200) }), {})
+  assert.deepEqual(overtimeProblems({ ...values, reason: "字".repeat(201) }), { reason: "加班原因最多 200 字。" })
+})
+
+test("passes on only well-formed requests", () => {
+  const times = { startsAt: "2026-12-22T17:00", endsAt: "2026-12-22T19:05" }
+  const submit = { action: "overtimeSubmit", ...times, compensation: "comp_leave", reason: "協助急診支援" }
+  assert.deepEqual(parseOvertimePost({ ...submit, reason: " 協助急診支援\n" }), submit)
+  assert.deepEqual(parseOvertimePost({ ...submit, previousCaseId: "12" }), { ...submit, previousCaseId: "12" })
+  assert.deepEqual(parseOvertimePost({ action: "overtimeQuote", ...times }), { action: "overtimeQuote", ...times })
+  assert.deepEqual(parseOvertimePost({ action: "overtimeWithdraw", caseId: "12" }), { action: "overtimeWithdraw", caseId: "12" })
+  for (const wrong of [
+    null, [], "overtimeSubmit", { action: "overtimes", month: "2026-12" },
+    { ...submit, startsAt: "2026-12-22T17:02" }, { ...submit, endsAt: "2026-12-22T24:00" }, { ...submit, endsAt: "2026-02-30T19:00" },
+    { ...submit, endsAt: undefined }, { ...submit, extra: 1 }, { ...submit, compensation: "cash" }, { ...submit, compensation: undefined },
+    { ...submit, reason: " 　\n" }, { ...submit, reason: "字".repeat(201) }, { ...submit, reason: undefined }, { ...submit, previousCaseId: "x" },
+    { action: "overtimeQuote", ...times, reason: "月底盤點" }, { action: "overtimeQuote", ...times, endsAt: "2026-12-22T19:01" },
+    { action: "overtimeWithdraw", caseId: "x" }, { action: "overtimeWithdraw", caseId: "12", extra: 1 },
+  ]) assert.equal(parseOvertimePost(wrong), null, JSON.stringify(wrong))
+})

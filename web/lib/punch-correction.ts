@@ -2,6 +2,7 @@ import {
   clock, endpointLabel, pointLabel, pointSide, shiftPoints, type AttendanceEndpoint, type AttendancePunch, type AttendanceShift,
   type PointKey, type Tone,
 } from "./attendance"
+import { minutesBetween, overtimeDate, type OvertimeResult } from "./overtime"
 import { approvalCaseId, isHospitalAction, type ApprovalEvent, type ApprovalStep, type HospitalAction, type HospitalRecipient } from "./roster-approval"
 import { validRosterDate } from "./roster-draft"
 
@@ -10,9 +11,13 @@ export type CorrectionEnd = PointKey
 export type CorrectionStatus = "submitted" | "approved" | "returned" | "rejected" | "withdrawn"
 export type CorrectionFailure = { status: number; error: string }
 
-/** A shift with an end that can still be corrected; pending maps an end to the case being approved for it. */
+/**
+ * A shift with an end that can still be corrected; pending maps an end to the case being approved for it. overtimeCaseId:
+ * it is approved overtime instead, as overtimeCorrection makes it.
+ */
 export type CorrectionShift = {
   date: string
+  overtimeCaseId?: string
   shift: AttendanceShift
   apply: CorrectionEnd[]
   pending: Partial<Record<CorrectionEnd, string>>
@@ -39,6 +44,16 @@ export type CorrectionApplication = CorrectionTimes & {
   blockReason: string | null
 }
 
+/** Approved overtime of the month with an end that can still be corrected or a correction being approved. */
+export type OvertimeCorrectionItem = { caseId: string; date: string; startsAt: string; endsAt: string; result: OvertimeResult }
+
+/** One of the employee's corrections of overtime in the month, newest first. */
+export type OvertimeCorrectionApplication = Omit<CorrectionApplication, "shift" | "breaks"> & {
+  overtimeCaseId: string
+  startsAt: string
+  endsAt: string
+}
+
 export type CorrectionMonth = {
   month: string
   today: string
@@ -48,6 +63,8 @@ export type CorrectionMonth = {
   exempt: boolean
   shifts: CorrectionShift[]
   applications: CorrectionApplication[]
+  overtime?: OvertimeCorrectionItem[]
+  overtimeApplications?: OvertimeCorrectionApplication[]
 }
 
 /** The route a correction sent now would take. */
@@ -88,6 +105,18 @@ export type CorrectionCase = {
   correction: CorrectionRequestBody
 }
 
+/** What was asked for overtime: what it came to when it was sent, that day's punches, the corrected times and why. */
+export type OvertimeCorrectionBody = {
+  date: string
+  overtime: { caseId: string; startsAt: string; endsAt: string; minutes: number }
+  result: OvertimeResult
+  punches: { at: string }[]
+  inAt: string | null
+  outAt: string | null
+  reason: string
+}
+export type OvertimeCorrectionCase = Omit<CorrectionCase, "type" | "correction"> & { type: "overtime_correction"; correction: OvertimeCorrectionBody }
+
 /** A correction as a card in 主管簽核. */
 export type CorrectionCard = CorrectionTimes & {
   caseId: string
@@ -101,11 +130,15 @@ export type CorrectionCard = CorrectionTimes & {
   blockReason: string | null
 }
 
+/** A correction of overtime as a card in 主管簽核, listed with those of shifts. */
+export type OvertimeCorrectionCard = Omit<CorrectionCard, "shift" | "breaks"> & { overtime: { startsAt: string; endsAt: string } }
+export const isOvertimeCard = (card: CorrectionCard | OvertimeCorrectionCard): card is OvertimeCorrectionCard => "overtime" in card
+
 type PostedBreak = { no: number; outAt?: string; inAt?: string }
 type PostedTimes = { inAt?: string; outAt?: string; breaks?: PostedBreak[] }
 
 export type CorrectionPost =
-  | { action: "correctionSubmit"; date: string; reason: string; previousCaseId?: string } & PostedTimes
+  | { action: "correctionSubmit"; date: string; overtimeCaseId?: string; reason: string; previousCaseId?: string } & PostedTimes
   | { action: "correctionWithdraw"; caseId: string }
 
 export type CorrectionRequest = CorrectionPost
@@ -113,10 +146,10 @@ export type CorrectionRequest = CorrectionPost
   | { action: "correctionRoute" }
   | { action: "correctionCase"; caseId: string }
 
-export type ApprovalInbox = { waiting: CorrectionCard[]; notices: CorrectionCard[]; recent: CorrectionCard[] }
+export type ApprovalInbox = Record<"waiting" | "notices" | "recent", (CorrectionCard | OvertimeCorrectionCard)[]>
 
 export type ApprovalCaseRequest =
-  | { action: "approvalInbox"; type: "punch_correction" | "profile_change" | "leave" }
+  | { action: "approvalInbox"; type: "punch_correction" | "profile_change" | "leave" | "overtime" }
   | { action: "approvalCase"; caseId: string }
   | { action: "approvalReview"; caseId: string; decision: "approve" | "return" | "reject"; position: number; reason: string;
       hospitalAction?: HospitalAction }
@@ -208,12 +241,14 @@ export type CorrectionInput = { ends: Partial<Record<CorrectionEnd, { on: boolea
 export type CorrectionProblems = Partial<Record<"ends" | CorrectionEnd | "reason", string>>
 
 /** What is wrong with the form as filled so far, by field; the database checks everything again. */
-export function correctionProblems(input: CorrectionInput, { date, shift }: Pick<CorrectionShift, "date" | "shift">, now: Date) {
+export function correctionProblems(input: CorrectionInput, { date, shift, overtimeCaseId }: Pick<CorrectionShift, "date" | "shift" | "overtimeCaseId">,
+  now: Date) {
   const problems: CorrectionProblems = {}
   const ticked = shiftPoints(shift, date).filter(({ key }) => input.ends[key]?.on)
   if (!ticked.length) problems.ends = "請選擇要補打卡的上班或下班。"
   const bounds = correctionBounds(shift)
   const split = Boolean(shift.breaks?.length)
+  const noun = overtimeCaseId ? "加班" : "班次"
   const resolved: { key: CorrectionEnd; label: string; at: number }[] = []
   for (const { key, label } of ticked) {
     const time = input.ends[key]?.time
@@ -225,7 +260,8 @@ export function correctionProblems(input: CorrectionInput, { date, shift }: Pick
     if (!value) {
       const range = bounds[key]
       problems[key] = split && range ? `${label}時間要在 ${clock(range.min, date)} 到 ${clock(range.max, date)} 之間。`
-        : key === "in" ? "上班時間要在班次開始前 2 小時到班次結束之間。" : "下班時間要在班次開始後到班次結束後 4 小時之間。"
+        : key === "in" ? `上班時間要在${noun}開始前 2 小時到${noun}結束之間。`
+          : `下班時間要在${noun}開始後到${noun}結束後 4 小時之間。`
       continue
     }
     resolved.push({ key, label, at: Date.parse(`${value}:00+08:00`) })
@@ -245,9 +281,43 @@ export function correctionProblems(input: CorrectionInput, { date, shift }: Pick
   return problems
 }
 
+/**
+ * Approved overtime as the form takes a shift, on the day it starts: an end after the start or before the end of the time
+ * approved is late or early.
+ */
+export function overtimeCorrection({ caseId, startsAt, endsAt, result }: OvertimeCorrectionItem): CorrectionShift {
+  const { inAt, inCorrected, outAt, outCorrected, apply, pending } = result
+  const judge = (at: string | null, late: "late" | "early", minutes: number, corrected: boolean): AttendanceEndpoint =>
+    !at ? { state: "missing" } : { state: minutes > 0 ? late : "ok", at, ...(minutes > 0 && { minutes }), ...(corrected && { corrected }) }
+  return {
+    date: overtimeDate(startsAt), overtimeCaseId: caseId, apply, pending,
+    shift: {
+      kind: "work", name: "加班", segments: [{ start: startsAt, end: endsAt }], start: startsAt, end: endsAt, phase: "closed",
+      in: judge(inAt, "late", inAt ? minutesBetween(startsAt, inAt) : 0, inCorrected),
+      out: judge(outAt, "early", outAt ? minutesBetween(outAt, endsAt) : 0, outCorrected),
+    },
+  }
+}
+
+/** The ends the form lists: every end of a shift, and those of overtime that need a punch of their own. */
+export function correctionPoints({ date, shift, overtimeCaseId, apply, pending }: CorrectionShift) {
+  const points = shiftPoints(shift, date)
+  return overtimeCaseId ? points.filter(({ key, point }) => apply.includes(key) || pending[key] || point.at) : points
+}
+
+/** 18:47，早於核准時段 13 分鐘, 缺卡, 18:47 補打卡: how one end of overtime stands against the time approved. */
+function overtimePoint({ state, at, minutes, corrected }: AttendanceEndpoint, date: string) {
+  if (!at) return "缺卡"
+  const time = clock(at, date) + (corrected ? " 補打卡" : "")
+  return state === "late" ? `${time}，晚於核准時段 ${minutes} 分鐘` : state === "early" ? `${time}，早於核准時段 ${minutes} 分鐘` : time
+}
+
 /** What each end of a listed shift needs: its problem while it can be corrected, or that a correction is pending. */
-export function correctionEnds({ date, shift, apply, pending }: CorrectionShift) {
+export function correctionEnds({ date, shift, overtimeCaseId, apply, pending }: CorrectionShift) {
   return shiftPoints(shift, date).flatMap(({ key, label, point }): { end: CorrectionEnd; label: string; tone: Tone }[] => {
+    if (apply.includes(key) && overtimeCaseId) {
+      return [{ end: key, label: point.at ? `${label} ${overtimePoint(point, date)}` : `缺${label}卡`, tone: "issue" }]
+    }
     if (apply.includes(key)) return [{ end: key, label: label + endpointLabel(point), tone: "issue" }]
     if (pending[key]) return [{ end: key, label: `${label}補打卡簽核中`, tone: "notice" }]
     return []
@@ -258,6 +328,16 @@ export function correctionEnds({ date, shift, apply, pending }: CorrectionShift)
 export function judgedPoint(point: AttendanceEndpoint, workDate: string) {
   const at = point.at ? clock(point.at, workDate) + " " : ""
   return at + (point.corrected ? "補打卡" : endpointLabel(point))
+}
+
+/** How an end the form lists was judged. */
+export const judgedEnd = ({ overtimeCaseId, date }: CorrectionShift, point: AttendanceEndpoint) =>
+  overtimeCaseId ? overtimePoint(point, date) : judgedPoint(point, date)
+
+/** 補上班 16:58, 補下班 次日 02:10: the times a correction of overtime asks for. */
+export function askedOvertimeEnds({ inAt, outAt }: { inAt: string | null; outAt: string | null }, startsAt: string) {
+  const time = (at: string) => clock(at, overtimeDate(startsAt))
+  return [...(inAt ? [`補上班 ${time(inAt)}`] : []), ...(outAt ? [`補下班 ${time(outAt)}`] : [])]
 }
 
 /** Each end with its text: 上班 07:06, or 上班：07:06 and 12:00 下班：12:01 where some of the labels hold a time themselves. */
@@ -344,17 +424,19 @@ export function parseCorrectionPost(value: unknown): CorrectionPost | null {
   if (body.action === "correctionWithdraw") {
     return allowed(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "correctionWithdraw", caseId: body.caseId } : null
   }
-  if (body.action !== "correctionSubmit" || !allowed(body, ["action", "date", "inAt", "outAt", "breaks", "reason", "previousCaseId"])) return null
-  const { date, inAt, outAt, reason, previousCaseId } = body
+  if (body.action !== "correctionSubmit" || !allowed(body, ["action", "date", "overtimeCaseId", "inAt", "outAt", "breaks", "reason",
+    "previousCaseId"])) return null
+  const { date, overtimeCaseId, inAt, outAt, reason, previousCaseId } = body
   if (!validRosterDate(date) || typeof reason !== "string") return null
   if ((inAt !== undefined && !correctionStamp(inAt)) || (outAt !== undefined && !correctionStamp(outAt))) return null
   const breaks = body.breaks === undefined ? undefined : parsePostedBreaks(body.breaks)
   if (breaks === null || (inAt === undefined && outAt === undefined && !breaks)) return null
+  if (overtimeCaseId !== undefined && (!approvalCaseId(overtimeCaseId) || breaks)) return null
   if (previousCaseId !== undefined && !approvalCaseId(previousCaseId)) return null
   const trimmed = trimCorrectionReason(reason)
   if (!trimmed || Array.from(trimmed).length > correctionReasonLimit) return null
   return {
-    action: "correctionSubmit", date,
+    action: "correctionSubmit", date, ...(overtimeCaseId !== undefined && { overtimeCaseId }),
     ...(inAt !== undefined && { inAt }), ...(outAt !== undefined && { outAt }), ...(breaks && { breaks }),
     reason: trimmed,
     ...(previousCaseId !== undefined && { previousCaseId }),

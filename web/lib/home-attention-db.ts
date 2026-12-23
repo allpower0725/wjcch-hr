@@ -15,7 +15,7 @@ export type CalendarSeenResult = { seen: true } | { status: number; error: strin
 const signedOut = { status: 401, error: "請重新登入。" }
 
 /** How many cases of a kind wait on the viewer, as 主管簽核's tab counts them; null when they cannot be read. */
-async function waiting(mode: RosterMode, type: "punch_correction" | "leave" | "profile_change") {
+async function waiting(mode: RosterMode, type: "punch_correction" | "leave" | "overtime" | "profile_change") {
   const inbox = await approvalCases<Inbox>(mode, { action: "approvalInbox", type }).catch(() => null)
   return inbox && !("error" in inbox) && Array.isArray(inbox.waiting) ? inbox.waiting.length : null
 }
@@ -27,20 +27,21 @@ async function waiting(mode: RosterMode, type: "punch_correction" | "leave" | "p
 async function approvals(mode: RosterMode, employeeNo: string): Promise<HomeAttention> {
   // The roster months waiting come with any month's list; the page opens on next month when none is asked for.
   const month = offsetMonth(taipeiDate().slice(0, 7), 1)
-  const [index, corrections, leave, profile] = await Promise.all([
+  const [index, corrections, leave, overtime, profile] = await Promise.all([
     rosterApproval<ReviewIndex>(mode, { action: "reviewUnits", month }, employeeNo).catch(() => null),
     waiting(mode, "punch_correction"),
     waiting(mode, "leave"),
+    waiting(mode, "overtime"),
     waiting(mode, "profile_change"),
   ])
   if (!index || "error" in index || !index.canOpen) return {}
-  const count = approvalsAttention({ roster: index.waitingMonths, corrections, leave, profile })
+  const count = approvalsAttention({ roster: index.waitingMonths, corrections, leave, overtime, profile })
   return count === null ? {} : { approvals: count }
 }
 
 /**
- * The other cards' counts for the actual sign-in, in one query. Without personal, 補打卡, 請假/調班 and 班表編輯 are left
- * to the identity switch.
+ * The other cards' counts for the actual sign-in, in one query. Without personal, 補打卡, 請假/調班, 加班申請 and
+ * 班表編輯 are left to the identity switch.
  */
 async function signedIn(mode: RosterMode, personal: boolean): Promise<HomeAttention> {
   const hash = await rosterSessionHash(mode)
@@ -53,14 +54,14 @@ async function signedIn(mode: RosterMode, personal: boolean): Promise<HomeAttent
   return parseHomeAttention(row?.body)
 }
 
-/** The switched person's 補打卡, 請假/調班 and 班表編輯; nothing once the switch has ended. */
+/** The switched person's 補打卡, 請假/調班, 加班申請 and 班表編輯; nothing once the switch has ended. */
 async function switched(mode: RosterMode, switchHash: Buffer): Promise<HomeAttention> {
   return pickSwitched(parseHomeAttention(await rosterSwitchRequest<unknown>(mode, { action: "homeAttention" }, switchHash)))
 }
 
 /**
- * 關注標籤 for the home page cards. 補打卡, 請假/調班, 班表編輯 and 主管簽核 follow an identity switch as their pages do; 個人資料,
- * 全院行事曆 and the administrator cards follow the actual sign-in. A card is left out when its part fails.
+ * 關注標籤 for the home page cards. 補打卡, 請假/調班, 加班申請, 班表編輯 and 主管簽核 follow an identity switch as their pages do;
+ * 個人資料, 全院行事曆 and the administrator cards follow the actual sign-in. A card is left out when its part fails.
  */
 export async function readHomeAttention(mode: RosterMode, employeeNo: string): Promise<HomeAttention> {
   const switchHash = await rosterSwitchHash(mode)

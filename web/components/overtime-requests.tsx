@@ -1,0 +1,590 @@
+"use client"
+
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
+import { useGSAP } from "@gsap/react"
+import gsap from "gsap"
+import { Button } from "@ui-sdk/react/button"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
+import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
+import { Textarea } from "@ui-sdk/react/textarea"
+import { ChevronLeft, ChevronRight, CircleAlert, Eye, FilePen, Fingerprint, LoaderCircle, Send, Timer, Undo2, X } from "lucide-react"
+import { rosterIdentityHeader } from "../lib/admin-identity"
+import { clock, dayLabel, monthLabel } from "../lib/attendance"
+import type { OvertimeAttention } from "../lib/attention-items"
+import {
+  compensationLabels, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateProblem, overtimeEnd, overtimePeriod,
+  overtimeProblems, overtimeReasonLimit, overtimeShiftLabel, resultText, type Compensation, type OvertimeApplication, type OvertimeCase,
+  type OvertimeDay, type OvertimeFailure, type OvertimeForm, type OvertimeMonth, type OvertimePost, type OvertimeQuote, type OvertimeRoute,
+} from "../lib/overtime"
+import { correctionStatusLabels, correctionStatusTones, taipeiClock, trimCorrectionReason } from "../lib/punch-correction"
+import { offsetMonth } from "../lib/roster-calendar"
+import { useRosterIdentity } from "./admin-identity-controls"
+import { AttentionItem, AttentionList } from "./attention-items"
+import { EmptyDayArt } from "./calendar-art"
+import { Choice } from "./leave-requests"
+import { LoadingFeedback, PortalLink } from "./loading-state"
+import { OvertimeArt } from "./overtime-art"
+import { CompensationBadge, UsageMeter, UsageMeters, UsageNotice } from "./overtime-content"
+import { Done, RoutePreview } from "./punch-corrections"
+import { TimePart } from "./shift-segment-fields"
+import buttons from "./action-button.module.css"
+import shared from "./line-binding-admin.module.css"
+import draft from "./roster-draft.module.css"
+import panel from "./roster-workspace.module.css"
+import look from "./punch-corrections.module.css"
+import wait from "./leave-requests.module.css"
+import styles from "./overtime.module.css"
+
+gsap.registerPlugin(useGSAP)
+
+const unavailable = "無法確認加班申請是否已處理，請重新載入查看後再試。"
+const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"))
+const minutes = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0"))
+const compensations = ["comp_leave", "pay"] as const satisfies readonly Compensation[]
+
+let lastShown: { month: string; from?: string; at: number } | undefined
+
+/** 1 or -1 when the month was just turned forward or back, so the list slides in from that side; 0 on first load. */
+function slideDirection(month: string) {
+  const now = performance.now()
+  if (lastShown?.month !== month) lastShown = { month, from: lastShown?.month, at: now }
+  const { from, at } = lastShown
+  if (!from || now - at > 1500) return 0
+  return month > from ? 1 : -1
+}
+
+/** Throws only when the request was given up for a newer one. */
+async function postOvertime<T>(body: OvertimePost, identity: string, signal?: AbortSignal): Promise<T | { error: string }> {
+  try {
+    const response = await fetch("/api/overtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [rosterIdentityHeader]: identity },
+      body: JSON.stringify(body),
+      signal,
+    })
+    const result = await response.json().catch(() => null)
+    signal?.throwIfAborted()
+    if (!response.ok || !result) return { error: result?.error || unavailable }
+    return result
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return { error: unavailable }
+  }
+}
+
+/**
+ * One month of 加班申請 for the signed-in employee or the person an administrator switched to: what the approved overtime
+ * came to, how much of the month's limit is used, and the requests, with returned ones that can be sent again first.
+ */
+export function OvertimeRequests({ data, route, attention, date }: {
+  data: OvertimeMonth
+  route: OvertimeRoute | OvertimeFailure
+  attention: OvertimeAttention[]
+  /** The day 打卡紀錄 asked for: the dialog opens on it, or the page says why it cannot be asked for. */
+  date?: string
+}) {
+  const { month, firstMonth, lastMonth, hasAccount, exempt, summary, applications } = data
+  const router = useRouter()
+  const root = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLElement>(null)
+  const [refreshing, startRefresh] = useTransition()
+  const problem = date && overtimeDateProblem(date, data)
+  const previous = offsetMonth(month, -1)
+  const next = offsetMonth(month, 1)
+
+  useGSAP(() => {
+    const direction = slideDirection(month)
+    const media = gsap.matchMedia(root)
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      if (direction) {
+        gsap.from(list.current, { xPercent: 6 * direction, opacity: 0, duration: 0.38, ease: "power2.out", clearProps: "transform,opacity" })
+      }
+      gsap.from("[data-stat]", { y: 8, opacity: 0, duration: 0.34, stagger: 0.07, ease: "power2.out", clearProps: "transform,opacity" })
+      gsap.from("[data-overtime-art]", {
+        scale: 0.88, opacity: 0, duration: 0.5, ease: "back.out(1.7)", transformOrigin: "50% 60%", clearProps: "transform,opacity",
+      })
+    })
+    return () => media.revert()
+  }, { scope: root, dependencies: [month] })
+
+  return (
+    <div ref={root} className={`${look.layout} ${styles.area}`}>
+      <LoadingFeedback message={refreshing ? "正在更新加班申請…" : undefined} />
+      <div className={styles.toolbar}>
+        <div className={styles.monthNav}>
+          <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
+          <h2 className={styles.month}>{monthLabel(month)}</h2>
+          <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
+        </div>
+        <div className={styles.create}>
+          <OvertimeDialog days={data.days} exempt={exempt} route={route} date={problem ? undefined : date}
+            initiallyOpen={Boolean(date && !problem)} onDone={() => startRefresh(() => router.refresh())} />
+        </div>
+      </div>
+
+      {date && problem && <p className="notice info">{dayLabel(date)}：{problem}</p>}
+      {exempt ? <p className="notice info">您不需打卡，請在加班結束後申請，核准後以核准時段認列。</p>
+        : !hasAccount && <p className="notice error">尚未設定打卡帳號，核准後無法認列加班時數，請洽系統管理者。</p>}
+
+      <AttentionList>{attention.map((item) => <ReturnedItem key={item.caseId} item={item} />)}</AttentionList>
+
+      <section className={`${panel.panel} ${look.hero}`} aria-label="本月加班摘要">
+        <div className={look.heroText}>
+          <p className={styles.label} data-stat>本月認列</p>
+          <p className={styles.total} data-stat><BigMinutes minutes={summary.countedMinutes} /></p>
+          <p className={styles.split} data-stat>
+            <span>補休 {formatMinutes(summary.compMinutes)}</span> · <span>加班費 {formatMinutes(summary.payMinutes)}</span></p>
+          <div data-stat>
+            <UsageMeter label="計入每月上限（含簽核中）" minutes={summary.limitMinutes} limit={summary.monthLimit}
+              over={summary.limitMinutes > summary.monthLimit} />
+          </div>
+        </div>
+        <OvertimeArt className={look.art} />
+      </section>
+
+      <section ref={list} className={`${panel.panel} ${look.section}`} aria-labelledby="overtime-applications">
+        <div className={look.heading}>
+          <h2 id="overtime-applications" className={look.title}>我的申請</h2>
+          <span className={panel.count}>{applications.length} 件</span>
+        </div>
+        {applications.length === 0
+          ? <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>這個月還沒有加班申請。</p></div>
+          : <ul className={look.items}>{applications.map((item) => <ApplicationItem key={item.caseId} item={item} today={data.today} />)}</ul>}
+      </section>
+    </div>
+  )
+}
+
+function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: "上個月" | "下個月" }) {
+  const Icon = label === "上個月" ? ChevronLeft : ChevronRight
+  const icon = <Icon size={20} aria-hidden="true" />
+  return enabled
+    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={`/overtime?month=${month}`} />}>{icon}</Button>
+    : <Button className={draft.navButton} aria-label={label} disabled>{icon}</Button>
+}
+
+/** 12 小時 47 分 with large figures; 0 小時 without any. */
+function BigMinutes({ minutes: total }: { minutes: number }) {
+  const whole = Math.floor(total / 60)
+  const rest = total % 60
+  return <>
+    {(whole > 0 || rest === 0) && <><span className={look.big}>{whole}</span> 小時</>}
+    {whole > 0 && rest > 0 && " "}
+    {rest > 0 && <><span className={look.big}>{rest}</span> 分</>}
+  </>
+}
+
+/** Returned overtime that can still be sent again, opened where it can be changed. */
+function ReturnedItem({ item }: { item: OvertimeAttention }) {
+  const title = overtimePeriod(item.startsAt, item.endsAt)
+  return (
+    <AttentionItem icon={Timer} title={title} badges={[{ label: "已退回", tone: "issue" }]} tags={<CompensationBadge value={item.compensation} />}
+      reason={item.reason}
+      action={
+        <Button className={buttons.basic} data-tone="primary" aria-label={`修改後重新送出，${title}的加班`}
+          render={<PortalLink href={`/overtime?case=${item.caseId}`} />}>
+          <FilePen size={18} aria-hidden="true" /><span>修改後重新送出</span>
+        </Button>
+      } />
+  )
+}
+
+function ApplicationItem({ item, today }: { item: OvertimeApplication; today: string }) {
+  const { startsAt, endsAt, status, result } = item
+  const title = overtimePeriod(startsAt, endsAt)
+  const counted = status === "approved" && result ? resultText(result, startsAt, endsAt) : undefined
+  const badge = counted ?? { label: correctionStatusLabels[status], tone: correctionStatusTones[status], notes: [] }
+  const meta = [`申請 ${formatMinutes(item.minutes)}`, ...(status === "submitted" && item.assignee ? [`目前簽核人 ${item.assignee}`] : []),
+    ...badge.notes]
+  // 補打卡 takes this month and the last.
+  const correctable = result?.state === "missing" && result.apply.length > 0 && item.workDate >= offsetMonth(today.slice(0, 7), -1)
+  return (
+    <li className={look.item} data-tone={result?.state === "missing" ? "issue" : undefined}>
+      <span className={look.itemIcon}><Timer size={20} aria-hidden="true" /></span>
+      <div className={look.itemBody}>
+        <h3 className={look.itemTitle}>{title}</h3>
+        <ul className={look.badges}>
+          <li className={look.badge} data-tone={badge.tone}>{badge.label}</li>
+          <CompensationBadge value={item.compensation} />
+          {item.late && <li className={look.badge} data-tone="neutral">事後補申請</li>}
+        </ul>
+        <p className={look.itemMeta}>{meta.join(" · ")}</p>
+        {item.blockReason && status === "submitted" && <p className={look.warning}>{item.blockReason}</p>}
+      </div>
+      <div className={`${look.itemAction} ${styles.actions}`}>
+        {correctable && <Button className={buttons.basic} data-tone="neutral" aria-label={`補打卡，${title}的加班`}
+          render={<PortalLink href={`/corrections?month=${item.workDate.slice(0, 7)}&overtime=${item.caseId}`} />}>
+          <Fingerprint size={18} aria-hidden="true" /><span>補打卡</span>
+        </Button>}
+        <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}的加班申請`}
+          render={<PortalLink href={`/overtime?case=${item.caseId}`} />}>
+          <Eye size={18} aria-hidden="true" /><span>查看</span>
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+type Previous = { caseId: string; startsAt: string; endsAt: string; compensation: Compensation; reason: string }
+
+/** The application dialog, opened from 新增申請, or 修改後重新送出 when previous is a returned case. */
+export function OvertimeDialog({ days, exempt, route, date, initiallyOpen, previous, onDone }: {
+  days: OvertimeDay[]
+  exempt?: boolean
+  route: OvertimeRoute | OvertimeFailure
+  date?: string
+  initiallyOpen?: boolean
+  previous?: Previous
+  onDone(caseId: string): void
+}) {
+  const [open, setOpen] = useState(Boolean(initiallyOpen))
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState<{ caseId: string; text: string }>()
+  const [formKey, setFormKey] = useState(0)
+  const Icon = previous ? FilePen : Timer
+
+  function close() {
+    setOpen(false)
+    setFormKey((key) => key + 1)
+    if (sent) {
+      setSent(undefined)
+      onDone(sent.caseId)
+    }
+  }
+
+  return (
+    <Dialog open={open} presentation="auto" dismissible={!sending} onOpenChange={(next) => {
+      if (sending) return
+      if (next) setOpen(true)
+      else close()
+    }}>
+      <LoadingFeedback message={sending ? "正在送出加班申請…" : undefined} />
+      <DialogTrigger render={<Button />} className={buttons.basic} data-tone="primary">
+        <Icon size={18} aria-hidden="true" /><span>{previous ? "修改後重新送出" : "新增申請"}</span>
+      </DialogTrigger>
+      <DialogContent className={`${draft.dialog} ${look.dialog} ${styles.dialog}`}>
+        <div className={draft.dialogStack}>
+          {sent ? <Done title={previous ? "已重新送出加班申請" : "已送出加班申請"} text={sent.text} /> : <>
+            <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "申請加班"}</DialogTitle>
+            <DialogDescription className={draft.description}>
+              {exempt ? "核准後以核准時段認列時數。" : "核准後依打卡認列時數。"}補休時數先累積，使用功能開放後即可請假。
+            </DialogDescription>
+            <RequestForm key={formKey} days={days} route={route} date={date} previous={previous} sending={sending} setSending={setSending}
+              onSent={(caseId, text) => setSent({ caseId, text })} />
+          </>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The latest answer for a time; key is the time and the returned case it was asked for. */
+type Quoted = { key: string; quote?: OvertimeQuote; error?: string }
+
+function RequestForm({ days, route, date, previous, sending, setSending, onSent }: {
+  days: OvertimeDay[]
+  route: OvertimeRoute | OvertimeFailure
+  date?: string
+  previous?: Previous
+  sending: boolean
+  setSending(value: boolean): void
+  onSent(caseId: string, text: string): void
+}) {
+  const identity = useRosterIdentity()
+  const id = useId()
+  const [initial] = useState<OvertimeForm>(() => previous
+    ? { date: overtimeDate(previous.startsAt), start: taipeiClock(previous.startsAt), end: taipeiClock(previous.endsAt),
+      compensation: previous.compensation, reason: previous.reason }
+    : newOvertimeForm(days, date))
+  const [values, setValues] = useState(initial)
+  const [touched, setTouched] = useState<Partial<Record<keyof OvertimeForm, boolean>>>({})
+  const [attempted, setAttempted] = useState(false)
+  const [error, setError] = useState("")
+  const [quoted, setQuoted] = useState<Quoted>()
+  const fields = useRef<HTMLDivElement>(null)
+  const formError = useRef<HTMLParagraphElement>(null)
+
+  const day = days.find((item) => item.date === values.date)
+  // A returned request keeps its day, which may no longer be among those a new one can take.
+  const dates = previous ? [initial.date ?? ""] : days.map((item) => item.date)
+  const problems = overtimeProblems(values)
+  const shown = (key: keyof OvertimeForm) => (attempted || touched[key]) ? problems[key] : undefined
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial)
+  const times = values.date && isOvertimeTime(values.start) && isOvertimeTime(values.end)
+    ? overtimeEnd(values.date, values.start, values.end) : undefined
+  const startsAt = times?.startsAt ?? ""
+  const endsAt = times?.endsAt ?? ""
+  const previousCaseId = previous?.caseId
+  const key = times ? `${startsAt}|${endsAt}` : ""
+  // The figures of the last time stay, dimmed, until those of the new one arrive; only its own answer can stop it.
+  const current = quoted?.key === key ? quoted : undefined
+  const quote = times ? (current ?? quoted)?.quote : undefined
+  const stop = current?.quote?.problem ?? undefined
+  const late = times && Date.parse(`${startsAt}:00+08:00`) <= Date.now()
+
+  // What the time comes to and whether it can be sent, worked out by the database once the choices settle.
+  useEffect(() => {
+    if (!key) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const result = await postOvertime<OvertimeQuote>({
+          action: "overtimeQuote", startsAt, endsAt, ...(previousCaseId && { previousCaseId }),
+        }, identity, controller.signal)
+        setQuoted("error" in result ? { key, error: result.error } : { key, quote: result })
+      } catch {
+        // A newer time replaced this one.
+      }
+    }, 300)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [key, startsAt, endsAt, previousCaseId, identity])
+
+  function change(next: Partial<OvertimeForm>, touch?: keyof OvertimeForm) {
+    setValues((now) => ({ ...now, ...next }))
+    if (touch) setTouched((now) => ({ ...now, [touch]: true }))
+    setError("")
+  }
+
+  // A start still as the last day set it follows the shift of the new day.
+  function chooseDate(next: string | null) {
+    if (!next) return
+    const untouched = values.start === (values.date ? defaultOvertimeStart(days, values.date) : "")
+    change({ date: next, ...(untouched && { start: defaultOvertimeStart(days, next) }) }, "date")
+  }
+
+  function chooseTime(field: "start" | "end", value: string) {
+    change({ [field]: value }, isOvertimeTime(value) ? field : undefined)
+  }
+
+  function focusFirstProblem() {
+    requestAnimationFrame(() => {
+      fields.current?.querySelector<HTMLElement>("[data-problem] :is(button, textarea, [data-slot='radio'])")?.focus()
+    })
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (sending || stop) return
+    setAttempted(true)
+    setError("")
+    if (Object.keys(problems).length || !values.compensation || !times) {
+      focusFirstProblem()
+      return
+    }
+    setSending(true)
+    const result = await postOvertime<{ caseId: string }>({
+      action: "overtimeSubmit", startsAt, endsAt, compensation: values.compensation, reason: trimCorrectionReason(values.reason),
+      ...(previousCaseId && { previousCaseId }),
+    }, identity)
+    setSending(false)
+    if ("error" in result || !result.caseId) {
+      setError("error" in result ? result.error : unavailable)
+      requestAnimationFrame(() => formError.current?.focus())
+      return
+    }
+    const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
+    onSent(result.caseId, `${overtimePeriod(`${startsAt}:00+08:00`, `${endsAt}:00+08:00`)}的加班已送出`
+      + `${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+  }
+
+  return (
+    <form className={draft.form} method="post" action="/api/overtime" onSubmit={send} noValidate aria-busy={sending}>
+      <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
+        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
+          <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        <Field name="date" invalid={shown("date") ? true : undefined} className={`${shared.field} ${styles.problem}`}
+          data-problem={shown("date") ? "" : undefined}>
+          <FieldLabel className={panel.label}>加班日期{star}</FieldLabel>
+          <Choice label="加班日期" items={dates.map((value) => ({ value, label: dayLabel(value) }))} value={values.date} className={styles.date}
+            placeholder={dates.length ? "請選擇日期" : "目前沒有已生效的班表"} onChange={chooseDate} />
+          {day && <p className={styles.shift}>{overtimeShiftLabel(day)}</p>}
+          <Problem text={shown("date")} />
+        </Field>
+        <div className={shared.field}>
+          <div className={styles.times}>
+            <TimeField name="start" label="開始時間" value={values.start} problem={shown("start")} onChange={(value) => chooseTime("start", value)} />
+            <TimeField name="end" label="結束時間" value={values.end} problem={shown("end")} onChange={(value) => chooseTime("end", value)} />
+          </div>
+          {times && <p className={styles.sum}>
+            共 <strong>{formatMinutes(Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000))}</strong>
+            {times.nextDay && <span className={look.badge} data-tone="notice">到次日 {values.end}</span>}
+            {late && <span className={look.badge} data-tone="neutral">事後補申請</span>}
+          </p>}
+        </div>
+        <div id={`${id}-stop`} className={look.status} role="status">
+          {stop && <div className={styles.notice} data-tone="stop"><CircleAlert size={18} aria-hidden="true" /><p>{stop}</p></div>}
+          {current?.error && <p className={look.warning}>{current.error}</p>}
+        </div>
+        <Field name="compensation" invalid={shown("compensation") ? true : undefined} className={shared.field}
+          data-problem={shown("compensation") ? "" : undefined}>
+          <FieldLabel className={panel.label}>換成{star}</FieldLabel>
+          <RadioGroup className={`${shared.radioGroup} ${styles.choices}`} value={values.compensation} required
+            data-problem={shown("compensation") ? "" : undefined}
+            onValueChange={(next) => { if (next === "comp_leave" || next === "pay") change({ compensation: next }, "compensation") }}>
+            {compensations.map((value) => <label className={shared.radioOption} key={value}>
+              <Radio value={value}><RadioIndicator /></Radio><span className={shared.optionText}>{compensationLabels[value]}</span>
+            </label>)}
+          </RadioGroup>
+          <Problem text={shown("compensation")} />
+        </Field>
+        <Field name="reason" invalid={shown("reason") ? true : undefined} className={shared.field}
+          data-problem={shown("reason") ? "" : undefined}>
+          <FieldLabel className={panel.label}>加班原因{star}</FieldLabel>
+          <Textarea className={`${draft.note} ${shared.textarea}`} rows={2} autoResize required value={values.reason}
+            placeholder={`例如協助急診支援、月底盤點，最多 ${overtimeReasonLimit} 字`} enterKeyHint="enter"
+            onBlur={() => setTouched((now) => ({ ...now, reason: true }))}
+            onChange={(event) => {
+              const reason = event.target.value
+              change({ reason }, trimCorrectionReason(reason) ? "reason" : undefined)
+            }} />
+          <Problem text={shown("reason")} />
+        </Field>
+        {quote?.usage ? <UsageMeters usage={quote.usage} stale={!current}>
+          {quote.workDate && quote.workDate !== values.date && <p>這段加班計入 {dayLabel(quote.workDate)}的工時。</p>}
+        </UsageMeters> : times && !current && <p className={wait.quoteWait}>
+          <LoaderCircle className={wait.spin} size={16} aria-hidden="true" />正在計算工時…</p>}
+        <div className={look.status} role="status">
+          {current && !stop && <UsageNotice usage={current.quote?.usage ?? null}>仍可送出，主管簽核時也會看到這項提醒。</UsageNotice>}
+        </div>
+        <RoutePreview route={route} />
+      </div>
+      <div className={shared.formActions}>
+        <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>
+          <X size={18} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
+        </DialogClose>
+        <Button type="submit" className={buttons.basic} data-tone="primary" disabled={sending || Boolean(stop)} focusableWhenDisabled
+          aria-describedby={stop ? `${id}-stop` : undefined}>
+          <Send size={18} aria-hidden="true" /><span>{previous ? "重新送出" : "送出申請"}</span>
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+const star = <span className="required-mark" aria-hidden="true">*</span>
+
+const Problem = ({ text }: { text?: string }) => text
+  ? <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{text}</FieldError> : null
+
+/** Hours 00–23 and minutes on the 5 minutes; picking an hour first sets the minutes to 00. */
+function TimeField({ name, label, value, problem, onChange }: {
+  name: "start" | "end"
+  label: string
+  value: string
+  problem?: string
+  onChange(value: string): void
+}) {
+  const id = useId()
+  const [hour = "", minute = ""] = value.split(":")
+  const issueId = problem ? `${id}-error` : undefined
+  return (
+    <div className={`${draft.timeGroup} ${styles.problem}`} role="group" aria-labelledby={`${id}-label`} data-problem={problem ? "" : undefined}>
+      <span id={`${id}-label`} className={panel.label}>{label}{star}</span>
+      <div className={draft.timeParts}>
+        <TimePart label={`${label}，小時`} name={`${name}-hour`} placeholder="時" value={hour} options={hours} issueId={issueId}
+          onChange={(next) => onChange(`${next}:${minute || "00"}`)} />
+        <span aria-hidden="true">:</span>
+        <TimePart label={`${label}，分鐘`} name={`${name}-minute`} placeholder="分" value={minute} options={minutes} issueId={issueId}
+          onChange={(next) => onChange(`${hour}:${next}`)} />
+      </div>
+      {problem && <p id={issueId} className={shared.error}><CircleAlert size={16} aria-hidden="true" />{problem}</p>}
+    </div>
+  )
+}
+
+/** The applicant's actions on a request: withdraw it before anyone acted, or change and send again after a return. */
+export function OvertimeCaseActions({ detail, days, exempt, route }: {
+  detail: OvertimeCase
+  days: OvertimeDay[]
+  exempt?: boolean
+  route: OvertimeRoute | OvertimeFailure
+}) {
+  const router = useRouter()
+  const [moving, startMove] = useTransition()
+  if (!detail.canWithdraw && !detail.canResubmit) return null
+  const { startsAt, endsAt, compensation, reason, workDate, shift } = detail.overtime
+  const known = days.some((day) => day.date === workDate) || !shift ? days : [...days, { ...shift, date: workDate }]
+  return (
+    <div className={look.actions}>
+      <LoadingFeedback message={moving ? "正在開啟加班申請…" : undefined} />
+      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} onDone={() => startMove(() => router.refresh())} />}
+      {detail.canResubmit && <OvertimeDialog days={known} exempt={exempt} route={route}
+        previous={{ caseId: detail.caseId, startsAt, endsAt, compensation, reason }}
+        onDone={(caseId) => startMove(() => router.push(`/overtime?case=${caseId}`))} />}
+    </div>
+  )
+}
+
+function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) {
+  const identity = useRosterIdentity()
+  const [open, setOpen] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState("")
+  const formError = useRef<HTMLParagraphElement>(null)
+  const safe = useRef<HTMLButtonElement>(null)
+
+  function close() {
+    setOpen(false)
+    setError("")
+    if (done) {
+      setDone(false)
+      onDone()
+    }
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (sending) return
+    setSending(true)
+    const result = await postOvertime<object>({ action: "overtimeWithdraw", caseId }, identity)
+    setSending(false)
+    if ("error" in result) {
+      setError(result.error)
+      requestAnimationFrame(() => formError.current?.focus())
+      return
+    }
+    setDone(true)
+  }
+
+  let content: ReactNode
+  if (done) content = <Done title="已取回加班申請" text="這段時間可以修改後重新申請。" />
+  else content = <>
+    <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
+    <DialogDescription className={draft.description}>取回後這件申請不再簽核，這段時間可以重新申請。</DialogDescription>
+    <form className={draft.form} method="post" action="/api/overtime" onSubmit={send} aria-busy={sending}>
+      <div className={draft.fields}>
+        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+      </div>
+      <div className={shared.formActions}>
+        <DialogClose ref={safe} render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>
+          <X size={18} aria-hidden="true" /><span>取消</span>
+        </DialogClose>
+        <Button type="submit" className={buttons.basic} data-tone="neutral" disabled={sending} focusableWhenDisabled>
+          <Undo2 size={18} aria-hidden="true" /><span>確認取回</span>
+        </Button>
+      </div>
+    </form>
+  </>
+
+  return (
+    <Dialog open={open} presentation="auto" dismissible={!sending} onOpenChange={(next) => {
+      if (sending) return
+      if (next) setOpen(true)
+      else close()
+    }}>
+      <LoadingFeedback message={sending ? "正在取回加班申請…" : undefined} />
+      <DialogTrigger render={<Button />} className={buttons.basic} data-tone="neutral">
+        <Undo2 size={18} aria-hidden="true" /><span>取回</span>
+      </DialogTrigger>
+      <DialogContent className={draft.dialog} initialFocus={() => safe.current}>
+        <div className={draft.dialogStack}>{content}</div>
+      </DialogContent>
+    </Dialog>
+  )
+}

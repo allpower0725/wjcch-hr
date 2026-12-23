@@ -1,5 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
+import { overtimeStartText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
 import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
@@ -67,8 +68,24 @@ function leaveName(leave: NonNullable<ShiftLeave["approved"]>) {
 
 export type PunchRole = "in" | "out" | "extra"
 export type AttendancePunch = { at: string; role: PunchRole }
-/** longLeave: approved 長假 over a day without a work shift; a work shift carries it as its leave. */
-export type AttendanceDay = { date: string; shift?: AttendanceShift; punches: AttendancePunch[]; longLeave?: LongLeave }
+/**
+ * longLeave: approved 長假 over a day without a work shift; a work shift carries it as its leave, and longLeaveShift says it
+ * lies within 長假.
+ */
+export type AttendanceDay = { date: string; shift?: AttendanceShift; punches: AttendancePunch[]; longLeave?: LongLeave
+  longLeaveShift?: boolean }
+
+/** Overtime being approved, or approved with what it comes to; date is the day it counts towards. */
+export type AttendanceOvertime = {
+  caseId: string
+  date: string
+  startsAt: string
+  endsAt: string
+  minutes: number
+  compensation: Compensation
+  status: "submitted" | "approved"
+  result: OvertimeResult | null
+}
 
 export type MyAttendance = {
   month: string
@@ -82,6 +99,9 @@ export type MyAttendance = {
   days: AttendanceDay[]
   /** The employee's approved 長假 in the month. */
   longLeaves?: LongLeave[]
+  overtime?: AttendanceOvertime[]
+  /** The first day overtime can be asked for. */
+  overtimeFrom?: string
 }
 
 /** The month's days with 長假 marked on those without a work shift, adding the days that had nothing to show. */
@@ -91,7 +111,8 @@ export function withLongLeaves(days: AttendanceDay[], leaves: LongLeave[] | unde
   for (const leave of leaves) {
     for (let date = leave.first; date <= leave.last; date = offsetDate(date, 1)) {
       const day = byDate.get(date) ?? { date, punches: [] }
-      if (day.shift?.kind !== "work") byDate.set(date, { ...day, longLeave: longLeaveOn(leaves, leave.employeeId, date) })
+      byDate.set(date, day.shift?.kind === "work" ? { ...day, longLeaveShift: true }
+        : { ...day, longLeave: longLeaveOn(leaves, leave.employeeId, date) })
     }
   }
   return [...byDate.values()].sort((first, second) => first.date.localeCompare(second.date))
@@ -311,7 +332,10 @@ function shiftSummary(shift: AttendanceShift, workDate: string, name: string, ex
     label + endpointLabel(point) + (point.corrected ? "（補打卡）" : ""))].join("，")
 }
 
-export type AttendanceAction = "correction" | "leave"
+export type AttendanceAction = "correction" | "leave" | "overtime"
+
+/** Whether the days of a month come from an effective roster; one without says nothing of any day. */
+export const isRostered = (days: AttendanceDay[]) => days.some(({ shift }) => shift)
 
 /** The first day 補打卡 accepts: the first of last month. */
 function correctionStart(today: string) {
@@ -330,10 +354,12 @@ function leaveStart(today: string) {
  * Why each request cannot be made for a day, or null when it can. A punch correction: within this and last month, for a
  * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
  * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
- * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on.
+ * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on. Overtime on any day of one but
+ * 長假, from 7 days back on and not before overtimeFrom; staff who need not punch ask for it afterwards. rostered: the month
+ * has an effective roster, in which a day left blank is a day off.
  */
-export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean):
-  Record<AttendanceAction, string | null> {
+export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean, overtimeFrom?: string,
+  rostered = isRostered([day])): Record<AttendanceAction, string | null> {
   const shift = day.shift
   const correction = (() => {
     if (!shift || shift.kind === "off") return "這天沒有上班班次，不需補打卡。"
@@ -355,7 +381,22 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
   })()
   const leave = day.longLeave ? "這天已核准長假。" : !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
     : day.date < leaveStart(today) ? "只能補申請 7 天內的請假。" : null
-  return { correction, leave }
+  const overtime = overtimeFrom && day.date < overtimeFrom ? overtimeStartText(overtimeFrom)
+    : day.date < overtimeWindow(today) ? "只能補申請 7 天內的加班。"
+      : day.longLeave || day.longLeaveShift ? "長假期間不能申請加班。"
+        : !rostered ? "這個月的班表尚未生效。"
+          : exempt && day.date > today ? "免打卡人員請在加班結束後申請。" : null
+  return { correction, leave, overtime }
+}
+
+/** What the month's approved overtime comes to so far. */
+export const overtimeMinutes = (items: AttendanceOvertime[] | undefined) =>
+  (items ?? []).reduce((total, { result }) => total + (result?.state === "counted" ? result.minutes : 0), 0)
+
+/** The first overtime of a day with an end 補打卡 can be asked for or is being approved for. */
+export function correctableOvertime(items: AttendanceOvertime[], today: string) {
+  return items.find(({ date, result }) => date >= correctionStart(today) && result
+    && (result.apply.length > 0 || result.pending.in !== undefined || result.pending.out !== undefined))?.caseId
 }
 
 /** The last day of a month: 2026-02 → 2026-02-28. */

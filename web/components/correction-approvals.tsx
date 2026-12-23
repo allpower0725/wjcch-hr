@@ -1,13 +1,14 @@
-import { ClipboardCheck, Fingerprint } from "lucide-react"
+import { ClipboardCheck, Fingerprint, Timer } from "lucide-react"
 import { dayLabel, shiftName } from "../lib/attendance"
+import { overtimeDate, overtimePeriod } from "../lib/overtime"
 import {
-  askedEnds, correctionStatusLabels, correctionStatusTones, endsText, requestedEnds, type ApprovalInbox, type CorrectionCard,
-  type CorrectionCase,
+  askedEnds, askedOvertimeEnds, correctionStatusLabels, correctionStatusTones, endsText, isOvertimeCard, requestedEnds,
+  type ApprovalInbox, type CorrectionCase, type OvertimeCorrectionCase,
 } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList } from "./approval-card-list"
-import { CorrectionContent, Ends } from "./punch-corrections"
+import { CorrectionContent, Ends, OvertimeCorrectionContent } from "./punch-corrections"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
@@ -20,8 +21,13 @@ const descriptions = {
   return: "退回後，申請人可以修改後重新送出，申請的上下班也會重新列入需補打卡的班次。",
   reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
 }
+const overtimeDescriptions = {
+  approve: "核准本關後送到下一關；所有必要簽核完成時補打卡生效，加班依補打卡時間重新認列。",
+  return: "退回後，申請人可以修改後重新送出，這件加班也會重新列入需補打卡的清單。",
+  reject: descriptions.reject,
+}
 
-/** 主管簽核's punch corrections: the cases waiting on the viewer, the notices delivered and what they handled lately. */
+/** 主管簽核's punch corrections, of shifts and of overtime: the cases waiting on the viewer, the notices delivered and what they handled lately. */
 export function CorrectionApprovals({ inbox }: { inbox: ApprovalInbox }) {
   return <>
     <CardList id="corrections-waiting" title="待我簽核" cards={inbox.waiting} empty="目前沒有待您簽核的補打卡。" />
@@ -30,15 +36,20 @@ export function CorrectionApprovals({ inbox }: { inbox: ApprovalInbox }) {
   </>
 }
 
-function CardList({ id, title, cards, empty, status }: { id: string; title: string; cards: CorrectionCard[]; empty: string; status?: boolean }) {
+function CardList({ id, title, cards, empty, status }: { id: string; title: string; cards: ApprovalInbox["waiting"]; empty: string; status?: boolean }) {
   return <ApprovalCardList id={id} title={title} empty={empty} items={cards.map((card) => ({
     key: card.caseId,
     href: `/approvals?type=corrections&case=${card.caseId}`,
-    Icon: status ? ClipboardCheck : Fingerprint,
+    Icon: status ? ClipboardCheck : isOvertimeCard(card) ? Timer : Fingerprint,
     title: `${card.applicant} ${card.employeeNo} · ${card.unit}`,
-    badges: status ? [{ label: correctionStatusLabels[card.status], tone: correctionStatusTones[card.status] }] : undefined,
+    badges: [
+      ...(status ? [{ label: correctionStatusLabels[card.status], tone: correctionStatusTones[card.status] }] : []),
+      ...(isOvertimeCard(card) ? [{ label: "加班" }] : []),
+    ],
     meta: [
-      <>{dayLabel(card.date)} {shiftName(card.shift)} · <Ends texts={requestedEnds(card, card.date)} separator="、" /></>,
+      isOvertimeCard(card)
+        ? <>{overtimePeriod(card.overtime.startsAt, card.overtime.endsAt)} · <Ends texts={askedOvertimeEnds(card, card.overtime.startsAt)} separator="、" /></>
+        : <>{dayLabel(card.date)} {shiftName(card.shift)} · <Ends texts={requestedEnds(card, card.date)} separator="、" /></>,
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
     warning: card.status === "submitted" ? card.blockReason : null,
@@ -46,15 +57,20 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
 }
 
 /** One punch correction as someone on its route sees it, with the review actions when it is their turn. */
-export function CorrectionReviewCase({ detail }: { detail: CorrectionCase }) {
-  const { caseId, position, correction, applicant } = detail
-  const subject = `${applicant.name} ${dayLabel(correction.date)}的${endsText(askedEnds(correction, correction.date).map(({ label }) => label))}補打卡`
+export function CorrectionReviewCase({ detail }: { detail: CorrectionCase | OvertimeCorrectionCase }) {
+  const { caseId, position, applicant } = detail
+  const overtime = detail.type === "overtime_correction"
+  const texts = overtime ? overtimeDescriptions : descriptions
+  const about = overtime ? `${dayLabel(overtimeDate(detail.correction.overtime.startsAt))}加班` : dayLabel(detail.correction.date)
+  const ends = overtime ? [...(detail.correction.inAt ? ["上班"] : []), ...(detail.correction.outAt ? ["下班"] : [])]
+    : askedEnds(detail.correction, detail.correction.date).map(({ label }) => label)
+  const subject = `${applicant.name} ${about}的${endsText(ends)}補打卡`
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="correction-review-title">
       <div className={styles.heading}>
-        <h2 className={styles.title} id="correction-review-title">{applicant.name}的補打卡申請</h2>
+        <h2 className={styles.title} id="correction-review-title">{applicant.name}的{overtime && "加班"}補打卡申請</h2>
         <span className={styles.badge} data-tone={correctionStatusTones[detail.status]}>{correctionStatusLabels[detail.status]}</span>
       </div>
       <p className={styles.note}>{applicant.name} {applicant.employeeNo} · {applicant.unit}
@@ -64,17 +80,17 @@ export function CorrectionReviewCase({ detail }: { detail: CorrectionCase }) {
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
-          description={descriptions.approve} needsHospitalAction={detail.needsHospitalAction}
+          description={texts.approve} needsHospitalAction={detail.needsHospitalAction}
           hospitalRecipient={detail.hospitalRecipient} subject={subject} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
-          description={descriptions.return} subject={subject} />}
+          description={texts.return} subject={subject} />}
         {detail.canReject && <ApprovalAction request={review("reject")} endpoint="/api/approvals" noun={noun} outlined
-          description={descriptions.reject} subject={subject} />}
+          description={texts.reject} subject={subject} />}
       </div>}
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="correction-review-content">
       <h2 className={styles.title} id="correction-review-content">申請內容</h2>
-      <CorrectionContent correction={correction} />
+      {overtime ? <OvertimeCorrectionContent correction={detail.correction} /> : <CorrectionContent correction={detail.correction} />}
     </section>
     <section className={`${panel.panel} ${approval.stack}`} aria-labelledby="correction-review-steps">
       <h2 className={styles.title} id="correction-review-steps">簽核關卡</h2>

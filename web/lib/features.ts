@@ -20,6 +20,10 @@ export const leaveFeature = {
   slug: "leave", title: "請假/調班", description: "申請請假、查看特休餘額與簽核進度", icon: "calendarMinus", group: "personal",
 } as const
 
+export const overtimeFeature = {
+  slug: "overtime", title: "加班申請", description: "申請加班、查看認列時數與簽核進度", icon: "timer", group: "personal",
+} as const
+
 export const rosterFeature = {
   slug: "roster", title: "班表編輯", description: "查看與編輯班表、送出簽核", icon: "calendar", group: "personal",
 } as const
@@ -80,6 +84,7 @@ export const features = [
   attendanceFeature,
   correctionFeature,
   leaveFeature,
+  overtimeFeature,
   rosterFeature,
   { slug: "requests", title: "我的申請", description: "查看補簽、請假與調班進度", icon: "clipboard", group: "personal" },
   profileFeature,

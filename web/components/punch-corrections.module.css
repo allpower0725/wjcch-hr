@@ -4,8 +4,9 @@
   min-inline-size: 0;
 }
 
-/* Month heading: what is left to correct and what is being approved, with the page's picture beside them. */
-.hero {
+/* Month heading: what is left to correct and what is being approved, with the page's picture beside them. Doubled so the
+   tint behind the picture stays whichever stylesheet comes first. */
+.hero.hero {
   container: corrections-hero / inline-size;
   position: relative;
   display: grid;

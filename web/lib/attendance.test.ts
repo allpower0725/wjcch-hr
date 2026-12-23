@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue,
-  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay,
+  correctableOvertime, isRostered, overtimeMinutes,
+  initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay, type AttendanceOvertime,
   type AttendanceShift, type ShiftBreak } from "./attendance"
 
 const work = (changes: Partial<AttendanceShift> = {}): AttendanceShift => ({
@@ -119,7 +120,7 @@ test("requests open only where they make sense", () => {
   const today = "2026-12-10"
   const blocked = (target: AttendanceDay, exempt = false, account = true) => dayActions(target, today, exempt, account)
   const missing = day(work({ out: { state: "missing" } }))
-  assert.deepEqual(blocked(missing), { correction: null, leave: null })
+  assert.deepEqual(blocked(missing), { correction: null, leave: null, overtime: null })
   assert.equal(blocked(day(work())).correction, "上下班打卡都正常，不需補打卡。")
   assert.equal(blocked(day(work({ in: { state: "late", at: "x", minutes: 5 } }))).correction, null)
   assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction,
@@ -129,11 +130,58 @@ test("requests open only where they make sense", () => {
   assert.equal(blocked(missing, true).correction, "您不需打卡，不需補打卡。")
   assert.equal(blocked(missing, false, false).correction, "尚未設定打卡帳號，請洽系統管理者。")
   const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }), "2026-12-11")
-  assert.deepEqual(blocked(ahead), { correction: "班次結束 30 分鐘後才能申請。", leave: null })
+  assert.deepEqual(blocked(ahead), { correction: "班次結束 30 分鐘後才能申請。", leave: null, overtime: null })
   assert.deepEqual(blocked(day({ kind: "off" }, "2026-12-12")),
-    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天是休假，不需請假。" })
+    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天是休假，不需請假。", overtime: null })
   assert.deepEqual(blocked({ date: "2026-12-12", punches: [] }),
-    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天沒有已生效的班表。" })
+    { correction: "這天沒有上班班次，不需補打卡。", leave: "這天沒有已生效的班表。", overtime: "這個月的班表尚未生效。" })
+})
+
+test("overtime opens from 7 days back on, on any day of an effective roster but 長假", () => {
+  const today = "2027-01-10"
+  const overtime = (target: AttendanceDay, exempt = false, from = "2027-01-01") => dayActions(target, today, exempt, true, from).overtime
+  assert.equal(overtime(day(work(), "2027-01-03")), null)
+  assert.equal(overtime(day(work(), "2027-01-02")), "只能補申請 7 天內的加班。")
+  assert.equal(overtime(day({ kind: "off" }, "2027-01-09")), null)
+  assert.equal(overtime(day({ kind: "off" }, "2027-01-20")), null)
+  assert.equal(overtime({ date: "2027-02-01", punches: [] }), "這個月的班表尚未生效。")
+  // A day left blank in a month with an effective roster is a day off, whether or not anyone punched.
+  const blank = { date: "2027-01-09", punches: [] }
+  assert.equal(isRostered([blank]), false)
+  assert.equal(isRostered([blank, day({ kind: "off" }, "2027-01-20")]), true)
+  assert.equal(dayActions(blank, today, false, true, "2027-01-01", true).overtime, null)
+  assert.equal(dayActions({ ...blank, date: "2027-01-02" }, today, false, true, "2027-01-01", true).overtime, "只能補申請 7 天內的加班。")
+  assert.equal(dayActions({ ...blank, date: "2027-01-11" }, today, true, true, "2027-01-01", true).overtime, "免打卡人員請在加班結束後申請。")
+  assert.equal(overtime(day(work(), "2026-12-31")), "加班申請自 1 月 1 日起使用。")
+  assert.equal(overtime(day(work(), "2027-01-11"), true), "免打卡人員請在加班結束後申請。")
+  assert.equal(overtime(day(work(), "2027-01-10"), true), null)
+  const leaves = [{ employeeId: 1, first: "2027-01-08", last: "2027-01-09", type: "maternity" as const }]
+  const [onShift, offDay] = withLongLeaves([day(onLeave(), "2027-01-08"), day({ kind: "off" }, "2027-01-09")], leaves)
+  assert.equal(overtime(onShift), "長假期間不能申請加班。")
+  assert.equal(overtime(offDay), "長假期間不能申請加班。")
+})
+
+const overtimeItem = (caseId: string, status: "submitted" | "approved", result: Partial<NonNullable<AttendanceOvertime["result"]>> | null): AttendanceOvertime => ({
+  caseId, date: "2026-12-22", startsAt: "2026-12-22T17:00:00+08:00", endsAt: "2026-12-22T19:00:00+08:00", minutes: 120,
+  compensation: "comp_leave", status,
+  result: result && { state: "counted", minutes: 107, inAt: null, inCorrected: false, outAt: null, outCorrected: false, earlyMinutes: 0,
+    lateMinutes: 0, apply: [], pending: {}, ...result },
+})
+
+test("the month's overtime adds up what counts", () => {
+  assert.equal(overtimeMinutes(undefined), 0)
+  assert.equal(overtimeMinutes([overtimeItem("1", "approved", {}), overtimeItem("2", "submitted", null),
+    overtimeItem("3", "approved", { state: "missing", minutes: 0 }), overtimeItem("4", "approved", { state: "upcoming", minutes: 60 }),
+    overtimeItem("5", "approved", { minutes: 180 })]), 287)
+})
+
+test("overtime missing a punch opens 補打卡 within this and last month", () => {
+  const today = "2026-12-23"
+  const missing = overtimeItem("3", "approved", { state: "missing", apply: ["out"] })
+  assert.equal(correctableOvertime([overtimeItem("1", "approved", {}), missing], today), "3")
+  assert.equal(correctableOvertime([overtimeItem("1", "approved", { pending: { out: "9" } })], today), "1")
+  assert.equal(correctableOvertime([overtimeItem("1", "approved", {}), overtimeItem("2", "submitted", null)], today), undefined)
+  assert.equal(correctableOvertime([{ ...missing, date: "2026-10-31" }], today), undefined)
 })
 
 test("punch corrections open within the period, for a late clock-in at once and for pending cases", () => {

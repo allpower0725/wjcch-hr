@@ -152,7 +152,7 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 ## Email 通知
 
-每小時檢查一次輪到誰處理的事項，以 Gmail 寄信通知。通知對象包括各類簽核的主管、請假代班、調班與銷假的確認人，以及可送出單位班表的主管。收件地址取自員工資料的電子郵件，沒有留信箱的人不寄。同一件事同一人只寄一次，失敗最多重試 3 次。每人每次合併成一封信，逐件說明事項並附開啟連結，頁尾附首頁連結與 QR Code。判定規則與資料表見 `add_email_notifications` migration。
+每小時檢查一次輪到誰處理的事項，以 Gmail 寄信通知。通知對象包括各類簽核的主管、請假代班、調班與銷假的確認人，以及可送出單位班表的主管。加班申請與加班的補打卡以「加班申請待您簽核」「加班補打卡待您簽核」通知，信中不放加班原因。收件地址取自員工資料的電子郵件，沒有留信箱的人不寄。同一件事同一人只寄一次，失敗最多重試 3 次。每人每次合併成一封信，逐件說明事項並附開啟連結，頁尾附首頁連結與 QR Code。判定規則與資料表見 `add_email_notifications` migration。
 
 `web/vercel.json` 的 Vercel Schedules 排程 `email-notifications` 每小時以 GET 呼叫 `/api/cron/email-notifications`，只在 Production 執行。Vercel Production 需設定以下伺服器端變數，值不得寫入程式或紀錄：
 

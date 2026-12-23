@@ -62,10 +62,12 @@ export function AttentionList({ title = "待處理事項", unit = "件", childre
 }
 
 /** One thing that waits: what it is, why it is listed, and the button that deals with it. */
-export function AttentionItem({ icon: Icon, title, badges, meta, reason, action, children }: {
+export function AttentionItem({ icon: Icon, title, badges, tags, meta, reason, action, children }: {
   icon: LucideIcon
   title: string
   badges: { label: string; tone: Tone }[]
+  /** List items shown after the badges, such as what overtime is exchanged for. */
+  tags?: ReactNode
   meta?: ReactNode
   /** Why a returned request came back. */
   reason?: string | null
@@ -80,6 +82,7 @@ export function AttentionItem({ icon: Icon, title, badges, meta, reason, action,
         <h3 className={look.itemTitle}>{title}</h3>
         <ul className={look.badges}>
           {badges.map((badge) => <li key={badge.label} className={look.badge} data-tone={badge.tone}>{badge.label}</li>)}
+          {tags}
         </ul>
         {meta && <p className={look.itemMeta}>{meta}</p>}
         {reason && <p className={styles.reason}>退回原因：{reason}</p>}

@@ -5,29 +5,30 @@ import { rosterWaitingTotal, type WaitingMonth } from "./roster-approval"
  * count, or with 0, shows no label.
  */
 export const attentionSlugs = [
-  "approvals", "profile", "corrections", "leave", "roster", "calendar", "admin/punch-roster", "admin/email-log",
+  "approvals", "profile", "corrections", "leave", "overtime", "roster", "calendar", "admin/punch-roster", "admin/email-log",
 ] as const
 export type AttentionSlug = (typeof attentionSlugs)[number]
 export type HomeAttention = Partial<Record<AttentionSlug, number>>
 
 /** The cards an administrator's identity switch counts for the person switched to; the rest follow the actual sign-in. */
-export const switchedSlugs = ["corrections", "leave", "roster"] as const satisfies readonly AttentionSlug[]
+export const switchedSlugs = ["corrections", "leave", "overtime", "roster"] as const satisfies readonly AttentionSlug[]
 
-/** What 主管簽核's four tabs count; null for a part that could not be read. */
+/** What 主管簽核's five tabs count; null for a part that could not be read. */
 export type ApprovalsParts = {
   roster: WaitingMonth[] | null
   corrections: number | null
   leave: number | null
+  overtime: number | null
   profile: number | null
 }
 
 /**
- * 主管簽核's count: the 班表, 補打卡, 請假/調班 and 個人資料 tabs added up, as the page shows them. When any part could not be
- * read, there is no count rather than a smaller one.
+ * 主管簽核's count: the 班表, 補打卡, 請假/調班, 加班 and 個人資料 tabs added up, as the page shows them. When any part could
+ * not be read, there is no count rather than a smaller one.
  */
-export function approvalsAttention({ roster, corrections, leave, profile }: ApprovalsParts): number | null {
-  if (roster === null || corrections === null || leave === null || profile === null) return null
-  return rosterWaitingTotal(roster) + corrections + leave + profile
+export function approvalsAttention({ roster, corrections, leave, overtime, profile }: ApprovalsParts): number | null {
+  if (roster === null || corrections === null || leave === null || overtime === null || profile === null) return null
+  return rosterWaitingTotal(roster) + corrections + leave + overtime + profile
 }
 
 /** The counts as the server sent them: only known cards with a whole, non-negative number. */
