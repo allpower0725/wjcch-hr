@@ -15,7 +15,7 @@ from test_employee_maintenance import WEB_ROLES, department, employee, isolated_
 from test_feature_access import connection
 from test_leave_requests import taken, today
 from test_my_attendance import PAST, TAIPEI, Ward, at, judge_breaks_from, minute_now, when
-from test_my_attendance import attendance
+from test_my_attendance import attendance, by_date, ends, roles
 from test_punch_corrections import Org, correction, decide, ids, review, stamp, steps
 
 DAY = timedelta(days=1)
@@ -263,6 +263,119 @@ def test_correcting_the_shift_keeps_the_overtime_punched(isolated_db):
     overtime_fix(conn, after, other, out_at=at(PAST - DAY, 20))
     own = result_of(conn, after, other)
     assert (own["minutes"], own["outCorrected"]) == (180, True)
+
+
+def shifts_of(conn, person, *days):
+    """Both ends of the shift of each day, the same whether the day is asked for alone or with those around it."""
+    found = by_date(attendance(conn, person, days[0] - 2 * DAY, days[-1] + 2 * DAY))
+    for day in days:
+        assert by_date(attendance(conn, person, day, day))[day] == found[day]
+    return [ends(found[day]) for day in days]
+
+
+def test_the_shift_takes_the_punches_of_the_overtime_it_joins(org):
+    conn, ward = org.conn, org.ward
+    after, before = org.staff, org.other
+    day = today() - 3 * DAY
+    for person, *punches in ((after, (7, 55), (21, 3)), (before, (4, 55), (17, 3))):
+        ward.day_shift(person, day)
+        for hour, minute in punches:
+            ward.punch(person, at(day, hour, minute))
+    late = overtime(conn, after, at(day, 17), at(day, 21), status="submitted")
+    early = overtime(conn, before, at(day, 5), at(day, 8), status="submitted")
+    # Nothing changes before the overtime is approved.
+    assert shifts_of(conn, after, day) == [(("ok", at(day, 7, 55), None), ("missing", None, None))]
+    assert shifts_of(conn, before, day) == [(("missing", None, None), ("ok", at(day, 17, 3), None))]
+    conn.execute("""
+        UPDATE hr.approval_case SET status = 'approved', closed_at = statement_timestamp()
+        WHERE case_id = ANY(%s)""", ([late, early],))
+    assert shifts_of(conn, after, day) == [(("ok", at(day, 7, 55), None), ("ok", at(day, 21, 3), None))]
+    assert shifts_of(conn, before, day) == [(("ok", at(day, 4, 55), None), ("ok", at(day, 17, 3), None))]
+    assert roles(by_date(attendance(conn, after, day, day))[day]) == [("in", at(day, 7, 55)), ("out", at(day, 21, 3))]
+    for person, case, minutes in ((after, late, 240), (before, early, 180)):
+        assert counted(result_of(conn, person, case)) == ("counted", minutes, [])
+        assert attention(conn, person, "corrections") == []
+        assert correction(conn, person, "corrections", month=day.strftime("%Y-%m"))["shifts"] == []
+
+
+def test_overtime_past_midnight_belongs_to_the_shift_before(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    ward.shift(person, PAST, (at(PAST, 16), at(PAST + DAY, 0)))
+    for moment in (at(PAST, 15, 55), at(PAST + DAY, 6, 4)):
+        ward.punch(person, moment)
+    overtime(conn, person, at(PAST + DAY, 0), at(PAST + DAY, 2))
+    overtime(conn, person, at(PAST + DAY, 4), at(PAST + DAY, 6))
+    assert shifts_of(conn, person, PAST) == [(("ok", at(PAST, 15, 55), None), ("ok", at(PAST + DAY, 6, 4), None))]
+
+
+def test_the_next_shift_keeps_its_own_punches_after_overtime(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    after = PAST + DAY
+    ward.day_shift(person, PAST)
+    ward.shift(person, after, (at(after, 0), at(after, 8)))
+    for moment in (at(PAST, 7, 55), at(PAST, 22, 33), at(PAST, 23, 50), at(after, 8, 5)):
+        ward.punch(person, moment)
+    case = overtime(conn, person, at(PAST, 17), at(PAST, 22, 30))
+    assert shifts_of(conn, person, PAST, after) == [
+        (("ok", at(PAST, 7, 55), None), ("ok", at(PAST, 22, 33), None)),
+        (("ok", at(PAST, 23, 50), None), ("ok", at(after, 8, 5), None))]
+    assert result_of(conn, person, case)["minutes"] == 330
+
+
+def test_overtime_on_its_own_keeps_its_punches_from_the_shift(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    person = ward.person()
+    ward.day_shift(person, PAST)
+    for hour, minute in ((7, 55), (19, 3), (21, 55), (23, 2)):
+        ward.punch(person, at(PAST, hour, minute))
+    cases = [overtime(conn, person, at(PAST, 17), at(PAST, 19)), overtime(conn, person, at(PAST, 22), at(PAST, 23))]
+    assert shifts_of(conn, person, PAST) == [(("ok", at(PAST, 7, 55), None), ("ok", at(PAST, 19, 3), None))]
+    assert [result_of(conn, person, case)["minutes"] for case in cases] == [120, 60]
+    # Overtime 3 hours or more from a shift leaves the shift as it was.
+    day = PAST + 3 * DAY
+    ward.day_shift(person, day)
+    for hour, minute in ((7, 55), (20, 30)):
+        ward.punch(person, at(day, hour, minute))
+    before = attendance(conn, person, day, day)
+    overtime(conn, person, at(day, 20), at(day, 22))
+    assert attendance(conn, person, day, day) == before
+
+
+def test_overtime_in_a_long_break_moves_where_the_break_is_shared(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST)
+    ward = Ward(conn)
+    person = ward.person()
+    ward.shift(person, PAST, (at(PAST, 8), at(PAST, 12)), (at(PAST, 16), at(PAST, 20)))
+    for hour, minute in ((7, 55), (14, 3), (15, 55), (20, 2)):
+        ward.punch(person, at(PAST, hour, minute))
+    overtime(conn, person, at(PAST, 12), at(PAST, 14))
+    [rest] = by_date(attendance(conn, person, PAST, PAST))[PAST]["shift"]["breaks"]
+    assert [(rest[end]["state"], when(rest[end]["at"])) for end in ("out", "in")] == [
+        ("ok", at(PAST, 14, 3)), ("ok", at(PAST, 15, 55))]
+
+
+def test_the_clock_out_is_judged_once_the_overtime_is_over(isolated_db):
+    conn = isolated_db
+    ward = Ward(conn)
+    now, hour = five(minute_now()), timedelta(hours=1)
+    working, done = ward.person(), ward.person()
+    for person in (working, done):
+        starts = now - 9 * hour
+        ward.shift(person, starts.date(), (starts, now - 3 * hour))
+        ward.punch(person, starts - timedelta(minutes=5))
+    day = (now - 9 * hour).date()
+    overtime(conn, working, now - 3 * hour, now + hour)
+    overtime(conn, done, now - 3 * hour, now - hour)
+    [(_, waiting)], [(_, missing)] = shifts_of(conn, working, day), shifts_of(conn, done, day)
+    assert (waiting[0], missing[0]) == ("pending", "missing")
+    ward.punch(working, now - timedelta(minutes=1))
+    assert shifts_of(conn, working, day)[0][1][:2] == ("ok", now - timedelta(minutes=1))
 
 
 def five(moment):
