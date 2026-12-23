@@ -17,6 +17,13 @@ BEGIN
 END;
 $guard$;
 
+DROP FUNCTION hr.my_overtime_requests(bytea, jsonb);
+DROP FUNCTION hr.overtime_request_request(integer, jsonb, bigint);
+DROP FUNCTION hr.overtime_detail(integer, bigint);
+DROP FUNCTION hr.overtime_card(bigint);
+DROP FUNCTION hr.overtime_quote(integer, timestamptz, timestamptz, bigint);
+DROP FUNCTION hr.overtime_usage(integer, date, integer);
+DROP FUNCTION hr.overtime_start_date();
 DROP FUNCTION hr.overtime_results(integer, date, date, bigint);
 DROP FUNCTION hr.overtime_work_date(integer, timestamptz, timestamptz);
 DROP TABLE hr.overtime_correction;

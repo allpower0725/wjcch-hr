@@ -1,15 +1,20 @@
 """Exercise 加班 (overtime): what is counted from the punches, the requests and their limits, the corrections of missing
 punches and every place that lists them, with synthetic units in wjcch_db_test."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+import re
+from threading import Barrier
 
 import psycopg
 from psycopg.types.json import Jsonb
 import pytest
 
-from test_employee_maintenance import isolated_db
+from test_employee_maintenance import department, employee, isolated_db, sign_in, token_hash
+from test_feature_access import connection
 from test_leave_requests import taken, today
 from test_my_attendance import PAST, TAIPEI, Ward, at, judge_breaks_from, minute_now, when
+from test_punch_corrections import Org, correction, review, stamp, steps
 
 DAY = timedelta(days=1)
 
@@ -326,3 +331,411 @@ def test_tables_reject_bad_rows(isolated_db):
         {"out_at": at(PAST, 19), "reason": ""}, {"out_at": at(PAST, 19), "reason": "忘" * 201},
     ):
         refused(lambda: overtime_fix(conn, person, good, **fields), "overtime_correction")
+
+
+def start_from(conn, day):
+    """Overtime is taken from a fixed day on; the test's own transaction moves it."""
+    source = conn.execute("SELECT pg_get_functiondef('hr.overtime_start_date()'::regprocedure)").fetchone()[0]
+    changed, count = re.subn(r"DATE '\d{4}-\d{2}-\d{2}'", f"DATE '{day.isoformat()}'", source)
+    assert count == 1
+    conn.execute(changed)
+
+
+@pytest.fixture
+def org(isolated_db):
+    """The synthetic organisation, with overtime taken for a year already."""
+    start_from(isolated_db, today() - timedelta(days=365))
+    return Org(isolated_db)
+
+
+def ask(conn, actor, action, switch=None, **fields):
+    return conn.execute("SELECT hr.overtime_request_request(%s, %s, %s)",
+                        (actor, Jsonb({"action": action, **fields}), switch)).fetchone()[0]
+
+
+def quote(conn, actor, starts, ends, **fields):
+    return ask(conn, actor, "overtimeQuote", startsAt=stamp(starts), endsAt=stamp(ends), **fields)
+
+
+def submit(conn, actor, starts, ends, **fields):
+    return ask(conn, actor, "overtimeSubmit", startsAt=stamp(starts), endsAt=stamp(ends),
+               **{"compensation": "comp_leave", "reason": "月底盤點", **fields})
+
+
+def refused(conn, actor, starts, ends, message, **fields):
+    """The same sentence keeps the request from being sent and is shown while it is filled in."""
+    assert quote(conn, actor, starts, ends, **fields)["problem"] == message
+    assert submit(conn, actor, starts, ends, **fields) == {"status": 422, "error": message}
+
+
+def listing(conn, actor, day):
+    return ask(conn, actor, "overtimes", month=day.strftime("%Y-%m"))
+
+
+def next_month(day, count=1):
+    for _ in range(count):
+        day = (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+    return day
+
+
+def test_nothing_before_the_start_date(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    start_from(conn, today() - DAY)
+    for offset in range(-3, 3):
+        ward.day_shift(person, today() + offset * DAY)
+    before = today() - 2 * DAY
+    refused(conn, person, at(before, 17), at(before, 19),
+            f"加班申請自 {(today() - DAY).month} 月 {(today() - DAY).day} 日起使用，之前的加班請依原方式登記。")
+    assert submit(conn, person, at(today() - DAY, 17), at(today() - DAY, 19))["caseId"]
+    found = listing(conn, person, today())
+    assert found["startDate"] == found["days"][0]["date"] == (today() - DAY).isoformat()
+
+
+def test_submit_before_and_after(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    for offset in (1, -3, -7, -8):
+        ward.day_shift(person, today() + offset * DAY)
+    for offset, late in ((1, False), (-3, True), (-7, True)):
+        day = today() + offset * DAY
+        asked = quote(conn, person, at(day, 17), at(day, 19))
+        assert (asked["workDate"], asked["minutes"], asked["late"], asked["problem"]) == (
+            day.isoformat(), 120, late, None)
+        case = submit(conn, person, at(day, 17), at(day, 19), compensation="pay", reason="  盤點 ")["caseId"]
+        assert conn.execute("""
+            SELECT work_date, starts_at, ends_at, compensation, reason, (snapshot->>'late')::boolean,
+              jsonb_array_length(snapshot->'shift'->'segments'), snapshot->'usage'->'dayMinutes'
+            FROM hr.overtime_request WHERE case_id = %s
+        """, (int(case),)).fetchone() == (day, at(day, 17), at(day, 19), "pay", "盤點", late, 2, 600)
+    day = today() - 8 * DAY
+    refused(conn, person, at(day, 17), at(day, 19), "只能補申請 7 天內的加班。")
+
+
+def test_submit_refuses(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() + 3 * DAY
+    ward.day_shift(person, day)
+    ward.shift(person, day + DAY, (at(day + DAY, 20), at(day + 2 * DAY, 4)))
+    evening = at(day, 17), at(day, 19)
+
+    refused(conn, person, at(day, 17, 1), at(day, 19), "加班時間以 5 分鐘為一格。")
+    refused(conn, person, at(day, 17), at(day, 17), "結束時間要晚於開始時間。")
+    refused(conn, person, at(day, 17), at(day + DAY, 17, 5), "一件加班最多 24 小時。")
+    refused(conn, person, *evening, "找不到可重新送出的退回案件。", previousCaseId="12345")
+    far = next_month(today(), 4)
+    refused(conn, person, at(far, 17), at(far, 19), f"{far.month} 月班表尚未生效，不能申請加班。")
+
+    refused(conn, person, at(day, 16, 30), at(day, 19), "加班時間與班次重疊。")
+    refused(conn, person, at(day, 7), at(day, 8, 5), "加班時間與班次重疊。")
+    refused(conn, person, at(day + 2 * DAY, 3), at(day + 2 * DAY, 6), "加班時間與班次重疊。")
+    assert quote(conn, person, at(day, 12), at(day, 13))["problem"] is None
+
+    first = submit(conn, person, *evening)["caseId"]
+    refused(conn, person, at(day, 18, 55), at(day, 20), "加班時間與另一件加班重疊。")
+    assert quote(conn, person, at(day, 19), at(day, 20))["problem"] is None
+    # A case that ended without being approved takes no time.
+    for status in ("returned", "rejected", "withdrawn"):
+        conn.execute("UPDATE hr.approval_case SET status = %s, closed_at = statement_timestamp() "
+                     "WHERE case_id = %s", (status, int(first)))
+        assert quote(conn, person, *evening)["problem"] is None
+
+    away = org.other
+    ward.day_shift(away, day)
+    unit = conn.execute("""
+        INSERT INTO hr.approval_case(case_type, employee_id, department_id, initiator_role, status, closed_at)
+        VALUES ('leave', %s, %s, 'employee', 'approved', statement_timestamp()) RETURNING case_id
+    """, (away, org.unit)).fetchone()[0]
+    conn.execute("""
+        INSERT INTO hr.leave_request(case_id, employee_id, leave_type, starts_at, ends_at, minutes, shifts, by_day)
+        VALUES (%s, %s, 'maternity', %s, %s, 0, '[]', true)
+    """, (unit, away, at(day, 0), at(day + 30 * DAY, 0)))
+    refused(conn, away, at(day, 17), at(day, 19), "長假期間不能申請加班。")
+
+    assert submit(conn, person, *evening, compensation="money") == {"status": 422, "error": "請選擇補休或加班費。"}
+    for reason in ("", " 　", "盤" * 201):
+        assert submit(conn, person, *evening, reason=reason) == {"status": 422, "error": "請填寫加班原因，最多 200 字。"}
+    assert ask(conn, person, "overtimeQuote", startsAt=f"{day} 17:00", endsAt=stamp(evening[1])) == {
+        "status": 422, "error": "請檢查加班時間。"}
+    assert ask(conn, person, "overtimeSubmit") == {"status": 422, "error": "請檢查加班時間。"}
+    assert ask(conn, person, "dance") == {"status": 400, "error": "請檢查加班操作。"}
+
+
+def usage(conn, person, day, minutes=0):
+    return conn.execute("SELECT hr.overtime_usage(%s, %s, %s)", (person, day, minutes)).fetchone()[0]
+
+
+def test_limits_of_the_day(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() + 2 * DAY
+    ward.day_shift(person, day)
+    exact = quote(conn, person, at(day, 17), at(day, 21))
+    assert exact["problem"] is None
+    assert exact["usage"] == {"shiftMinutes": 480, "dayMinutes": 720, "monthMinutes": 240, "dayLimit": 720,
+                              "monthLimit": 2760, "overDay": False, "overMonth": False}
+    refused(conn, person, at(day, 17), at(day, 21, 5), "超過單日 12 小時上限，不能事前申請。")
+    past = today() - 2 * DAY
+    ward.day_shift(person, past)
+    over = quote(conn, person, at(past, 17), at(past, 21, 5))
+    assert (over["problem"], over["usage"]["dayMinutes"], over["usage"]["overDay"]) == (None, 725, True)
+    assert submit(conn, person, at(past, 17), at(past, 21, 5))["caseId"]
+
+    half = org.other
+    ward.day_shift(half, day)
+    taken(conn, half, at(day, 13), at(day, 17))
+    assert quote(conn, half, at(day, 17), at(day + DAY, 1))["usage"]["dayMinutes"] == 720
+    refused(conn, half, at(day, 17), at(day + DAY, 1, 5), "超過單日 12 小時上限，不能事前申請。")
+
+
+def test_limits_of_the_month(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() + 2 * DAY
+    ward.day_shift(person, day)
+    others = [found for found in (day.replace(day=1) + offset * DAY for offset in range(28)) if abs(found - day) > DAY]
+    for other, hours in zip(others[::2], (12, 12, 12, 6)):
+        overtime(conn, person, at(other, 6), at(other, 6 + hours), status="submitted", work_date=other)
+    assert quote(conn, person, at(day, 17), at(day, 21))["usage"]["monthMinutes"] == 2760
+    overtime(conn, person, at(others[1], 23), at(others[1], 23, 5), status="submitted", work_date=others[1])
+    refused(conn, person, at(day, 17), at(day, 21), "超過每月 46 小時上限，不能事前申請。")
+    # Neither a case that was turned down nor the month before counts.
+    overtime(conn, person, at(others[3], 6), at(others[3], 18), status="rejected", work_date=others[3])
+    assert usage(conn, person, day)["monthMinutes"] == 2525
+
+
+def test_matched_overtime_counts_as_matched(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    for offset, punches in ((0, [(7, 55), (18, 47)]), (1, [(7, 55)])):
+        ward.day_shift(person, PAST + offset * DAY)
+        for hour, minute in punches:
+            ward.punch(person, at(PAST + offset * DAY, hour, minute))
+        overtime(conn, person, at(PAST + offset * DAY, 17), at(PAST + offset * DAY, 19))
+    assert (usage(conn, person, PAST)["dayMinutes"], usage(conn, person, PAST + DAY)["dayMinutes"]) == (587, 480)
+    assert usage(conn, person, PAST)["monthMinutes"] == 107
+    # Still being approved, or without an account to match with, it counts as asked for.
+    overtime(conn, person, at(PAST + 3 * DAY, 9), at(PAST + 3 * DAY, 10), status="submitted")
+    assert usage(conn, person, PAST)["monthMinutes"] == 167
+    unknown = ward.person(account=False)
+    overtime(conn, unknown, at(PAST, 9), at(PAST, 10))
+    assert usage(conn, unknown, PAST)["monthMinutes"] == 60
+
+
+def test_crossing_midnight_and_month(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    first = next_month(today())
+    last = first - DAY
+    if last == today():
+        first = next_month(today(), 2)
+        last = first - DAY
+    ward.day_shift(person, last)
+    asked = quote(conn, person, at(last, 22), at(first, 2))
+    assert (asked["workDate"], asked["minutes"], asked["problem"]) == (last.isoformat(), 240, None)
+    case = submit(conn, person, at(last, 22), at(first, 2))["caseId"]
+    assert case in [item["caseId"] for item in listing(conn, person, last)["applications"]]
+    refused(conn, person, at(first, 9), at(first, 10), f"{first.month} 月班表尚未生效，不能申請加班。")
+
+
+def returned(conn, person, starts, ends, days_ago=0):
+    case = overtime(conn, person, starts, ends, status="returned")
+    conn.execute("UPDATE hr.approval_case SET submitted_at = submitted_at - interval '40 days', "
+                 "closed_at = now() - %s * interval '1 day' WHERE case_id = %s", (days_ago, case))
+    return str(case)
+
+
+def test_resubmit(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 12 * DAY
+    ward.day_shift(person, day)
+    ward.day_shift(person, day + DAY)
+    case = returned(conn, person, at(day, 17), at(day, 19), days_ago=10)
+    refused(conn, person, at(day + DAY, 17), at(day + DAY, 19), "重新送出時不能更改加班日期。", previousCaseId=case)
+    assert ask(conn, person, "overtimeCase", caseId=case)["canResubmit"] is True
+    again = submit(conn, person, at(day, 17), at(day, 18), compensation="pay", previousCaseId=case)["caseId"]
+    seen = ask(conn, person, "overtimeCase", caseId=again)
+    assert (seen["previousCaseId"], seen["overtime"]["minutes"], seen["overtime"]["compensation"]) == (case, 60, "pay")
+    ask(conn, person, "overtimeWithdraw", caseId=again)
+    refused(conn, person, at(day, 17), at(day, 19), "找不到可重新送出的退回案件。", previousCaseId=case)
+
+    old = returned(conn, person, at(day, 19), at(day, 20), days_ago=31)
+    refused(conn, person, at(day, 19), at(day, 20), "找不到可重新送出的退回案件。", previousCaseId=old)
+    assert ask(conn, person, "overtimeCase", caseId=old)["canResubmit"] is False
+    theirs = returned(conn, org.other, at(day, 17), at(day, 19))
+    refused(conn, person, at(day, 17), at(day, 19), "找不到可重新送出的退回案件。", previousCaseId=theirs)
+
+
+def test_parallel_submissions(isolated_db):
+    conn = isolated_db
+    day = today() + 3 * DAY
+    unit = department(conn, None)
+    person = employee(conn, unit)
+    version = conn.execute("""
+        INSERT INTO hr.roster_version(department_id, month_start, status, updated_by_employee_id, effective_at)
+        VALUES (%s, %s, 'effective', %s, now()) RETURNING version_id
+    """, (unit, day.replace(day=1), person)).fetchone()[0]
+    conn.execute("INSERT INTO hr.roster_day(version_id, employee_id, work_date, day_kind) VALUES (%s, %s, %s, 'off')",
+                 (version, person, day))
+    login = sign_in(conn, person)
+    conn.commit()
+
+    barrier = Barrier(2, timeout=10)
+
+    def run(hour):
+        with connection("test") as worker:
+            worker.execute("SET LOCAL statement_timeout = '10s'")
+            barrier.wait()
+            result = worker.execute("SELECT hr.my_overtime_requests(%s, %s)", (login, Jsonb({
+                "action": "overtimeSubmit", "startsAt": stamp(at(day, hour)), "endsAt": stamp(at(day, hour + 3)),
+                "compensation": "pay", "reason": "同時送出"}))).fetchone()[0]
+            worker.commit()
+            return result
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sent = list(pool.map(run, (9, 10)))
+        assert sorted("caseId" in result for result in sent) == [False, True]
+        assert {"status": 422, "error": "加班時間與另一件加班重疊。"} in sent
+    finally:
+        conn.rollback()
+        with conn.transaction():
+            cases = "SELECT case_id FROM hr.approval_case WHERE employee_id = %s"
+            for table in ("overtime_request", "approval_case_event", "approval_case_step", "approval_case"):
+                conn.execute(f"DELETE FROM hr.{table} WHERE case_id IN ({cases})", (person,))
+            conn.execute("DELETE FROM hr.roster_day WHERE version_id = %s", (version,))
+            conn.execute("DELETE FROM hr.roster_version WHERE version_id = %s", (version,))
+            conn.execute("""
+                DELETE FROM hr.line_login_session WHERE binding_id IN (
+                  SELECT binding_id FROM hr.employee_line_binding WHERE employee_id = %s)
+            """, (person,))
+            conn.execute("DELETE FROM hr.line_binding_event WHERE employee_id = %s", (person,))
+            conn.execute("DELETE FROM hr.employee_line_binding WHERE employee_id = %s", (person,))
+            conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = %s", (person,))
+            conn.execute("DELETE FROM hr.employee WHERE employee_id = %s", (person,))
+            conn.execute("DELETE FROM hr.department WHERE department_id = %s", (unit,))
+
+
+def test_exempt_and_no_account(org):
+    conn, ward = org.conn, org.ward
+    exempt = ward.person(attendance_required=False, attendance_exception_reason="合成免打卡")
+    unknown = ward.person(account=False)
+    for person in (exempt, unknown):
+        for offset in (-1, 1):
+            ward.day_shift(person, today() + offset * DAY)
+    tomorrow, yesterday = today() + DAY, today() - DAY
+    refused(conn, exempt, at(tomorrow, 17), at(tomorrow, 19), "免打卡人員請在加班結束後申請。")
+    assert submit(conn, exempt, at(yesterday, 17), at(yesterday, 19))["caseId"]
+    assert submit(conn, unknown, at(tomorrow, 17), at(tomorrow, 19))["caseId"]
+    seen, other = (listing(conn, person, today()) for person in (exempt, unknown))
+    assert (seen["exempt"], seen["hasAccount"], other["exempt"], other["hasAccount"]) == (True, True, False, False)
+    assert max(day["date"] for day in seen["days"]) <= today().isoformat()
+
+
+def test_the_month_is_listed(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    yesterday, tomorrow = today() - DAY, today() + DAY
+    for day in (yesterday, tomorrow):
+        ward.day_shift(person, day)
+    for hour, minute in ((7, 55), (18, 47)):
+        ward.punch(person, at(yesterday, hour, minute))
+    done = overtime(conn, person, at(yesterday, 17), at(yesterday, 19))
+    waiting = submit(conn, person, at(tomorrow, 17), at(tomorrow, 18), compensation="pay")["caseId"]
+    found = listing(conn, person, today())
+    assert (found["month"], found["today"], found["hasAccount"], found["exempt"]) == (
+        today().strftime("%Y-%m"), today().isoformat(), True, False)
+    assert (found["firstMonth"], found["lastMonth"]) == (
+        today().replace(year=today().year - 1).strftime("%Y-%m"), next_month(today()).strftime("%Y-%m"))
+    items = {item["caseId"]: item for month in {yesterday.replace(day=1), tomorrow.replace(day=1)}
+             for item in listing(conn, person, month)["applications"]}
+    assert items[str(done)]["result"]["minutes"] == 107 and items[str(done)]["assignee"] is None
+    assert (items[waiting]["status"], items[waiting]["assignee"], items[waiting]["late"], items[waiting]["result"]) == (
+        "submitted", org.name(org.head), False, None)
+    assert (items[waiting]["workDate"], when(items[waiting]["startsAt"]), items[waiting]["minutes"],
+            items[waiting]["compensation"]) == (tomorrow.isoformat(), at(tomorrow, 17), 60, "pay")
+    assert "reason" not in items[waiting]
+    if yesterday.month == tomorrow.month:
+        assert found["applications"][0]["caseId"] == waiting
+        assert found["summary"] == {"countedMinutes": 107, "compMinutes": 107, "payMinutes": 0, "limitMinutes": 167,
+                                    "monthLimit": 2760}
+    days = {day["date"]: day for day in found["days"]}
+    assert min(days) >= (today() - 7 * DAY).isoformat()
+    assert days[tomorrow.isoformat()]["kind"] == "work" and len(days[tomorrow.isoformat()]["segments"]) == 2
+    assert ask(conn, person, "overtimes", month=(today() + timedelta(days=70)).strftime("%Y-%m")) == {
+        "status": 422, "error": "只能查看近一年到下個月的加班。"}
+    assert ask(conn, person, "overtimes", month="2026-13") == {"status": 422, "error": "請檢查加班月份。"}
+
+
+def test_detail_previews_the_result(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 2 * DAY
+    ward.day_shift(person, day)
+    for hour, minute in ((7, 55), (18, 47)):
+        ward.punch(person, at(day, hour, minute))
+    case = submit(conn, person, at(day, 17), at(day, 19))["caseId"]
+    seen = ask(conn, org.head, "overtimeCase", caseId=case)
+    asked = seen["overtime"]
+    assert (seen["type"], seen["canReview"], asked["result"]["state"], asked["result"]["minutes"]) == (
+        "overtime", True, "counted", 107)
+    assert [when(punch["at"]) for punch in asked["punches"]] == [at(day, 7, 55), at(day, 18, 47)]
+    assert (asked["workDate"], asked["shift"]["kind"], asked["minutes"], asked["reason"], asked["late"]) == (
+        day.isoformat(), "work", 120, "月底盤點", True)
+    assert asked["usage"]["dayMinutes"] == 600 and asked["monthScheduledMinutes"] >= 480
+    assert listing(conn, person, day)["summary"]["countedMinutes"] == 0
+
+    missing = {"status": 404, "error": "找不到這件加班申請。"}
+    assert ask(conn, org.other, "overtimeCase", caseId=case) == missing
+    assert ask(conn, org.executive, "overtimeCase", caseId=case) == missing
+    assert ask(conn, org.other, "overtimeWithdraw", caseId=case) == missing
+    review(conn, org.head, int(case), "approve", 1)
+    review(conn, org.chief, int(case), "approve", 2, hospital_action="approve")
+    assert ask(conn, org.executive, "overtimeCase", caseId=case)["canReview"] is True
+    assert listing(conn, person, day)["summary"]["countedMinutes"] == 0
+    review(conn, org.executive, int(case), "approve", 3)
+    assert listing(conn, person, day)["summary"]["countedMinutes"] == 107
+
+    # Nothing to match before it is over, and no totals once the case has ended otherwise.
+    ahead = today() + DAY
+    ward.day_shift(person, ahead)
+    later = submit(conn, person, at(ahead, 17), at(ahead, 19))["caseId"]
+    assert ask(conn, org.head, "overtimeCase", caseId=later)["overtime"]["result"] is None
+    review(conn, org.head, int(later), "reject", 1, "改日再辦")
+    assert ask(conn, person, "overtimeCase", caseId=later)["overtime"]["usage"] is None
+
+
+def card(conn, case):
+    return conn.execute("SELECT hr.overtime_card(%s)", (int(case),)).fetchone()[0]
+
+
+def test_card(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 2 * DAY
+    ward.day_shift(person, day)
+    case = submit(conn, person, at(day, 17), at(day, 21, 5))["caseId"]
+    found = card(conn, case)
+    assert set(found) == {"caseId", "applicant", "employeeNo", "unit", "workDate", "startsAt", "endsAt", "minutes",
+                          "compensation", "late", "overDay", "overMonth", "submittedAt", "closedAt", "status", "blockReason"}
+    assert (found["applicant"], found["workDate"], found["minutes"], found["late"], found["overDay"],
+            found["overMonth"]) == (org.name(person), day.isoformat(), 245, True, True, False)
+
+
+def test_route_matches_corrections(org):
+    conn = org.conn
+    for person in (org.staff, org.head, org.executive):
+        assert ask(conn, person, "overtimeRoute") == correction(conn, person, "correctionRoute")
+    day = today() + 2 * DAY
+    org.ward.day_shift(org.staff, day)
+    case = submit(conn, org.staff, at(day, 17), at(day, 18))["caseId"]
+    assert steps(conn, int(case)) == [
+        (1, org.head, "approve", "waiting"), (2, org.chief, "approve", "waiting"), (3, org.executive, "decide", "waiting")]
+
+
+def test_my_overtime_requests_follows_the_sign_in(org):
+    conn, person = org.conn, org.staff
+
+    def mine(login, **fields):
+        return conn.execute("SELECT hr.my_overtime_requests(%s, %s)", (login, Jsonb(fields))).fetchone()[0]
+
+    assert mine(token_hash(), action="overtimeRoute") == {"status": 401, "error": "請重新登入。"}
+    login = sign_in(conn, person)
+    assert mine(login, action="overtimeRoute") == ask(conn, person, "overtimeRoute")
+    day = today() + 2 * DAY
+    org.ward.day_shift(person, day)
+    fields = {"startsAt": stamp(at(day, 17)), "endsAt": stamp(at(day, 18)), "compensation": "pay", "reason": "支援"}
+    first = mine(login, action="overtimeSubmit", **fields)["caseId"]
+    assert mine(login, action="overtimeWithdraw", caseId=first) == {"caseId": first, "effective": False}
+    assert mine(login, action="overtimeSubmit", **fields)["caseId"] != first

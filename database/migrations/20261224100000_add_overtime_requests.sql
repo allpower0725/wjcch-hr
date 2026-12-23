@@ -308,6 +308,350 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
   ORDER BY m.starts_at, m.case_id
 $function$;
 
+-- 加班 is asked for here from this day on; overtime before it stays in the hospital's own records.
+CREATE FUNCTION hr.overtime_start_date() RETURNS date LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $function$
+  SELECT DATE '2026-12-24'
+$function$;
+
+-- The work of a day and the overtime of its month with p_minutes more, against 12 and 46 hours. Overtime that has been
+-- matched counts as matched; what is being approved, or cannot be matched yet, counts as asked for.
+CREATE FUNCTION hr.overtime_usage(p_employee integer, p_work_date date, p_minutes integer)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
+  WITH month AS (
+    SELECT date_trunc('month', p_work_date)::date AS first_day,
+      (date_trunc('month', p_work_date) + interval '1 month')::date - 1 AS last_day
+  ), item AS (
+    SELECT o.work_date, CASE WHEN r.result->>'state' IN ('counted', 'missing') THEN (r.result->>'minutes')::integer
+      ELSE extract(epoch FROM o.ends_at - o.starts_at)::integer / 60 END AS minutes
+    FROM month AS m
+    JOIN hr.overtime_request AS o ON o.employee_id = p_employee AND o.work_date BETWEEN m.first_day AND m.last_day
+    JOIN hr.approval_case AS a ON a.case_id = o.case_id AND a.status IN ('submitted', 'approved')
+    LEFT JOIN hr.overtime_results(p_employee, (SELECT first_day FROM month), (SELECT last_day FROM month), NULL) AS r
+      ON r.case_id = o.case_id
+  ), shift AS (
+    SELECT coalesce(sum(extract(epoch FROM upper(w) - lower(w)))::integer / 60, 0) AS minutes
+    FROM (
+      SELECT range_agg(tstzrange((s->>'start')::timestamptz, (s->>'end')::timestamptz)) - coalesce((
+          SELECT range_agg(hr.leave_taken(l, p_work_date))
+          FROM hr.leave_request AS l
+          JOIN hr.approval_case AS a ON a.case_id = l.case_id AND a.status = 'approved'
+          WHERE l.employee_id = p_employee), '{}'::tstzmultirange) AS worked
+      FROM jsonb_array_elements(hr.roster_effective_day(p_employee, p_work_date)->'segments') AS s
+    ) AS g
+    CROSS JOIN LATERAL unnest(g.worked) AS w
+  ), total AS (
+    SELECT s.minutes AS shift_minutes, p_minutes + s.minutes
+        + coalesce((SELECT sum(i.minutes) FROM item AS i WHERE i.work_date = p_work_date), 0)::integer AS day_minutes,
+      p_minutes + coalesce((SELECT sum(i.minutes) FROM item AS i), 0)::integer AS month_minutes
+    FROM shift AS s
+  )
+  SELECT jsonb_build_object('shiftMinutes', t.shift_minutes, 'dayMinutes', t.day_minutes, 'monthMinutes', t.month_minutes,
+    'dayLimit', 720, 'monthLimit', 2760, 'overDay', t.day_minutes > 720, 'overMonth', t.month_minutes > 2760)
+  FROM total AS t
+$function$;
+
+-- What overtime of [p_starts, p_ends) comes to and why it cannot be sent, if it cannot. p_previous is the returned case
+-- it is sent again for.
+CREATE FUNCTION hr.overtime_quote(p_employee integer, p_starts timestamptz, p_ends timestamptz, p_previous bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog AS $function$
+DECLARE
+  origin constant timestamptz := TIMESTAMPTZ '2026-01-01 00:00:00+08';
+  today date := (statement_timestamp() AT TIME ZONE 'Asia/Taipei')::date;
+  begins date := (p_starts AT TIME ZONE 'Asia/Taipei')::date;
+  late boolean := p_starts <= statement_timestamp();
+  v_minutes integer := extract(epoch FROM p_ends - p_starts)::integer / 60;
+  v_day date;
+  v_usage jsonb;
+  v_before date;
+  v_problem text;
+BEGIN
+  v_problem := CASE
+    WHEN date_bin('5 minutes', p_starts, origin) <> p_starts OR date_bin('5 minutes', p_ends, origin) <> p_ends
+      THEN '加班時間以 5 分鐘為一格。'
+    WHEN p_ends <= p_starts THEN '結束時間要晚於開始時間。'
+    WHEN p_ends > p_starts + interval '24 hours' THEN '一件加班最多 24 小時。' END;
+  IF v_problem IS NOT NULL THEN
+    RETURN jsonb_build_object('workDate', NULL, 'minutes', greatest(v_minutes, 0), 'late', late, 'usage', NULL,
+      'problem', v_problem);
+  END IF;
+
+  v_day := hr.overtime_work_date(p_employee, p_starts, p_ends);
+  v_usage := hr.overtime_usage(p_employee, v_day, v_minutes);
+  IF p_previous IS NOT NULL THEN
+    SELECT (o.starts_at AT TIME ZONE 'Asia/Taipei')::date INTO v_before
+    FROM hr.overtime_request AS o JOIN hr.approval_case AS a ON a.case_id = o.case_id
+    WHERE o.case_id = p_previous AND o.employee_id = p_employee AND a.status = 'returned'
+      AND a.closed_at >= statement_timestamp() - interval '30 days'
+      AND NOT EXISTS (SELECT 1 FROM hr.approval_case AS n WHERE n.previous_case_id = p_previous);
+  END IF;
+  v_problem := CASE
+    WHEN p_previous IS NOT NULL AND v_before IS NULL THEN '找不到可重新送出的退回案件。'
+    WHEN v_before <> begins THEN '重新送出時不能更改加班日期。'
+    WHEN begins < hr.overtime_start_date()
+      THEN to_char(hr.overtime_start_date(), '"加班申請自 "FMMM" 月 "FMDD" 日起使用，之前的加班請依原方式登記。"')
+    WHEN p_previous IS NULL AND begins < today - 7 THEN '只能補申請 7 天內的加班。'
+    WHEN hr.roster_effective_day(p_employee, v_day) IS NULL
+      THEN to_char(v_day, 'FMMM" 月班表尚未生效，不能申請加班。"')
+    WHEN hr.long_leaves(ARRAY[p_employee], v_day, v_day, false) <> '[]'::jsonb THEN '長假期間不能申請加班。'
+    WHEN p_ends > statement_timestamp()
+      AND NOT (SELECT e.attendance_required FROM hr.employee AS e WHERE e.employee_id = p_employee)
+      THEN '免打卡人員請在加班結束後申請。'
+    WHEN EXISTS (
+      SELECT 1 FROM generate_series(begins - 1, begins + 1, interval '1 day') AS g(day)
+      CROSS JOIN LATERAL jsonb_array_elements(hr.roster_effective_day(p_employee, g.day::date)->'segments') AS s
+      WHERE (s->>'start')::timestamptz < p_ends AND (s->>'end')::timestamptz > p_starts) THEN '加班時間與班次重疊。'
+    WHEN EXISTS (
+      SELECT 1 FROM hr.overtime_request AS o JOIN hr.approval_case AS a ON a.case_id = o.case_id
+      WHERE o.employee_id = p_employee AND a.status IN ('submitted', 'approved')
+        AND o.work_date BETWEEN v_day - 2 AND v_day + 2 AND o.starts_at < p_ends AND o.ends_at > p_starts)
+      THEN '加班時間與另一件加班重疊。'
+    WHEN NOT late AND (v_usage->>'overDay')::boolean THEN '超過單日 12 小時上限，不能事前申請。'
+    WHEN NOT late AND (v_usage->>'overMonth')::boolean THEN '超過每月 46 小時上限，不能事前申請。' END;
+  RETURN jsonb_build_object('workDate', v_day, 'minutes', v_minutes, 'late', late, 'usage', v_usage, 'problem', v_problem);
+END;
+$function$;
+
+-- One case on the approval list. The limits go by today's totals while it is being approved, and by those it was sent
+-- with afterwards.
+CREATE FUNCTION hr.overtime_card(p_case bigint)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
+  SELECT jsonb_build_object('caseId', a.case_id::text, 'applicant', e.name, 'employeeNo', e.employee_no, 'unit', d.name,
+    'workDate', o.work_date, 'startsAt', o.starts_at, 'endsAt', o.ends_at,
+    'minutes', extract(epoch FROM o.ends_at - o.starts_at)::integer / 60, 'compensation', o.compensation,
+    'late', coalesce(o.snapshot->'late', 'false'::jsonb), 'overDay', coalesce(u.usage->'overDay', 'false'::jsonb),
+    'overMonth', coalesce(u.usage->'overMonth', 'false'::jsonb),
+    'submittedAt', a.submitted_at, 'closedAt', a.closed_at, 'status', a.status,
+    'blockReason', coalesce(a.block_reason, CASE WHEN s.position IS NOT NULL
+      AND NOT hr.roster_approval_step_active(s.employee_id, s.department_ids, s.hospital_role)
+      THEN '目前關卡的簽核人已失效，需由管理者處理。' END))
+  FROM hr.approval_case AS a
+  JOIN hr.overtime_request AS o ON o.case_id = a.case_id
+  JOIN hr.employee AS e ON e.employee_id = a.employee_id
+  JOIN hr.department AS d ON d.department_id = a.department_id
+  CROSS JOIN LATERAL (
+    SELECT CASE WHEN a.status = 'submitted' THEN hr.overtime_usage(o.employee_id, o.work_date, 0)
+      ELSE o.snapshot->'usage' END AS usage
+  ) AS u
+  LEFT JOIN LATERAL (
+    SELECT w.position, w.employee_id, w.department_ids, w.hospital_role FROM hr.approval_case_step AS w
+    WHERE a.status = 'submitted' AND w.case_id = a.case_id AND w.action = 'approve' AND w.status = 'waiting'
+    ORDER BY w.position LIMIT 1
+  ) AS s ON true
+  WHERE a.case_id = p_case
+$function$;
+
+CREATE FUNCTION hr.overtime_detail(p_actor integer, p_case bigint)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
+  SELECT v.body || jsonb_build_object(
+    'canResubmit', (v.body->>'canResubmit')::boolean
+      AND (v.body->>'closedAt')::timestamptz >= statement_timestamp() - interval '30 days',
+    'overtime', jsonb_build_object('workDate', o.work_date, 'shift', d.shift, 'startsAt', o.starts_at, 'endsAt', o.ends_at,
+      'minutes', extract(epoch FROM o.ends_at - o.starts_at)::integer / 60, 'compensation', o.compensation,
+      'reason', o.reason, 'late', coalesce(o.snapshot->'late', 'false'::jsonb),
+      'usage', CASE WHEN g.open THEN hr.overtime_usage(o.employee_id, o.work_date, 0) END,
+      'monthScheduledMinutes', (h.hours->>'workMinutes')::integer - (h.hours->>'leaveMinutes')::integer,
+      -- The punches from 2 hours before the day's shift or the overtime to 4 hours after them.
+      'punches', coalesce((
+        SELECT jsonb_agg(jsonb_build_object('at', r.punched_at) ORDER BY r.punched_at, r.raw_punch_id)
+        FROM hr.employee_device_mapping AS m
+        JOIN hr.raw_punch AS r ON r.punch_device_id = m.punch_device_id AND r.device_user_no = m.device_user_no
+        WHERE m.employee_id = o.employee_id
+          AND r.punched_at >= least(o.starts_at, (d.shift->'segments'->0->>'start')::timestamptz) - interval '2 hours'
+          AND r.punched_at < greatest(o.ends_at, (d.shift->'segments'->-1->>'end')::timestamptz) + interval '4 hours'
+      ), '[]'::jsonb),
+      'result', CASE WHEN g.open AND o.ends_at <= statement_timestamp() THEN (
+        SELECT r.result FROM hr.overtime_results(o.employee_id, o.work_date, o.work_date, o.case_id) AS r
+        WHERE r.case_id = o.case_id) END))
+  FROM hr.overtime_request AS o
+  CROSS JOIN LATERAL (SELECT hr.approval_case_view(p_actor, o.case_id) AS body) AS v
+  CROSS JOIN LATERAL (SELECT v.body->>'status' IN ('submitted', 'approved') AS open) AS g
+  CROSS JOIN LATERAL (
+    SELECT coalesce((
+      SELECT jsonb_build_object('kind', x.day->'kind', 'name', x.day->'name', 'segments', x.day->'segments')
+      FROM (SELECT hr.roster_effective_day(o.employee_id, o.work_date) AS day) AS x WHERE x.day IS NOT NULL
+    ), o.snapshot->'shift') AS shift
+  ) AS d
+  CROSS JOIN LATERAL (
+    SELECT hr.employee_month_minutes(o.employee_id, date_trunc('month', o.work_date)::date, NULL) AS hours
+  ) AS h
+  WHERE o.case_id = p_case AND v.body IS NOT NULL
+$function$;
+
+CREATE FUNCTION hr.overtime_request_request(p_actor integer, p_request jsonb, p_switch bigint)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog AS $function$
+DECLARE
+  operation text := p_request->>'action';
+  today date := (statement_timestamp() AT TIME ZONE 'Asia/Taipei')::date;
+  this_month date := date_trunc('month', statement_timestamp() AT TIME ZONE 'Asia/Taipei')::date;
+  first_month date := (this_month - interval '12 months')::date;
+  last_month date := (this_month + interval '1 month')::date;
+  stamp constant text := '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$';
+  blank constant text := ' ' || chr(9) || chr(10) || chr(13) || chr(12288);
+  v_month date;
+  v_starts timestamptz;
+  v_ends timestamptz;
+  v_reason text;
+  v_previous bigint;
+  v_quote jsonb;
+  v_case bigint;
+  v_body jsonb;
+  v_route record;
+BEGIN
+  IF operation = 'overtimes' THEN
+    IF coalesce(p_request->>'month', '') !~ '^\d{4}-(0[1-9]|1[0-2])$' THEN
+      RETURN hr.roster_approval_error(422, '請檢查加班月份。');
+    END IF;
+    v_month := (p_request->>'month' || '-01')::date;
+    IF v_month NOT BETWEEN first_month AND last_month THEN
+      RETURN hr.roster_approval_error(422, '只能查看近一年到下個月的加班。');
+    END IF;
+    RETURN (
+      WITH item AS (
+        SELECT a.case_id, a.status, a.submitted_at, a.block_reason, o.work_date, o.starts_at, o.ends_at, o.compensation,
+          o.snapshot, r.result
+        FROM hr.overtime_request AS o
+        JOIN hr.approval_case AS a ON a.case_id = o.case_id
+        LEFT JOIN hr.overtime_results(p_actor, v_month, (v_month + interval '1 month')::date - 1, NULL) AS r
+          ON r.case_id = o.case_id
+        WHERE o.employee_id = p_actor AND o.work_date BETWEEN v_month AND (v_month + interval '1 month')::date - 1
+      ), total AS (
+        SELECT coalesce(sum((i.result->>'minutes')::integer), 0) AS counted,
+          coalesce(sum((i.result->>'minutes')::integer) FILTER (WHERE i.compensation = 'comp_leave'), 0) AS comp,
+          coalesce(sum((i.result->>'minutes')::integer) FILTER (WHERE i.compensation = 'pay'), 0) AS pay
+        FROM item AS i
+      )
+      SELECT jsonb_build_object('month', to_char(v_month, 'YYYY-MM'), 'today', today,
+        'startDate', hr.overtime_start_date(), 'firstMonth', to_char(first_month, 'YYYY-MM'),
+        'lastMonth', to_char(last_month, 'YYYY-MM'),
+        'hasAccount', EXISTS (SELECT 1 FROM hr.employee_device_mapping AS m WHERE m.employee_id = p_actor),
+        'exempt', NOT e.attendance_required,
+        'summary', jsonb_build_object('countedMinutes', t.counted, 'compMinutes', t.comp, 'payMinutes', t.pay,
+          'limitMinutes', u.usage->'monthMinutes', 'monthLimit', u.usage->'monthLimit'),
+        -- The days overtime can be asked for: those with an effective roster from seven days ago to the end of next month,
+        -- and only up to today for someone who does not punch.
+        'days', coalesce((
+          SELECT jsonb_agg(jsonb_build_object('date', g.day::date, 'kind', x.day->'kind', 'name', x.day->'name',
+            'segments', x.day->'segments') ORDER BY g.day)
+          FROM generate_series(greatest(today - 7, hr.overtime_start_date())::timestamp,
+            CASE WHEN e.attendance_required THEN last_month + interval '1 month' - interval '1 day' ELSE today::timestamp END,
+            interval '1 day') AS g(day)
+          CROSS JOIN LATERAL (SELECT hr.roster_effective_day(p_actor, g.day::date) AS day) AS x
+          WHERE x.day IS NOT NULL
+        ), '[]'::jsonb),
+        'applications', coalesce((
+          SELECT jsonb_agg(jsonb_build_object('caseId', i.case_id::text, 'workDate', i.work_date, 'startsAt', i.starts_at,
+            'endsAt', i.ends_at, 'minutes', extract(epoch FROM i.ends_at - i.starts_at)::integer / 60,
+            'compensation', i.compensation, 'status', i.status, 'assignee', (
+              SELECT n.name FROM hr.approval_case_step AS s JOIN hr.employee AS n ON n.employee_id = s.employee_id
+              WHERE i.status = 'submitted' AND s.case_id = i.case_id AND s.action = 'approve' AND s.status = 'waiting'
+              ORDER BY s.position LIMIT 1),
+            'late', coalesce(i.snapshot->'late', 'false'::jsonb), 'submittedAt', i.submitted_at,
+            'blockReason', i.block_reason, 'result', i.result) ORDER BY i.starts_at DESC, i.case_id DESC)
+          FROM item AS i
+        ), '[]'::jsonb))
+      FROM hr.employee AS e
+      CROSS JOIN total AS t
+      CROSS JOIN LATERAL (SELECT hr.overtime_usage(p_actor, v_month, 0) AS usage) AS u
+      WHERE e.employee_id = p_actor
+    );
+  END IF;
+
+  IF operation = 'overtimeRoute' THEN
+    SELECT * INTO v_route FROM hr.approval_personal_route(p_actor, 'overtime');
+    IF NOT FOUND THEN RETURN hr.roster_approval_error(422, '尚未設定所屬單位，無法送出簽核。'); END IF;
+    RETURN jsonb_build_object('blockReason', v_route.reason, 'steps', (
+      SELECT jsonb_agg(jsonb_build_object('position', s.position, 'employee', n.name, 'title', j.name,
+        'action', s.action, 'status', 'waiting', 'departmentIds', to_jsonb(s.ids),
+        'units', (SELECT jsonb_agg(d.name ORDER BY u.ordinality) FROM unnest(s.ids) WITH ORDINALITY AS u(id, ordinality)
+          JOIN hr.department AS d ON d.department_id = u.id)) ORDER BY s.position)
+      FROM (
+        SELECT l.ordinality::integer AS position, (l.step->>'employee_id')::integer AS person,
+          ARRAY(SELECT x::integer FROM jsonb_array_elements_text(l.step->'department_ids') AS x) AS ids,
+          'approve' AS action
+        FROM jsonb_array_elements(v_route.lower_steps) WITH ORDINALITY AS l(step, ordinality)
+        UNION ALL
+        SELECT jsonb_array_length(v_route.lower_steps) + 1, v_route.hospital_person, ARRAY[1], v_route.hospital_action
+      ) AS s
+      LEFT JOIN hr.employee AS n ON n.employee_id = s.person
+      LEFT JOIN hr.job_title AS j ON j.job_title_id = n.job_title_id
+    ));
+  END IF;
+
+  IF operation IN ('overtimeQuote', 'overtimeSubmit') THEN
+    IF coalesce(p_request->>'startsAt', '') !~ stamp OR coalesce(p_request->>'endsAt', '') !~ stamp THEN
+      RETURN hr.roster_approval_error(422, '請檢查加班時間。');
+    END IF;
+    v_starts := (p_request->>'startsAt')::timestamp AT TIME ZONE 'Asia/Taipei';
+    v_ends := (p_request->>'endsAt')::timestamp AT TIME ZONE 'Asia/Taipei';
+    IF p_request->>'previousCaseId' IS NOT NULL THEN
+      IF p_request->>'previousCaseId' !~ '^\d{1,18}$' THEN
+        RETURN hr.roster_approval_error(422, '找不到可重新送出的退回案件。');
+      END IF;
+      v_previous := (p_request->>'previousCaseId')::bigint;
+    END IF;
+    IF operation = 'overtimeQuote' THEN
+      RETURN hr.overtime_quote(p_actor, v_starts, v_ends, v_previous);
+    END IF;
+
+    IF p_request->>'compensation' IS NULL OR p_request->>'compensation' NOT IN ('comp_leave', 'pay') THEN
+      RETURN hr.roster_approval_error(422, '請選擇補休或加班費。');
+    END IF;
+    v_reason := btrim(p_request->>'reason', blank);
+    IF coalesce(char_length(v_reason), 0) NOT BETWEEN 1 AND 200 THEN
+      RETURN hr.roster_approval_error(422, '請填寫加班原因，最多 200 字。');
+    END IF;
+    -- One employee's overtime is sent one at a time, so the same time cannot be asked for twice at once.
+    PERFORM pg_advisory_xact_lock(7101, p_actor);
+    v_quote := hr.overtime_quote(p_actor, v_starts, v_ends, v_previous);
+    IF v_quote->>'problem' IS NOT NULL THEN RETURN hr.roster_approval_error(422, v_quote->>'problem'); END IF;
+    BEGIN
+      v_case := hr.approval_case_open(p_actor, 'overtime', v_previous, p_switch);
+    EXCEPTION WHEN SQLSTATE 'P7101' THEN
+      RETURN hr.roster_approval_error(422, SQLERRM);
+    END;
+    INSERT INTO hr.overtime_request(case_id, employee_id, work_date, starts_at, ends_at, compensation, reason, snapshot)
+    SELECT v_case, p_actor, (v_quote->>'workDate')::date, v_starts, v_ends, p_request->>'compensation', v_reason,
+      jsonb_build_object('shift', jsonb_build_object('kind', x.day->'kind', 'name', x.day->'name',
+        'segments', x.day->'segments'), 'usage', v_quote->'usage', 'late', v_quote->'late')
+    FROM (SELECT hr.roster_effective_day(p_actor, (v_quote->>'workDate')::date) AS day) AS x;
+    RETURN jsonb_build_object('caseId', v_case::text);
+  END IF;
+
+  IF operation IN ('overtimeWithdraw', 'overtimeCase') THEN
+    IF coalesce(p_request->>'caseId', '') !~ '^\d{1,18}$' THEN
+      RETURN hr.roster_approval_error(400, '請檢查加班申請。');
+    END IF;
+    v_case := (p_request->>'caseId')::bigint;
+    IF operation = 'overtimeWithdraw' THEN
+      IF NOT EXISTS (SELECT 1 FROM hr.approval_case AS a
+        WHERE a.case_id = v_case AND a.employee_id = p_actor AND a.case_type = 'overtime') THEN
+        RETURN hr.roster_approval_error(404, '找不到這件加班申請。');
+      END IF;
+      RETURN hr.approval_case_review(p_actor, v_case, 'withdraw', NULL, NULL, NULL, p_switch);
+    END IF;
+    v_body := hr.overtime_detail(p_actor, v_case);
+    RETURN coalesce(v_body, hr.roster_approval_error(404, '找不到這件加班申請。'));
+  END IF;
+  RETURN hr.roster_approval_error(400, '請檢查加班操作。');
+EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format
+  OR datetime_field_overflow THEN
+  RETURN hr.roster_approval_error(422, '加班資料格式有誤。');
+END;
+$function$;
+
+CREATE FUNCTION hr.my_overtime_requests(p_login bytea, p_request jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $function$
+DECLARE
+  viewer integer;
+BEGIN
+  SELECT i.employee_id INTO viewer FROM hr.line_login_identity(p_login) AS i;
+  IF viewer IS NULL THEN
+    RETURN jsonb_build_object('status', 401, 'error', '請重新登入。');
+  END IF;
+  RETURN hr.overtime_request_request(viewer, p_request, NULL);
+END;
+$function$;
+
 DO $permissions$
 DECLARE
   principal name;
@@ -316,7 +660,11 @@ BEGIN
   FOREACH target IN ARRAY ARRAY[
     'TABLE hr.overtime_request', 'TABLE hr.overtime_correction',
     'FUNCTION hr.overtime_work_date(integer, timestamptz, timestamptz)',
-    'FUNCTION hr.overtime_results(integer, date, date, bigint)'
+    'FUNCTION hr.overtime_results(integer, date, date, bigint)', 'FUNCTION hr.overtime_start_date()',
+    'FUNCTION hr.overtime_usage(integer, date, integer)',
+    'FUNCTION hr.overtime_quote(integer, timestamptz, timestamptz, bigint)', 'FUNCTION hr.overtime_card(bigint)',
+    'FUNCTION hr.overtime_detail(integer, bigint)', 'FUNCTION hr.overtime_request_request(integer, jsonb, bigint)',
+    'FUNCTION hr.my_overtime_requests(bytea, jsonb)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON %s FROM PUBLIC', target);
     FOR principal IN SELECT rolname FROM pg_roles WHERE rolname IN
@@ -325,6 +673,9 @@ BEGIN
       EXECUTE format('REVOKE ALL ON %s FROM %I', target, principal);
     END LOOP;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hr_web_pilot') THEN
+    GRANT EXECUTE ON FUNCTION hr.my_overtime_requests(bytea, jsonb) TO hr_web_pilot;
+  END IF;
 END;
 $permissions$;
 
