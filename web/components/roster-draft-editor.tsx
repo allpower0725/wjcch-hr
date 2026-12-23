@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState, useTransition, type ReactNode } from "react"
+import { useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
@@ -15,6 +15,7 @@ import { ArrowLeftRight, ArrowRight, CalendarClock, CalendarDays, CalendarPlus, 
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
+import { rosterFeature } from "../lib/features"
 import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
@@ -27,6 +28,7 @@ import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { ProgressUpdates } from "./approval-progress"
 import { AttentionItem, AttentionList } from "./attention-items"
+import { FeatureHeader } from "./feature-header"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
@@ -41,13 +43,12 @@ import shiftDialog from "./shift-dialog.module.css"
 type BatchMode = "add" | "delete"
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 
-export function RosterDraftEditor({ unit, units, month, today, back, people, viewerId, draft, approval, approvalError,
+export function RosterDraftEditor({ unit, units, month, today, people, viewerId, draft, approval, approvalError,
   initialView, initialDate, initialPerson, readsUnit, unitView, daysOffAllowed, attention }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
   today: string
-  back: ReactNode
   people: RosterPerson[]
   viewerId: number
   draft?: RosterDraft
@@ -299,11 +300,9 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   return (
     <>
       <LoadingFeedback message={writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
-      <header className={panel.pageHeader} inert={saving}>
-        {back}
-        <h1 className={panel.title}>班表編輯</h1>
+      <FeatureHeader feature={rosterFeature} inert={saving}>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
-      </header>
+      </FeatureHeader>
       {attention && <div className={styles.attention} inert={saving}>
         <ProgressUpdates card="roster" fresh={attention.updates} readAt={attention.readAt} action={(update, title) => {
           if (update.of !== "roster_member") return

@@ -7,15 +7,13 @@ import gsap from "gsap"
 import { ExternalLink, X } from "lucide-react"
 import Image from "next/image"
 import { useRef, useState } from "react"
+import { lineAccountUrl } from "../lib/line-official"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
 import styles from "./line-account.module.css"
 
 gsap.registerPlugin(useGSAP)
-
-/** The hospital's LINE official account. public/line-qr.svg encodes this exact address; regenerate it if this changes. */
-const lineAccountUrl = "https://line.me/R/ti/p/%40460yzrjp"
 
 function LineMark({ className }: { className?: string }) {
   return (

@@ -1,0 +1,33 @@
+/* A feature's picture on its category's tint. The icon tones keep at least 4.5:1 on their tint. */
+.art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3.25rem;
+  block-size: 3.25rem;
+  overflow: hidden;
+  border-radius: 0.8125rem;
+  background: var(--art-tint);
+  color: var(--art-ink);
+}
+
+.art[data-kind="picture"] svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.art[data-kind="icon"] {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 0.6875rem;
+}
+
+.art[data-tone="sky"] { --art-tint: #d3e5f8; --art-ink: #2b598b; }
+.art[data-tone="mint"] { --art-tint: #cdebe3; --art-ink: #2b7565; }
+.art[data-tone="butter"] { --art-tint: #fbe8b5; --art-ink: #8a6212; }
+.art[data-tone="blush"] { --art-tint: #f9d8c9; --art-ink: #a1523a; }
+
+@media (max-width: 560px) {
+  .art[data-kind="picture"] { inline-size: 3rem; block-size: 3rem; }
+}

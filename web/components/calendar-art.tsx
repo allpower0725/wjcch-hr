@@ -194,22 +194,19 @@ export function EmptyDayArt({ className }: { className?: string }) {
   )
 }
 
-/** The home page's announcements: a megaphone calling out over a notice board. */
+/** The home page's announcements: a loudhailer beside a pinned notice, on the warm tint of its card. */
 export function AnnouncementArt({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 120 84" aria-hidden="true" focusable="false" data-announcement-art>
-      <circle cx="64" cy="42" r="36" fill={pale} />
-      <rect x="18" y="20" width="44" height="50" rx="7" fill="#fff" stroke={sky} strokeWidth="2.5" />
-      <path d="M28 34h24M28 44h18M28 54h22" stroke={mist} strokeWidth="3" strokeLinecap="round" />
-      <circle cx="40" cy="20" r="4" fill={warm} />
-      <path d="M66 44l22-14v32L66 50z" fill={blue} stroke={ink} strokeWidth="2" strokeLinejoin="round" />
-      <rect x="58" y="42" width="10" height="10" rx="3" fill={ink} />
-      <path d="M70 52l3 12h6l-2-10" fill={sky} stroke={ink} strokeWidth="2" strokeLinejoin="round" />
-      <g data-art-float stroke={sky} strokeWidth="3" strokeLinecap="round" fill="none">
-        <path d="M95 36c3 3 3 9 0 12" />
-        <path d="M101 31c6 6 6 16 0 22" />
-      </g>
-      <path data-art-float d="M100 16c5-2 10 2 10 7-5 2-10-2-10-7z" fill={blush} stroke={warm} strokeWidth="1.5" />
+    <svg className={className} viewBox="0 0 120 84" aria-hidden="true" focusable="false">
+      <circle cx="62" cy="44" r="37" fill="#f6cdbb" />
+      <rect x="16" y="18" width="46" height="54" rx="7" fill="#fff" />
+      <path d="M26 34h26M26 45h19M26 56h23" stroke="#e4b6a2" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="39" cy="18" r="5" fill="#c9674a" />
+      <path d="M66 44l24-15v35L66 51z" fill="#386da7" />
+      <path d="M90 29v35c5 0 7-8 7-17.5S95 29 90 29z" fill="#2b598b" />
+      <rect x="57" y="41" width="11" height="13" rx="3" fill="#2b598b" />
+      <path d="M69 54l3 13h8l-3-10z" fill="#a9bede" />
+      <path d="M103 37c4 5 4 13 0 18M109 31c7 9 7 21 0 30" stroke="#c9674a" strokeWidth="3.5" fill="none" strokeLinecap="round" />
     </svg>
   )
 }

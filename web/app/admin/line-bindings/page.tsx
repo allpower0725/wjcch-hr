@@ -1,11 +1,9 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
+import { FeatureHeader } from "../../../components/feature-header"
 import { LineBindingAdmin } from "../../../components/line-binding-admin"
-import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { AppShell } from "../../../components/shell"
 import { lineBindingFeature } from "../../../lib/features"
@@ -37,12 +35,7 @@ export default async function AdminLineBindingsPage() {
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>{lineBindingFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={lineBindingFeature} />
           {"error" in overview ? <p className="notice error">{overview.error}</p>
             : <LineBindingAdmin initial={overview} initialEvents={events} />}
         </div>

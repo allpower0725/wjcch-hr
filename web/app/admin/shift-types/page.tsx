@@ -1,10 +1,8 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
-import { PortalLink } from "../../../components/loading-state"
+import { FeatureHeader } from "../../../components/feature-header"
 import { PortalEntry } from "../../../components/portal"
 import { ShiftTypeSettings } from "../../../components/shift-type-settings"
 import { AppShell } from "../../../components/shell"
@@ -33,12 +31,7 @@ export default async function AdminShiftTypesPage() {
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>{shiftTypeSettingsFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={shiftTypeSettingsFeature} />
           {"error" in overview ? <p className="notice error">{overview.error}</p> : <ShiftTypeSettings initial={overview} />}
         </div>
       </AnimatedMain>

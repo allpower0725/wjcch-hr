@@ -1,10 +1,8 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
-import { PortalLink } from "../../components/loading-state"
+import { FeatureHeader } from "../../components/feature-header"
 import { PortalEntry } from "../../components/portal"
 import { RosterDraftEditor } from "../../components/roster-draft-editor"
 import { AppShell } from "../../components/shell"
@@ -72,11 +70,6 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
   const openingStatus = initialPerson === undefined ? undefined : approval?.members?.[initialPerson]?.status
   const daysOffAllowed = calendar && "holidays" in calendar
     ? monthStats(month, calendar.holidays.map((holiday) => holiday.date)).off : undefined
-  const back = (
-    <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
-      <ArrowLeft size={22} aria-hidden="true" />
-    </Button>
-  )
 
   return (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
@@ -84,13 +77,13 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
         <div className={styles.workspace} data-reveal>
           {selected ? (
             <RosterDraftEditor key={`${identitySwitch?.switchId ?? "self"}/${selected.id}/${month}/${initialDate}`}
-              unit={selected} units={roster.units} month={month} today={today} back={back} people={roster.people}
+              unit={selected} units={roster.units} month={month} today={today} people={roster.people}
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialRosterView(view, openingStatus)} initialPerson={initialPerson}
               readsUnit={ownOnly} unitView={unitView} daysOffAllowed={daysOffAllowed} attention={attention} />
           ) : <>
-            <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>
+            <FeatureHeader feature={rosterFeature} />
             <p className={styles.panel}>目前沒有可排班的單位。</p>
           </>}
         </div>

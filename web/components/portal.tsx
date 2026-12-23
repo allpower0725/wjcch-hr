@@ -3,16 +3,19 @@ import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { featureIcons } from "./feature-icons"
 import { HomeAttentionProvider } from "./home-attention"
-import { HomeServices } from "./home-services"
 import { HomeAnnouncementBoard } from "./home-announcements"
+import { HomeScene } from "./home-scene"
+import { HomeServices } from "./home-services"
 import { PortalLink } from "./loading-state"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, overtimeFeature, profileFeature,
   emailLogFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, unitAttendanceFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
+import { taipeiDaylight } from "../lib/daylight"
 import type { HomeLayout } from "../lib/home-layout"
 import type { HomeAnnouncements } from "../lib/hospital-calendar"
 import { liffEntryPath } from "../lib/liff-entry"
+import { taipeiDate } from "../lib/roster-draft"
 
 type PortalIdentity = { employee: PortalEmployee }
 
@@ -111,6 +114,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
   homeLayout?: HomeLayout
 }) {
   const { employee } = identity
+  const day = Number(taipeiDate().slice(8))
   const management = [
     ...(showRosterApproval ? [rosterApprovalFeature] : []),
     ...(showUnitAttendance ? [unitAttendanceFeature] : []),
@@ -119,27 +123,30 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
       punchRosterFeature, emailLogFeature] : []),
   ]
   return (
-    <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}>
-      <AnimatedMain className="site-width workspace" scene="dashboard">
-        <h1 className="dashboard-title">工作台首頁</h1>
-        <HomeAnnouncementBoard data={announcements} />
-        <HomeAttentionProvider enabled={showAttention}>
-          {showRoster && (
-            <section className="features" aria-labelledby="personal-title">
-              <h2 id="personal-title">個人服務</h2>
-              <HomeServices section="personal" saved={homeLayout.personal}
-                features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, overtimeFeature, rosterFeature, calendarFeature, orgChartFeature]} />
-            </section>
-          )}
-          {management.length > 0 && (
-            <section className="features" aria-labelledby="management-title">
-              <h2 id="management-title">管理服務</h2>
-              {showRosterApproval && <p className="section-note">案件簽核依實際關卡分派。</p>}
-              <HomeServices section="management" features={management} saved={homeLayout.management} />
-            </section>
-          )}
-        </HomeAttentionProvider>
-      </AnimatedMain>
+    <AppShell employee={employee} database={database} hosted={hosted} identitySwitch={identitySwitch}
+      footer={{ home: true, links: showRoster }}>
+      <div className="home">
+        <HomeScene time={taipeiDaylight()} />
+        <AnimatedMain className="site-width workspace" scene="dashboard">
+          <h1 className="sr-only">工作台首頁</h1>
+          <HomeAnnouncementBoard data={announcements} />
+          <HomeAttentionProvider enabled={showAttention}>
+            {showRoster && (
+              <section className="features" aria-labelledby="personal-title">
+                <h2 id="personal-title">個人服務</h2>
+                <HomeServices day={day} section="personal" saved={homeLayout.personal}
+                  features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, overtimeFeature, rosterFeature, calendarFeature, orgChartFeature]} />
+              </section>
+            )}
+            {management.length > 0 && (
+              <section className="features" aria-labelledby="management-title">
+                <h2 id="management-title">管理服務</h2>
+                <HomeServices day={day} section="management" features={management} saved={homeLayout.management} />
+              </section>
+            )}
+          </HomeAttentionProvider>
+        </AnimatedMain>
+      </div>
     </AppShell>
   )
 }

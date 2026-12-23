@@ -1,11 +1,9 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
 import { EmployeeMaintenance } from "../../components/employee-maintenance"
-import { PortalLink } from "../../components/loading-state"
+import { FeatureHeader } from "../../components/feature-header"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { readEmployeeList } from "../../lib/employee-maintenance-db"
@@ -40,13 +38,8 @@ export default async function EmployeeMaintenancePage({ searchParams }: PageProp
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href={returnTo ? `/${returnTo.slug}` : "/"} />}
-              aria-label={returnTo ? `返回${returnTo.title}` : "返回工作台"}>
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>{employeeMaintenanceFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={employeeMaintenanceFeature} back={returnTo ? `/${returnTo.slug}` : "/"}
+            backLabel={returnTo ? `返回${returnTo.title}` : "返回工作台"} />
           {"error" in overview ? <p className="notice error">{overview.error}</p>
             : <EmployeeMaintenance initial={overview} start={{ employeeId, query }} />}
         </div>

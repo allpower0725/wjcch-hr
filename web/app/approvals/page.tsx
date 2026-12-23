@@ -2,14 +2,12 @@ import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
 import { ProgressUpdates } from "../../components/approval-progress"
 import { ApprovalTypeTabs } from "../../components/approval-type-tabs"
 import { CorrectionApprovals, CorrectionReviewCase } from "../../components/correction-approvals"
+import { FeatureHeader } from "../../components/feature-header"
 import { LeaveApprovals, LeaveReviewCase, type LeaveInbox } from "../../components/leave-approvals"
-import { PortalLink } from "../../components/loading-state"
 import { OvertimeApprovals, OvertimeReviewCase, type OvertimeInbox } from "../../components/overtime-approvals"
 import { PortalEntry } from "../../components/portal"
 import { ProfileApprovals, ProfileReviewCase } from "../../components/profile-approvals"
@@ -85,12 +83,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
-          <header className={panel.pageHeader}>
-            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={backLabel}>
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={panel.title}>{title}</h1>
-          </header>
+          <FeatureHeader feature={rosterApprovalFeature} back={back} backLabel={backLabel} intro={back === "/"} />
           {children}
         </div>
       </AnimatedMain>

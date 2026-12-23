@@ -1,0 +1,115 @@
+/*
+ * The explanation box: the home cards' tooltip and the note beside a feature page's title. A pale, slightly see-through
+ * green from the hospital's mark, in the shape of a Fomantic UI tooltip. ::before is the box and ::after its arrow; the
+ * box's edge is masked open where the arrow joins, so nothing shows through twice.
+ */
+.tip {
+  --tip-surface: #effaf7d1;
+  --tip-line: #a6d6cbcc;
+  --tip-ink: #1d5a4d;
+  --tip-radius: 6px;
+  --tip-arrow: 12px;
+  /* Half the arrow's diagonal: how much of the edge it covers on each side of its point. */
+  --tip-notch: calc(var(--tip-arrow) * 0.7071);
+  --tip-at: 50%;
+  isolation: isolate;
+  color: var(--tip-ink);
+  font-weight: 600;
+}
+
+.tip::before,
+.tip::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: var(--tip-surface) padding-box;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.tip::before {
+  inset: 0;
+  border: 1px solid var(--tip-line);
+  border-radius: var(--tip-radius);
+}
+
+/* A square turned on its corner, cut to the half outside the box. */
+.tip::after {
+  inline-size: var(--tip-arrow);
+  block-size: var(--tip-arrow);
+  border: solid var(--tip-line);
+  border-width: 0 1px 1px 0;
+  border-end-end-radius: 2px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.tip[data-side="top"]::before {
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 1px) no-repeat,
+    linear-gradient(90deg, #000 calc(var(--tip-at) - var(--tip-notch)), #0000 0 calc(var(--tip-at) + var(--tip-notch)), #000 0) 0 100% / 100% 1px no-repeat;
+}
+
+.tip[data-side="top"]::after {
+  inset-block-start: calc(100% - 1px - var(--tip-arrow) / 2);
+  left: calc(var(--tip-at) - var(--tip-arrow) / 2);
+  rotate: 45deg;
+}
+
+.tip[data-side="bottom"]::before {
+  mask:
+    linear-gradient(#000 0 0) 0 100% / 100% calc(100% - 1px) no-repeat,
+    linear-gradient(90deg, #000 calc(var(--tip-at) - var(--tip-notch)), #0000 0 calc(var(--tip-at) + var(--tip-notch)), #000 0) 0 0 / 100% 1px no-repeat;
+}
+
+.tip[data-side="bottom"]::after {
+  inset-block-start: calc(1px - var(--tip-arrow) / 2);
+  left: calc(var(--tip-at) - var(--tip-arrow) / 2);
+  rotate: 225deg;
+}
+
+.tip[data-side="right"]::before {
+  mask:
+    linear-gradient(#000 0 0) 100% 0 / calc(100% - 1px) 100% no-repeat,
+    linear-gradient(#000 calc(var(--tip-at) - var(--tip-notch)), #0000 0 calc(var(--tip-at) + var(--tip-notch)), #000 0) 0 0 / 1px 100% no-repeat;
+}
+
+.tip[data-side="right"]::after {
+  inset-block-start: calc(var(--tip-at) - var(--tip-arrow) / 2);
+  left: calc(1px - var(--tip-arrow) / 2);
+  rotate: 135deg;
+}
+
+/* The tooltip over a home card. */
+.popup {
+  --tip-at: var(--arrow-offset, 50%);
+  inline-size: max-content;
+  max-inline-size: min(26rem, 100vw - 1.5rem);
+  margin: 0;
+  padding: 0.7em 1em;
+  overflow: visible;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: 0 6px 18px #1d5a4d26;
+  font-size: 1rem;
+  line-height: 1.43;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform-origin: var(--transform-origin);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .popup { transition: scale 0.2s ease, opacity 0.2s ease; }
+  .popup:is([data-starting-style], [data-ending-style]) { scale: 0.8; }
+  .popup[data-instant] { transition: none; }
+}
+
+.popup:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .tip { --tip-surface: #effaf7; --tip-line: #a6d6cb; }
+}
+
+@media (forced-colors: active) {
+  .tip { --tip-surface: Canvas; --tip-line: CanvasText; --tip-ink: CanvasText; }
+}

@@ -2,12 +2,11 @@ import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { headers } from "next/headers"
 import { notFound, redirect } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
 import { ProgressUpdates } from "../../components/approval-progress"
 import { AnimatedMain } from "../../components/animated-main"
 import { ApprovalEvents } from "../../components/approval-events"
+import { FeatureHeader } from "../../components/feature-header"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { CorrectionCaseActions, CorrectionContent, OvertimeCorrectionContent, PunchCorrections } from "../../components/punch-corrections"
@@ -73,12 +72,7 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={panel.workspace} data-reveal>
-          <header className={panel.pageHeader}>
-            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={backLabel}>
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={panel.title}>{correctionFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={correctionFeature} back={back} backLabel={backLabel} intro={back === "/"} />
           {children}
         </div>
       </AnimatedMain>

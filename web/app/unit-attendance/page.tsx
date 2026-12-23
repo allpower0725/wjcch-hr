@@ -1,12 +1,10 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
 import { AnimatedMain } from "../../components/animated-main"
 import { AttendanceView } from "../../components/attendance-view"
-import { PortalLink } from "../../components/loading-state"
+import { FeatureHeader } from "../../components/feature-header"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { UnitAttendanceBoard } from "../../components/unit-attendance"
@@ -56,13 +54,9 @@ export default async function UnitAttendancePage({ searchParams }: PageProps<"/u
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href={person ? unitAttendanceHref(place) : "/"} />}
-              aria-label={person ? "返回單位出勤" : "返回工作台"}>
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>{employee ? `${employee.name}的出勤` : unitAttendanceFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={unitAttendanceFeature} title={employee && `${employee.name}的出勤`} intro={!person}
+            back={person ? unitAttendanceHref(place) : "/"}
+            backLabel={person ? "返回單位出勤" : "返回工作台"} />
           {failure ? <p className="notice error">{failure.error}</p>
             : "employee" in read ? (
               <>

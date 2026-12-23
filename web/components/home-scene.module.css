@@ -1,0 +1,59 @@
+/* The drawing keeps its size and slides under the cards, so the page starts where it did without it. */
+.scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  block-size: 130px;
+  overflow: hidden;
+  background: linear-gradient(var(--sky-top), var(--sky-low) 74px, transparent 0) no-repeat;
+  pointer-events: none;
+}
+
+.scene svg {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  display: block;
+  inline-size: 1920px;
+  block-size: 130px;
+  overflow: visible;
+  translate: -50% 0;
+}
+
+.stars {
+  fill: #fff;
+  opacity: var(--stars, 0);
+}
+
+/* Phones show the hospital itself, a little smaller. */
+@media (max-width: 767px) {
+  .scene { block-size: 111px; }
+
+  .scene svg {
+    inline-size: 1638px;
+    block-size: 111px;
+    translate: -64.5% 0;
+  }
+}
+
+/* 清晨、白天、傍晚、夜間 */
+.scene[data-time="dawn"] {
+  --sky-top: #f9d9c6; --sky-low: #fdf1e4; --sun: #f6b98f; --glow: #fff3e6; --cloud: #fffaf5;
+  --hill-far: #c4d3e2; --hill-near: #a9cbc6; --ground: #86b5a9;
+  --wall: #fffaf4; --wall-shade: #f0e3da; --window: #c9dbea; --window-lit: #ffe2a0;
+}
+.scene[data-time="day"] {
+  --sky-top: #bfdcf6; --sky-low: #eaf5fd; --sun: #ffd978; --glow: #fff6d8; --cloud: #fff;
+  --hill-far: #b9d2ea; --hill-near: #a3d0c6; --ground: #7fb8aa;
+  --wall: #fff; --wall-shade: #dfeaf5; --window: #a9c8e8; --window-lit: #a9c8e8;
+}
+.scene[data-time="dusk"] {
+  --sky-top: #8fa6d4; --sky-low: #fbd3b4; --sun: #f58f5f; --glow: #ffe0c4; --cloud: #fbe3dc;
+  --hill-far: #8c9fc6; --hill-near: #7ba3ad; --ground: #5f8d8c;
+  --wall: #fdeee4; --wall-shade: #dccfd3; --window: #8ea6c9; --window-lit: #ffdc8c;
+}
+.scene[data-time="night"] {
+  --sky-top: #16294a; --sky-low: #37598a; --sun: #fdf3cf; --glow: #5a7bab; --cloud: #48689a;
+  --hill-far: #2c4a78; --hill-near: #28546b; --ground: #23505a;
+  --wall: #aebfd9; --wall-shade: #7f96b9; --window: #50699a; --window-lit: #ffd978; --stars: 1;
+}

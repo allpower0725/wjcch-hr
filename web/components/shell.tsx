@@ -8,6 +8,7 @@ import { RosterIdentityBanner, RosterIdentityScope } from "./admin-identity-cont
 import { LogoutButton } from "./auth-client"
 import { LineAccount } from "./line-account"
 import { PortalLink } from "./loading-state"
+import { SiteFooter } from "./site-footer"
 
 export type PortalEmployee = {
   employeeNo: string
@@ -54,12 +55,14 @@ function AccountInfo({ employee }: { employee: PortalEmployee }) {
   )
 }
 
-export function AppShell({ children, employee, hosted = false, database = false, identitySwitch }: {
+export function AppShell({ children, employee, hosted = false, database = false, identitySwitch, footer }: {
   children: ReactNode
   employee: PortalEmployee | null
   hosted?: boolean
   database?: boolean
   identitySwitch?: IdentitySwitchView
+  /** The home page's taller footer, with its links once the services behind them are open. */
+  footer?: { home: true; links: boolean }
 }) {
   return (
     <>
@@ -79,10 +82,7 @@ export function AppShell({ children, employee, hosted = false, database = false,
       </header>
       {identitySwitch && <RosterIdentityBanner view={identitySwitch} />}
       <RosterIdentityScope view={identitySwitch}>{children}</RosterIdentityScope>
-      <footer className="site-footer site-width">
-        <span>人力資源管理系統</span>
-        <span>{hosted ? "院內人資測試環境" : "本機測試環境 · 使用合成資料"}</span>
-      </footer>
+      <SiteFooter {...footer} hosted={hosted} />
     </>
   )
 }

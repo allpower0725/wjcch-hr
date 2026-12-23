@@ -2,11 +2,10 @@ import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
 import { ProgressUpdates } from "../../components/approval-progress"
 import { AnimatedMain } from "../../components/animated-main"
+import { FeatureHeader } from "../../components/feature-header"
 import { PortalLink } from "../../components/loading-state"
 import { CompensationBadge, OvertimeSections, UsageNotice } from "../../components/overtime-content"
 import { NewOvertime, OvertimeCaseActions, OvertimeRequests } from "../../components/overtime-requests"
@@ -64,13 +63,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={panel.workspace} data-reveal>
-          <header className={panel.pageHeader}>
-            <Button className={panel.back} render={<PortalLink href={back} />} aria-label={backLabel}>
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={panel.title}>{overtimeFeature.title}</h1>
-            {action}
-          </header>
+          <FeatureHeader feature={overtimeFeature} back={back} backLabel={backLabel} intro={back === "/"}>{action}</FeatureHeader>
           {children}
         </div>
       </AnimatedMain>

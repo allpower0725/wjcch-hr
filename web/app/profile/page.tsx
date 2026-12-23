@@ -1,10 +1,8 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
 import { AnimatedMain } from "../../components/animated-main"
-import { PortalLink } from "../../components/loading-state"
+import { FeatureHeader } from "../../components/feature-header"
 import { MyProfilePage } from "../../components/my-profile"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
@@ -35,12 +33,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>{profileFeature.title}</h1>
-          </header>
+          <FeatureHeader feature={profileFeature} />
           {identitySwitch && "person" in identitySwitch && (
             <p className="notice info">此頁不隨身分切換，顯示的是您本人的資料。</p>
           )}

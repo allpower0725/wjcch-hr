@@ -121,11 +121,12 @@ const serviceGrid = definePrimitive({
     root: slot<{}, { order: string[]; moving: string | null }>({
       state: (state, { api }) => ({ order: api.reorder.order(state), moving: state.moving?.key ?? null }),
     }),
-    item: slot<{ value: string; title: string }>({
-      props: { value: "string", title: "string" },
+    item: slot<{ value: string; title: string; about?: string }>({
+      // `about` is the id of what the card is for, heard before how to move it.
+      props: { value: "string", title: "string", about: "string" },
       attrs: (state, part) => ({
         draggable: "false",
-        "aria-describedby": `${part.id}-hint`,
+        "aria-describedby": [part.props.about, `${part.id}-hint`].filter(Boolean).join(" "),
         "data-grabbed": part.api.reorder.moving(state, part.key) ? "" : undefined,
         "data-dragging": part.api.reorder.dragging(state, part.key) ? "" : undefined,
       }),

@@ -5,11 +5,13 @@ import gsap from "gsap"
 import { Flip } from "gsap/Flip"
 import { ArrowRight } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip"
 import { createParts, usePart, usePrimitive, type PrimitiveHandle } from "@ui-sdk/react/primitive"
-import { featureIcons } from "./feature-icons"
+import { FeatureArt } from "./feature-art"
 import { useHomeAttention } from "./home-attention"
 import { PortalLink } from "./loading-state"
 import { serviceGrid } from "./service-grid"
+import tip from "./tip.module.css"
 import type { Feature } from "../lib/features"
 import { attentionText, type AttentionSlug } from "../lib/home-attention"
 import { orderBySaved, orderToSave, type HomeSection } from "../lib/home-layout"
@@ -21,14 +23,24 @@ const { Item: ServiceGridItem, Hint: ServiceGridHint } = createParts(serviceGrid
 /** How long after the last move the order is saved, so a few quick moves save once. */
 const saveDelay = 600
 const retryDelay = 2000
+/** A short rest on a card before its explanation shows, so moving across the page opens nothing. */
+const tipDelay = 120
 
 /**
  * 首頁排序: one home page section's service cards, in the signed-in person's own order. Moving a card saves the new
- * order quietly in the background; the grid itself keeps the shared `.feature-grid` columns at every width.
+ * order quietly in the background; the grid itself keeps the shared `.feature-grid` columns at every width. What a card
+ * is for shows in a tooltip, above the card so it covers no 關注標籤 beside it, and never while a card is being moved.
  */
-export function HomeServices({ section, features, saved }: { section: HomeSection; features: Feature[]; saved?: string[] }) {
+export function HomeServices({ section, features, saved, day }: {
+  section: HomeSection
+  features: Feature[]
+  saved?: string[]
+  /** Today's day of the month, shown on 全院行事曆. */
+  day: number
+}) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [ranking, setRanking] = useState(saved ?? [])
+  const [explained, setExplained] = useState<string | null>(null)
   const slugs = features.map((feature) => feature.slug)
   const order = useMemo(() => orderBySaved(slugs, ranking), [slugs.join(), ranking]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useQuietSave(section, saved)
@@ -39,25 +51,30 @@ export function HomeServices({ section, features, saved }: { section: HomeSectio
   return usePart(grid, "root", {}, {
     ref: gridRef,
     className: "feature-grid",
-    children: ({ order: shown }) => (
+    children: ({ order: shown, moving }) => (
       <>
         <ReorderMotion grid={grid} order={shown.join()} scope={gridRef} />
         {shown.map((slug) => {
           const feature = bySlug.get(slug)
           if (!feature) return null
-          const Icon = featureIcons[feature.icon]
+          const about = `about-${slug.replace("/", "-")}`
           const count = attention[slug as AttentionSlug] ?? 0
           return (
-            <ServiceGridItem key={slug} value={slug} title={feature.title} className="feature-card" data-reveal
-              render={<PortalLink href={`/${slug}`} prefetch={false} />}>
-              <span className="feature-icon"><Icon size={23} aria-hidden="true" /></span>
-              <div>
+            <Tooltip key={slug} delay={tipDelay} open={explained === slug && moving === null}
+              onOpenChange={(open) => setExplained((current) => open ? slug : current === slug ? null : current)}>
+              <TooltipTrigger render={
+                <ServiceGridItem value={slug} title={feature.title} about={about} className="feature-card" data-reveal
+                  render={<PortalLink href={`/${slug}`} prefetch={false} />} />
+              }>
+                <FeatureArt feature={feature} day={day} />
                 <h3>{feature.title}{count > 0 && <span className="sr-only">{attentionText(count, slug as AttentionSlug)}</span>}</h3>
-                <p>{feature.description}</p>
-              </div>
-              <ArrowRight size={18} className="feature-arrow" aria-hidden="true" />
-              <AttentionLabel count={count} />
-            </ServiceGridItem>
+                <ArrowRight size={18} className="feature-arrow" aria-hidden="true" />
+                <AttentionLabel count={count} />
+              </TooltipTrigger>
+              <TooltipContent id={about} className={`${tip.tip} ${tip.popup}`} side="top" sideOffset={13}>
+                {feature.description}
+              </TooltipContent>
+            </Tooltip>
           )
         })}
         <ServiceGridHint className="sr-only">

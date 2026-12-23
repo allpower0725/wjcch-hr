@@ -1,11 +1,9 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
-import { Button } from "@ui-sdk/react/button"
-import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
 import { IdentitySwitchForm } from "../../../components/admin-identity-controls"
-import { PortalLink } from "../../../components/loading-state"
+import { FeatureHeader } from "../../../components/feature-header"
 import { PortalEntry } from "../../../components/portal"
 import { AppShell } from "../../../components/shell"
 import type { SwitchPerson } from "../../../lib/admin-identity"
@@ -35,12 +33,7 @@ export default async function AdminIdentityPage() {
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={view}>
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
-          <header className={styles.pageHeader}>
-            <Button className={styles.back} render={<PortalLink href="/" />} aria-label="返回工作台">
-              <ArrowLeft size={22} aria-hidden="true" />
-            </Button>
-            <h1 className={styles.title}>身分切換</h1>
-          </header>
+          <FeatureHeader feature={identitySwitchFeature} />
           {"error" in targets ? <p className="notice error" role="alert">{targets.error}</p>
             : <IdentitySwitchForm people={targets.people} />}
         </div>
