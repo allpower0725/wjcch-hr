@@ -9,6 +9,7 @@ const signedOut = { status: 401, error: "請重新登入。" }
 const unavailable = { status: 503, error: "暫時無法讀取單位出勤，請稍後再試。" }
 
 type Request = { view: "access" } | { view: "day"; date: string; unitId: number | null }
+  | { view: "month"; month: string; unitId: number | null }
   | { view: "person"; employeeId: number; month: string }
 
 /** Reads for the signed-in person, or by the access and units of the person a system administrator has switched to. */
@@ -37,6 +38,10 @@ export async function canOpenUnitAttendance(mode: RosterMode) {
 /** One day of everyone in the scope, or in one of its units with those below it. 404 for any other unit. */
 export const readUnitDay = (mode: RosterMode, day: { date: string; unitId: number | null }) =>
   read<UnitAttendance>(mode, { view: "day", ...day })
+
+/** One month of the same people. */
+export const readUnitMonth = (mode: RosterMode, month: { month: string; unitId: number | null }) =>
+  read<UnitAttendance>(mode, { view: "month", ...month })
 
 /** One month of someone in the scope, as 打卡紀錄 shows it to them. 404 for anyone else. */
 export const readUnitPerson = (mode: RosterMode, person: { employeeId: number; month: string }) =>

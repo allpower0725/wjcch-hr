@@ -3,7 +3,7 @@ import test from "node:test"
 
 import type { AttendanceDay, AttendanceShift } from "./attendance"
 import { featureForPath, unitAttendanceFeature } from "./features"
-import { dayHeadline, dayRange, earliestSync, groupDay, parseUnitAttendanceQuery, rowBadges, unitAttendanceHref,
+import { dayHeadline, dayRange, earliestSync, groupDay, groupMonth, monthCell, parseUnitAttendanceQuery, rowBadges, unitAttendanceHref,
   type UnitAttendancePerson } from "./unit-attendance"
 
 const date = "2026-12-22"
@@ -87,6 +87,42 @@ test("a person without a punch account is marked and never short of punches", ()
   assert.equal(groupDay([closed, coming], date).counts.missing, 0)
 })
 
+test("a month lists the most problems first, then by employee number, and folds those without a roster", () => {
+  const early = shift({ out: { state: "early", at: at("16:30"), minutes: 30 } })
+  const both = shift({ in: { state: "late", at: at("08:01"), minutes: 1 }, out: { state: "missing" } })
+  const none = person({ punches: [{ at: at("07:58"), role: "extra" }] }, { rostered: false })
+  const unpaid = person(undefined, { rostered: false, onLeave: true })
+  const fine = person({ shift: shift({ leave: { approved: { minutes: 90, whole: false, types: ["annual"] } } }) })
+  const once = person({ shift: early })
+  const twice = person({ shift: both })
+  const again = person({ shift: early })
+  const long = person(undefined, { rostered: false })
+  long.longLeaves = [{ employeeId: long.employeeId, first: date, last: date, type: "maternity" }]
+  const month = groupMonth([none, unpaid, fine, once, twice, again, long])
+  assert.deepEqual(names(month.rows), [twice, once, again, fine, long].map((item) => item.employeeId))
+  assert.deepEqual(month.away.map((item) => item.employeeId), [none, unpaid].map((item) => item.employeeId))
+  assert.deepEqual(month.counts, { people: 3, missing: 1, late: 1, early: 2 })
+  assert.deepEqual(month.rows[0].counts, { shifts: 1, late: 1, early: 0, missing: 1, leaveMinutes: 0 })
+  assert.equal(month.rows[3].counts.leaveMinutes, 90)
+  assert.equal(monthCell(month.rows[4].days.get(date)), "leave")
+})
+
+test("a day of the month shows its most pressing problem, then leave, then that there is a shift", () => {
+  const cell = (day?: Partial<AttendanceDay>) => monthCell(day && { date, punches: [], ...day })
+  const late = { state: "late", at: at("08:12"), minutes: 12 } as const
+  const early = { state: "early", at: at("16:30"), minutes: 30 } as const
+  const part = { approved: { minutes: 60, whole: false, types: ["annual"] } } as AttendanceShift["leave"]
+  assert.equal(cell({ shift: shift({ in: late, out: { state: "missing" } }) }), "missing")
+  assert.equal(cell({ shift: shift({ in: late, out: early }) }), "late")
+  assert.equal(cell({ shift: shift({ out: early, leave: part }) }), "early")
+  assert.equal(cell({ shift: shift({ leave: part }) }), "leave")
+  assert.equal(cell({ shift: shift({ leave: { pending: { caseIds: ["9"], whole: true } } }) }), "leave")
+  assert.equal(cell({ shift: shift() }), "shift")
+  assert.equal(cell({ shift: { kind: "off", code: "R", name: "一般休假" } }), null)
+  assert.equal(cell({}), null)
+  assert.equal(cell(), null)
+})
+
 test("the data is as fresh as the person's whose device reported longest ago", () => {
   assert.equal(earliestSync([]), null)
   assert.equal(earliestSync([person(undefined, { syncedAt: null })]), null)
@@ -99,14 +135,17 @@ test("the address keeps the unit and the day while a person is open", () => {
   assert.equal(unitAttendanceHref({ unit: 5, date }), `/unit-attendance?unit=5&date=${date}`)
   assert.equal(unitAttendanceHref({ unit: null, date, person: 7, month: "2026-11" }),
     `/unit-attendance?date=${date}&person=7&month=2026-11`)
+  assert.equal(unitAttendanceHref({ view: "month", unit: 5 }), "/unit-attendance?view=month&unit=5")
+  assert.equal(unitAttendanceHref({ view: "day", unit: 5 }), "/unit-attendance?unit=5")
 })
 
 test("only whole numbers, real dates and real months are read from the address", () => {
-  assert.deepEqual(parseUnitAttendanceQuery({}, date), { unit: null, date, person: null, month: "2026-12" })
+  assert.deepEqual(parseUnitAttendanceQuery({}, date), { view: "day", unit: null, date, person: null, month: "2026-12" })
   assert.deepEqual(parseUnitAttendanceQuery({ unit: "5", date: "2026-11-30", person: "7" }, date),
-    { unit: 5, date: "2026-11-30", person: 7, month: "2026-11" })
+    { view: "day", unit: 5, date: "2026-11-30", person: 7, month: "2026-11" })
+  assert.equal(parseUnitAttendanceQuery({ view: "month" }, date)?.view, "month")
   assert.deepEqual(parseUnitAttendanceQuery({ date: "2026-11-30", person: "7", month: "2026-10" }, date)?.month, "2026-10")
-  for (const query of [{ unit: "0" }, { unit: "x" }, { unit: ["1", "2"] }, { unit: "2147483648" }, { date: "2026-02-30" },
+  for (const query of [{ view: "year" }, { view: "day" }, { unit: "0" }, { unit: "x" }, { unit: ["1", "2"] }, { unit: "2147483648" }, { date: "2026-02-30" },
     { date: "" }, { person: "1.5" }, { person: "7", month: "2026-13" }]) {
     assert.equal(parseUnitAttendanceQuery(query, date), undefined, JSON.stringify(query))
   }

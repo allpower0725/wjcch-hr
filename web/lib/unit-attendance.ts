@@ -1,4 +1,4 @@
-import { dayBadges, dayIssues, onLeaveThroughout, monthEnd, validAttendanceMonth, withLongLeaves, type AttendanceDay,
+import { dayBadges, dayIssues, onLeaveThroughout, monthEnd, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay,
   type DayBadge, type DayIssue, type MyAttendance } from "./attendance"
 import type { EmployeeUnit } from "./employee-maintenance"
 import type { LongLeave } from "./long-leave"
@@ -79,6 +79,55 @@ export function groupDay(people: UnitAttendancePerson[], date: string): UnitDay 
   return { working: working.sort((first, second) => first.rank - second.rank).map(({ row }) => row), away: [...off, ...unknown], counts }
 }
 
+export type UnitMonthRow = {
+  person: UnitAttendancePerson
+  days: Map<string, AttendanceDay>
+  /** The month's counts as 打卡紀錄 shows them. */
+  counts: ReturnType<typeof summarize>
+}
+export type UnitMonth = {
+  /** Those with a roster or 長假 in the month: the most problems first. */
+  rows: UnitMonthRow[]
+  /** Everyone else: nothing says when they work. */
+  away: UnitAttendancePerson[]
+  /** people: how many have a problem; the rest count problems. */
+  counts: { people: number; missing: number; late: number; early: number }
+}
+
+/** One month of everyone. People arrive by employee number, and stay so where they have as many problems. */
+export function groupMonth(people: UnitAttendancePerson[]): UnitMonth {
+  const rows: UnitMonthRow[] = []
+  const away: UnitAttendancePerson[] = []
+  const counts = { people: 0, missing: 0, late: 0, early: 0 }
+  for (const person of people) {
+    if (!person.rostered && !person.longLeaves.length) {
+      away.push(person)
+      continue
+    }
+    const days = withLongLeaves(person.days, person.longLeaves)
+    const own = summarize(days)
+    rows.push({ person, days: new Map(days.map((day) => [day.date, day])), counts: own })
+    if (problems(own)) counts.people += 1
+    counts.missing += own.missing
+    counts.late += own.late
+    counts.early += own.early
+  }
+  return { rows: rows.sort((first, second) => problems(second.counts) - problems(first.counts)), away, counts }
+}
+
+const problems = ({ missing, late, early }: UnitMonthRow["counts"]) => missing + late + early
+
+export type MonthCell = "missing" | "late" | "early" | "leave" | "shift"
+
+/** What a day of the month shows: its most pressing problem, then any leave, then that there is a shift. */
+export function monthCell(day: AttendanceDay | undefined): MonthCell | null {
+  if (!day) return null
+  const [issue] = dayIssues(day).sort((first, second) => urgency[first] - urgency[second])
+  if (issue) return issue === "late" || issue === "early" ? issue : "missing"
+  if (day.longLeave || onLeaveThroughout(day.shift) || day.shift?.leave?.approved) return "leave"
+  return day.shift?.kind === "work" ? "shift" : null
+}
+
 /** The badges beside a person: 打卡紀錄's for the day, saying why when there is no shift and marking a missing account. */
 export function rowBadges({ person, day }: UnitDayRow): DayBadge[] {
   if (!day.shift && !day.longLeave) {
@@ -96,14 +145,21 @@ export function earliestSync(people: Pick<UnitAttendancePerson, "syncedAt">[]) {
     syncedAt && (!earliest || Date.parse(syncedAt) < Date.parse(earliest)) ? syncedAt : earliest, null)
 }
 
-/** The page's address: the unit and the day stay in it while a person is open, so going back returns to them. */
-export function unitAttendanceHref({ unit, date, person, month }: {
+export type UnitAttendanceView = "day" | "month"
+
+/**
+ * The page's address: the view, the unit and the day stay in it while a person is open, so going back returns to them. 本月
+ * is the month of the day.
+ */
+export function unitAttendanceHref({ view, unit, date, person, month }: {
+  view?: UnitAttendanceView
   unit?: number | null
   date?: string
   person?: number
   month?: string
 }) {
   const query = new URLSearchParams()
+  if (view === "month") query.set("view", view)
   if (unit) query.set("unit", String(unit))
   if (date) query.set("date", date)
   if (person) query.set("person", String(person))
@@ -120,9 +176,10 @@ export function parseUnitAttendanceQuery(query: Query, today: string) {
   const unit = id(query.unit)
   const person = id(query.person)
   const date = query.date ?? today
-  if (unit === undefined || person === undefined || !validRosterDate(date)) return
+  const view: UnitAttendanceView | undefined = query.view === undefined ? "day" : query.view === "month" ? "month" : undefined
+  if (!view || unit === undefined || person === undefined || !validRosterDate(date)) return
   const month = query.month ?? date.slice(0, 7)
-  return validAttendanceMonth(month) ? { unit, date, person, month } : undefined
+  return validAttendanceMonth(month) ? { view, unit, date, person, month } : undefined
 }
 
 /** The first and the last day that can be opened. */

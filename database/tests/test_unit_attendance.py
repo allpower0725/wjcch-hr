@@ -239,8 +239,11 @@ def test_the_identity_switch_uses_the_persons_access_and_scope(isolated_db):
 
     assert switch("start", token, employeeId=people["unit"])["person"]["employeeId"] == people["unit"]
     assert switched("access") == {"allowed": True}
-    assert switched("day", date=PAST.isoformat()) == day_of(conn, sign_in(conn, people["unit"]))
+    own = sign_in(conn, people["unit"])
+    assert switched("day", date=PAST.isoformat()) == day_of(conn, own)
     assert switched("day", date=PAST.isoformat(), unitId=top) == NOT_FOUND_UNIT
+    month = PAST.strftime("%Y-%m")
+    assert switched("month", month=month) == ask(conn, own, "month", month=month)
     assert admin in ids(day_of(conn, login))
 
     token = token_hash()

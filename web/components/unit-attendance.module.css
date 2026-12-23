@@ -3,9 +3,11 @@
   min-inline-size: 0;
 }
 
-/* The unit and the day stack, and share a line once there is room for both. */
+/* The view and the unit share a line, with the period below, until there is room for all three. */
 .controls {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: 0.5rem 0.75rem;
 }
 
@@ -20,6 +22,14 @@
   .unit {
     grid-template-columns: max-content minmax(0, 1fr);
   }
+}
+
+.view {
+  grid-template-columns: repeat(2, minmax(3.25rem, max-content));
+}
+
+.controls > .dayNav {
+  grid-column: 1 / -1;
 }
 
 .dayNav {
@@ -39,13 +49,16 @@
 
 @container unit-attendance (inline-size >= 42rem) {
   .controls {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
-    align-items: center;
+    grid-template-columns: auto minmax(0, 1fr) minmax(16rem, 20rem);
   }
 
-  .controls > .dayNav:only-child {
-    grid-column: 1 / -1;
-    inline-size: min(100%, 22rem);
+  .controls > .dayNav {
+    grid-column: auto;
+  }
+
+  /* No unit to choose. */
+  .view + .dayNav {
+    inline-size: min(100%, 20rem);
   }
 }
 
@@ -225,6 +238,256 @@ section.away {
   padding-block: 0.25rem 0.625rem;
 }
 
+.legend {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  margin: 0 auto 0 0.5rem;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* A day in a word and a tint; the word alone tells the kinds apart. */
+.mark {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.375rem;
+  border-radius: 0.3125rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark[data-cell="missing"] {
+  background: #a3313a;
+  color: #fff;
+}
+
+.mark[data-cell="late"] {
+  background: #fbdcdc;
+  color: #882d32;
+}
+
+.mark[data-cell="early"] {
+  background: #fff0e0;
+  color: #7a4300;
+}
+
+.mark[data-cell="leave"] {
+  background: #eaf3ff;
+  color: #2b598b;
+}
+
+/* The month: cards with the counts, and a table with every day once it fits. */
+.month, .month tbody {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.month thead, .dayCell {
+  display: none;
+}
+
+.month tbody tr {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  min-block-size: 3rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+}
+
+.month tbody th {
+  flex-basis: 100%;
+  font-weight: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.nameLink {
+  color: var(--blue-hover);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.nameLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.875rem;
+}
+
+.nameLink:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.nameLink:focus-visible {
+  outline: none;
+}
+
+.nameLink:focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.month tbody tr:has(.nameLink:hover) {
+  background: #f5f9fe;
+}
+
+.about {
+  margin-inline-start: 0.5rem;
+  color: var(--muted);
+}
+
+.count {
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.count[data-tone="none"] {
+  color: var(--muted);
+}
+
+/* A card lists only what there is, and always the shifts. */
+@container unit-attendance (inline-size < 66rem) {
+  .count[data-tone="none"] {
+    display: none;
+  }
+}
+
+.count[data-tone="issue"] {
+  color: #882d32;
+  font-weight: 700;
+}
+
+@container unit-attendance (inline-size >= 48rem) {
+  .month tbody {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container unit-attendance (inline-size >= 66rem) {
+  .legend {
+    display: flex;
+  }
+
+  .month {
+    display: table;
+    inline-size: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .month tbody {
+    display: table-row-group;
+  }
+
+  .month thead {
+    display: table-header-group;
+  }
+
+  .month tbody tr {
+    position: static;
+    display: table-row;
+  }
+
+  .month :is(th, td) {
+    display: table-cell;
+    padding: 0.1875rem 0;
+    border-block-end: 1px solid var(--line);
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  /* Stays under the page's own heading while the rows pass. */
+  .month thead th {
+    position: sticky;
+    inset-block-start: 3.5rem;
+    z-index: 1;
+    background: var(--white);
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 650;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .month thead small {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  .month [data-kind="weekend"] {
+    background: #f5f9fe;
+  }
+
+  .month [data-kind="today"] {
+    background: var(--blue-pale);
+  }
+
+  .month thead [data-kind="today"] {
+    color: var(--blue-hover);
+  }
+
+  .month tbody th {
+    position: relative;
+    padding-inline: 0.375rem;
+    block-size: 2.75rem;
+    line-height: 1.3;
+  }
+
+  .month :is(thead, tbody) th:first-child {
+    text-align: start;
+  }
+
+  .month thead th:first-child {
+    padding-inline: 0.375rem;
+  }
+
+  .nameLink::after {
+    border-radius: 0.5rem;
+  }
+
+  .about {
+    display: block;
+    margin: 0;
+    font-size: 0.8125rem;
+  }
+
+  .nameColumn {
+    inline-size: 9rem;
+  }
+
+  .wideColumn {
+    inline-size: 3.125rem;
+  }
+
+  .countColumn {
+    inline-size: 2.375rem;
+  }
+
+  .countLabel {
+    display: none;
+  }
+}
+
 /* Under the name of the person whose month is open. */
 .person {
   margin: 0 0 0.625rem;
@@ -234,6 +497,10 @@ section.away {
 
 /* Very large text on a narrow screen: the date takes a line of its own, and the picture makes way for the words. */
 @container unit-attendance (inline-size < 14rem) {
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dayNav {
     grid-template-columns: auto auto;
     justify-content: space-between;

@@ -9,13 +9,13 @@ import { AttendanceView } from "../../components/attendance-view"
 import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
-import { UnitAttendanceDay } from "../../components/unit-attendance"
+import { UnitAttendanceBoard } from "../../components/unit-attendance"
 import { unitAttendanceFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate } from "../../lib/roster-draft"
 import { parseUnitAttendanceQuery, unitAttendanceHref } from "../../lib/unit-attendance"
-import { readUnitDay, readUnitPerson } from "../../lib/unit-attendance-db"
+import { readUnitDay, readUnitMonth, readUnitPerson } from "../../lib/unit-attendance-db"
 import styles from "../../components/roster-workspace.module.css"
 import own from "../../components/unit-attendance.module.css"
 
@@ -33,11 +33,13 @@ export default async function UnitAttendancePage({ searchParams }: PageProps<"/u
   const today = taipeiDate()
   const query = parseUnitAttendanceQuery(await searchParams, today)
   if (!query) notFound()
-  const { unit, date, person, month } = query
+  const { view, unit, date, person, month } = query
 
   // While an administrator has switched identity, the page follows the switched person's access and units.
   const [read, identitySwitch] = await Promise.all([
-    person ? readUnitPerson(mode, { employeeId: person, month }) : readUnitDay(mode, { date, unitId: unit }),
+    person ? readUnitPerson(mode, { employeeId: person, month })
+      : view === "month" ? readUnitMonth(mode, { month: date.slice(0, 7), unitId: unit })
+      : readUnitDay(mode, { date, unitId: unit }),
     rosterSwitchView(mode),
   ])
   const failure = "error" in read ? read : undefined
@@ -47,7 +49,7 @@ export default async function UnitAttendancePage({ searchParams }: PageProps<"/u
   if (failure && [400, 403, 404].includes(failure.status) && !switchEnded) notFound()
 
   // Today stays out of the address, so the page opened again tomorrow shows tomorrow.
-  const place = { unit, date: date === today ? undefined : date }
+  const place = { view, unit, date: date === today ? undefined : date }
   const employee = "employee" in read ? read.employee : undefined
 
   return (
@@ -71,7 +73,7 @@ export default async function UnitAttendancePage({ searchParams }: PageProps<"/u
                 <AttendanceView key={`${read.employee.employeeId}-${read.attendance.month}`} attendance={read.attendance}
                   other={{ monthHref: `${unitAttendanceHref({ ...place, person: read.employee.employeeId })}&month=`, date }} />
               </>
-            ) : "people" in read ? <UnitAttendanceDay data={read} /> : null}
+            ) : "people" in read ? <UnitAttendanceBoard data={read} view={view} date={date} /> : null}
         </div>
       </AnimatedMain>
     </AppShell>
