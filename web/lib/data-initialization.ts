@@ -1,4 +1,4 @@
-/** What the page lists, and the tables behind each line with the name of what they hold. */
+/** What the page lists, and the tables behind each card with the name of what they hold. */
 export const initializationGroups = [
   {
     title: "班表與班表簽核",
@@ -48,6 +48,7 @@ export const initializationGroups = [
 ] as const
 
 type TablesOf<Group> = Group extends { tables: infer Tables } ? keyof Tables : never
+export type InitializationGroup = (typeof initializationGroups)[number]["title"]
 export type InitializationTable = TablesOf<(typeof initializationGroups)[number]>
 export type InitializationCounts = Record<InitializationTable, number>
 export type InitializationResult = { counts: InitializationCounts } |
@@ -64,7 +65,7 @@ export function isInitializationCounts(value: unknown): value is InitializationC
   })
 }
 
-/** Each line of the page: its total, and the parts that hold records. */
+/** Each card of the page: its total, and the parts that hold records. */
 export function initializationSummary(counts: InitializationCounts) {
   return initializationGroups.map((group) => {
     const parts = Object.entries(group.tables).map(([table, name]) => ({ name, count: counts[table as InitializationTable] }))

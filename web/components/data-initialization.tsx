@@ -3,15 +3,24 @@
 import { useState } from "react"
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
-import { Trash2 } from "lucide-react"
+import { CalendarDays, Check, ClipboardList, Hourglass, Mail, ShieldCheck, Stamp, Trash2, type LucideIcon } from "lucide-react"
 import {
-  initializationSummary, initializationTables, initializationTotal, type InitializationCounts, type InitializationResult,
+  initializationSummary, initializationTables, initializationTotal, type InitializationCounts, type InitializationGroup,
+  type InitializationResult,
 } from "../lib/data-initialization"
 import { LoadingFeedback } from "./loading-state"
 import actions from "./action-button.module.css"
 import styles from "./data-initialization.module.css"
 
 const formatCount = new Intl.NumberFormat("zh-TW")
+const icons: Record<InitializationGroup, LucideIcon> = {
+  班表與班表簽核: CalendarDays,
+  "補打卡、請假、調班與加班": ClipboardList,
+  上列申請的簽核紀錄: Stamp,
+  特休與補休起始餘額: Hourglass,
+  發信紀錄: Mail,
+}
+const kept = ["員工與組織", "個人資料的修改申請", "LINE 綁定", "班別設定", "行事曆", "原始打卡"]
 
 export function DataInitialization({ initialCounts, environment }: { initialCounts: InitializationCounts; environment: string }) {
   const [counts, setCounts] = useState(initialCounts)
@@ -46,34 +55,11 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
   }
 
   return (
-    <section className={styles.section} aria-labelledby="initialize-title">
-      <h2 id="initialize-title">班表、申請與簽核</h2>
-      <p>目標環境為<strong>{environment}</strong>。清除範圍為全院、所有月份，包含已生效的班表與已核准的申請。</p>
-      <table className={styles.counts}>
-        <caption>將清除的筆數</caption>
-        <thead><tr><th scope="col">紀錄類型</th><th scope="col">筆數</th></tr></thead>
-        <tbody>
-          {initializationSummary(counts).map((line) => (
-            <tr key={line.title}>
-              <th scope="row">
-                {line.title}
-                {line.parts.length > 0 && (
-                  <span className={styles.parts}>
-                    {line.parts.map((part) => `${part.name} ${formatCount.format(part.count)}`).join("、")}
-                  </span>
-                )}
-              </th>
-              <td>{formatCount.format(line.total)}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot><tr><th scope="row">合計</th><td>{formatCount.format(total)}</td></tr></tfoot>
-      </table>
-      <p>個人資料的修改申請、員工與組織、LINE 綁定、班別設定、行事曆及原始打卡都會保留。</p>
-      <LoadingFeedback message={pending ? "正在初始化班表、申請與簽核…" : undefined} />
-      <div>
-        <div role="status" aria-atomic="true">
-          {message && <p className={`notice ${message.error ? "error" : "info"}`}>{message.text}</p>}
+    <div className={styles.page}>
+      <section className={styles.summary} aria-label="初始化摘要">
+        <div>
+          <p className={styles.total}>將清除 <strong>{formatCount.format(total)}</strong> 筆紀錄</p>
+          <p className={styles.scope}><strong>{environment}</strong>，全院、所有月份，包含已生效的班表與已核准的申請</p>
         </div>
         <AlertDialog onOpenChange={(open, details) => {
           if (!open && details.returnValue === "confirm" && !pending && total > 0) void initialize()
@@ -96,7 +82,36 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
             </div>
           </AlertDialogContent>
         </AlertDialog>
+      </section>
+      <LoadingFeedback message={pending ? "正在初始化班表、申請與簽核…" : undefined} />
+      <div role="status" aria-atomic="true" className={styles.result}>
+        {message && <p className={`notice ${message.error ? "error" : "info"}`}>{message.text}</p>}
       </div>
-    </section>
+      <div className={styles.groups}>
+        {initializationSummary(counts).map((group) => {
+          const Icon = icons[group.title]
+          return (
+            <article key={group.title} className={styles.group}>
+              <header>
+                <span className={styles.icon}><Icon size={22} aria-hidden="true" /></span>
+                <h2>{group.title}</h2>
+                <p><strong>{formatCount.format(group.total)}</strong> 筆</p>
+              </header>
+              {group.parts.length > 0 ? (
+                <dl>
+                  {group.parts.map((part) => (
+                    <div key={part.name}><dt>{part.name}</dt><dd>{formatCount.format(part.count)}</dd></div>
+                  ))}
+                </dl>
+              ) : <p className={styles.empty}>沒有紀錄</p>}
+            </article>
+          )
+        })}
+      </div>
+      <section className={styles.kept} aria-labelledby="initialize-kept">
+        <h2 id="initialize-kept"><ShieldCheck size={22} aria-hidden="true" />會保留</h2>
+        <ul>{kept.map((name) => <li key={name}><Check size={18} aria-hidden="true" />{name}</li>)}</ul>
+      </section>
+    </div>
   )
 }

@@ -1,59 +1,167 @@
-.section {
+/* The layout follows the width of the page's own column: one column of cards, then pairs with the rosters across the top. */
+.page {
+  container: data-initialization / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  justify-items: start;
-  padding: clamp(1rem, 4vw, 1.75rem);
+}
+
+.page :is(h2, p, dl, dd, ul) { margin: 0; }
+
+.summary,
+.group,
+.kept {
+  min-inline-size: 0;
+  padding: 1.125rem 1.25rem;
   border: 1px solid var(--line);
   border-radius: 1rem;
   background: var(--white);
 }
 
-.section h2,
-.section p,
-.dialog h1,
-.dialog p {
-  margin: 0;
+.summary {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+  background: linear-gradient(100deg, var(--white) 45%, var(--blue-pale));
 }
 
-.counts {
-  inline-size: min(100%, 33rem);
-  border-collapse: collapse;
-}
-
-.counts caption {
-  padding-block-end: 0.5rem;
-  font-size: 1.125rem;
-  font-weight: 700;
-  text-align: start;
-}
-
-.counts :is(th, td) {
-  padding: 0.45rem 0.5rem;
-  border-block-end: 1px solid var(--line);
-  text-align: start;
-}
-
-.counts :is(th, td):last-child {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.counts tbody th { font-weight: 500; }
-
-.counts :is(tbody, tfoot) td { vertical-align: top; }
-
-.counts tfoot :is(th, td) {
-  border-block-end: 0;
-  font-weight: 700;
-}
-
-.parts {
-  display: block;
+.total {
   color: var(--muted);
+  font-weight: 650;
 }
 
-.section [role="status"] p { margin-block-end: 0.75rem; }
+.total strong {
+  color: var(--blue-hover);
+  font-size: min(2.5rem, 20cqi);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope { color: var(--muted); }
+.scope strong { color: var(--ink); }
+
+/* Always there to announce the result; empty, it leaves no gap of its own. */
+.result:empty { margin-block-start: -1rem; }
+
+.groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.group header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  padding-block-end: 0.625rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--blue-pale);
+  color: var(--blue);
+}
+
+.group h2 {
+  flex: 1 1 0;
+  min-inline-size: min(5.5em, 100%);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.group header p {
+  margin-inline-start: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.group header strong {
+  color: var(--blue-hover);
+  font-size: 1.375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.group dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 2rem;
+  padding-block-start: 0.5rem;
+}
+
+.group dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.25rem;
+}
+
+.group dt,
+.empty { color: var(--muted); }
+
+.group dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.group .empty { padding-block-start: 0.75rem; }
+
+.kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.kept h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--blue-hover);
+  font-size: 1rem;
+}
+
+.kept ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.kept li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.kept svg { flex: none; }
+.kept li svg { color: var(--blue); }
+
+@container data-initialization (inline-size >= 40rem) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .groups,
+  .group:first-child dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .group:first-child { grid-column: 1 / -1; }
+}
+
+@container data-initialization (inline-size >= 58rem) {
+  .group dl,
+  .group:first-child dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.dialog h1,
+.dialog p { margin: 0; }
 
 .dialog {
   inline-size: min(32rem, calc(100% - 2rem));
