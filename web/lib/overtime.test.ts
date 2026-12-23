@@ -138,29 +138,36 @@ test("fills in both ends on a day off from its own punches", () => {
     { date: "2026-12-19", start: "08:55", end: "12:00", compensation: "comp_leave", reason: "" })
 })
 
-test("shows the punches of the days before today", () => {
+test("shows the punches of the days up to today", () => {
   const work = (date: string) => day(date, "work", "A", [[`${date}T08:00`, `${date}T16:30`]])
   const days = [punched(work("2026-12-16"), "2026-12-16T07:55:00", "2026-12-16T12:01:00", "2026-12-16T18:47:00"),
     punched(work("2026-12-17"), "2026-12-17T07:55:00", "2026-12-17T07:55:20"), punched(work("2026-12-18")),
     punched(day("2026-12-19", "off", "休假")), work("2026-12-21"), punched(work("2026-12-23"), "2026-12-23T07:55:00")]
   const [late, ahead] = overtimeDateGroups({ today: "2026-12-23", exempt: false, days })
   assert.deepEqual(late.items.map((item) => item.note), ["打卡 07:55–18:47", "僅打卡 07:55", "沒有打卡", undefined, undefined])
-  assert.deepEqual(ahead.items.map((item) => item.note), [undefined])
+  // Today is not over: one punch or none is no finding yet.
+  assert.deepEqual(ahead.items.map((item) => item.note), ["打卡 07:55"])
+  const now = (...times: string[]) => overtimeDateGroups({ today: "2026-12-23", exempt: false, days: [punched(work("2026-12-23"), ...times)] })[0].items[0].note
+  assert.equal(now(), undefined)
+  assert.equal(now("2026-12-23T07:32:38", "2026-12-23T17:02:11"), "打卡 07:32–17:02")
 })
 
 test("leaves out the past days whose shift was left within 5 minutes of its end", () => {
   const work = (date: string) => day(date, "work", "A", [[`${date}T08:00`, `${date}T16:30`]])
-  const values = (days: OvertimeDay[], keep?: string) =>
-    overtimeDateGroups({ today: "2026-12-23", exempt: false, days }, keep).flatMap((group) => group.items.map((item) => item.value))
+  const values = (days: OvertimeDay[]) =>
+    overtimeDateGroups({ today: "2026-12-23", exempt: false, days }).flatMap((group) => group.items.map((item) => item.value))
   const left = (time: string) => values([punched(work("2026-12-21"), "2026-12-21T07:55:00", `2026-12-21T${time}`)]).length
   assert.deepEqual(["16:25:59", "16:26:00", "16:30:00", "16:34:59", "16:35:00"].map(left), [1, 0, 0, 0, 1])
   // Nothing says when these were left: no punch, only the one coming in, a day off, or punches that are not known.
   const kept = [punched(work("2026-12-18")), punched(work("2026-12-19"), "2026-12-19T07:55:00"), punched(day("2026-12-20", "off", "休假")), work("2026-12-21")]
   assert.equal(values(kept).length, 4)
-  // Today stays, and so does the day a link opened the form on.
+  // Today stays, as overtime can still follow.
   assert.deepEqual(values([punched(work("2026-12-23"), "2026-12-23T07:55:00", "2026-12-23T16:31:00")]), ["2026-12-23"])
-  const prompt = punched(work("2026-12-21"), "2026-12-21T06:55:00", "2026-12-21T16:31:00")
-  assert.deepEqual(values([prompt], "2026-12-21"), ["2026-12-21"])
+  // A link to a day that is left out says why.
+  const problem = (out: string) => overtimeDateProblem("2026-12-21", { today: "2026-12-23", exempt: false,
+    days: [punched(work("2026-12-21"), "2026-12-21T07:55:00", `2026-12-21T${out}`)] })
+  assert.equal(problem("16:34:59"), "下班後未滿 5 分鐘，沒有可申請的加班。")
+  assert.equal(problem("16:35:00"), undefined)
   // A day without a roster is only there to follow the shift before it.
   const night = (out: string) => punched(day("2026-12-21", "work", "N", [["2026-12-21T22:00", "2026-12-22T06:00"]]), "2026-12-21T21:50:00", `2026-12-22T${out}`)
   assert.deepEqual(values([night("06:02:00")]), [])

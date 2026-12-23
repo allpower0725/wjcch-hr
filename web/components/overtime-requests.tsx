@@ -80,7 +80,7 @@ export function NewOvertime({ data, route, date }: { data: OvertimeMonth; route:
   const on = date && !overtimeDateProblem(date, data) ? date : undefined
   return <>
     <LoadingFeedback message={refreshing ? "正在更新加班申請…" : undefined} />
-    <OvertimeDialog days={data.days} dates={overtimeDateGroups(data, on)} exempt={data.exempt} route={route} date={on}
+    <OvertimeDialog days={data.days} dates={overtimeDateGroups(data)} exempt={data.exempt} route={route} date={on}
       initiallyOpen={Boolean(on)} onDone={() => startRefresh(() => router.refresh())} />
   </>
 }

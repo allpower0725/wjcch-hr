@@ -111,8 +111,9 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
 
   const key = `${month}-${date ?? ""}`
-  return shell("/", "返回工作台", <OvertimeRequests key={key} data={data} attention={attention} date={date} />,
-    <NewOvertime key={key} data={{ ...data, days: withPunches(data.days, punched, today) }} route={route} date={date} />)
+  const shown = { ...data, days: withPunches(data.days, punched, today) }
+  return shell("/", "返回工作台", <OvertimeRequests key={key} data={shown} attention={attention} date={date} />,
+    <NewOvertime key={key} data={shown} route={route} date={date} />)
 }
 
 function OvertimeDetail({ detail, data, route }: { detail: OvertimeCase; data?: OvertimeMonth; route: OvertimeRoute | OvertimeFailure }) {

@@ -1,6 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
-import { overtimeLast, overtimeLastText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
+import { leftOnTime, leftOnTimeText, overtimeLast, overtimeLastText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
 import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
@@ -332,6 +332,12 @@ function shiftSummary(shift: AttendanceShift, workDate: string, name: string, ex
 
 export type AttendanceAction = "correction" | "leave" | "overtime"
 
+/** The times punched for a day in order, an approved 補打卡 of either end among them. */
+export function dayPunches({ shift, punches }: AttendanceDay) {
+  const corrected = [shift?.in, shift?.out].flatMap((end) => end?.corrected && end.at ? [end.at] : [])
+  return [...punches.map((punch) => punch.at), ...corrected].sort((first, second) => Date.parse(first) - Date.parse(second))
+}
+
 /** Whether the days of a month come from an effective roster; one without says nothing of any day. */
 export const isRostered = (days: AttendanceDay[]) => days.some(({ shift }) => shift)
 
@@ -353,8 +359,8 @@ function leaveStart(today: string) {
  * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
  * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
  * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on. Overtime on any day of one but
- * 長假, from 7 days back to the end of next month; staff who need not punch ask for it afterwards. rostered: the month has
- * an effective roster, in which a day left blank is a day off.
+ * 長假, from 7 days back to the end of next month, but for a past day whose shift was left on time; staff who need not punch
+ * ask for it afterwards. rostered: the month has an effective roster, in which a day left blank is a day off.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean,
   rostered = isRostered([day])): Record<AttendanceAction, string | null> {
@@ -383,7 +389,9 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     : day.longLeave || day.longLeaveShift ? "長假期間不能申請加班。"
       : !rostered ? "這個月的班表尚未生效。"
         : exempt && day.date > today ? "免打卡人員請在加班結束後申請。"
-          : day.date > overtimeLast(today) ? overtimeLastText : null
+          : day.date > overtimeLast(today) ? overtimeLastText
+            : !exempt && hasAccount && day.date < today && shift?.kind === "work" && leftOnTime(shift.segments?.at(-1)?.end, dayPunches(day).at(-1))
+              ? leftOnTimeText : null
   return { correction, leave, overtime }
 }
 

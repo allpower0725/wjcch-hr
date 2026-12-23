@@ -1,4 +1,4 @@
-import { clock, dayLabel, type MyAttendance, type MyAttendanceResult, type Tone } from "./attendance"
+import { clock, dayLabel, dayPunches, type MyAttendance, type MyAttendanceResult, type Tone } from "./attendance"
 import { taipeiStamp } from "./leave-request"
 import { trimCorrectionReason, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
@@ -292,25 +292,27 @@ export function withPunches(days: OvertimeDay[], months: (Pick<MyAttendance, "mo
     const read = months.find((month) => "days" in month && month.month === day.date.slice(0, 7))
     if (!read || !("days" in read) || read.exempt || !read.hasAccount || day.date > today) return day
     const found = read.days.find((item) => item.date === day.date)
-    const corrected = [found?.shift?.in, found?.shift?.out].flatMap((end) => end?.corrected && end.at ? [end.at] : [])
-    return { ...day, punches: [...(found?.punches.map((punch) => punch.at) ?? []), ...corrected]
-      .sort((first, second) => Date.parse(first) - Date.parse(second)) }
+    return { ...day, punches: found ? dayPunches(found) : [] }
   })
 }
 
-/** 打卡 07:55–18:47, for a day before today; nothing on a day off without punches. */
-function punchNote({ date, kind, punches }: OvertimeDay) {
+/** 打卡 07:55–18:47; nothing on a day off without punches. Today is not over, so what is missing is not mentioned. */
+function punchNote({ date, kind, punches }: OvertimeDay, today: string) {
   if (!punches) return
   const [first, last] = [punches[0], punches.at(-1)].map((at) => at && clock(at, date))
-  if (!first) return kind === "work" ? "沒有打卡" : undefined
-  return first === last ? `僅打卡 ${first}` : `打卡 ${first}–${last}`
+  if (!first) return kind === "work" && date < today ? "沒有打卡" : undefined
+  return first === last ? `${date < today ? "僅打卡" : "打卡"} ${first}` : `打卡 ${first}–${last}`
 }
 
-/** The last punch is less than 5 minutes from the end of the day's shift, so no overtime followed it. */
-function leftOnTime({ kind, segments, punches }: OvertimeDay) {
-  const end = kind === "work" ? segments?.at(-1)?.end : undefined
-  const last = punches?.at(-1)
-  return end !== undefined && last !== undefined && Math.abs(punchMinute(last) - Date.parse(end)) < step
+export const leftOnTimeText = "下班後未滿 5 分鐘，沒有可申請的加班。"
+/** The last punch is less than 5 minutes from the end of the shift, so no overtime followed it. */
+export const leftOnTime = (end: string | undefined, last: string | undefined) =>
+  end !== undefined && last !== undefined && Math.abs(punchMinute(last) - Date.parse(end)) < step
+
+/** A past day whose shift, or the one before it on a day without a roster, was left on time. */
+function endedOnTime(date: string, { today, days }: Pick<OvertimeMonth, "today" | "days">) {
+  const shift = [date, offsetDate(date, -1)].map((on) => days.find((day) => day.date === on)).find(Boolean)
+  return date < today && shift?.kind === "work" && leftOnTime(shift.segments?.at(-1)?.end, shift.punches?.at(-1))
 }
 
 /** The first day overtime can be asked for afterwards: 7 days before today. */
@@ -336,17 +338,15 @@ export function overtimeDates({ today, exempt, days }: Pick<OvertimeMonth, "toda
 }
 
 /**
- * The days the form offers, those before today apart from the rest and with their punches, each with its shift. A past day
- * whose shift was left on time is not listed, unless it is keep, the day the form opens on.
+ * The days the form offers, those before today apart from the rest, each with its shift and its punches so far. A past day
+ * whose shift was left on time is not listed.
  */
-export function overtimeDateGroups(month: Pick<OvertimeMonth, "today" | "exempt" | "days">, keep?: string) {
+export function overtimeDateGroups(month: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
   const { today, days } = month
-  const items = overtimeDates(month).flatMap((value) => {
+  const items = overtimeDates(month).filter((value) => !endedOnTime(value, month)).map((value) => {
     const day = days.find((item) => item.date === value)
-    const shift = day ?? days.find((item) => item.date === offsetDate(value, -1))
-    if (value < today && value !== keep && shift && leftOnTime(shift)) return []
-    return [{ value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班",
-      note: day && value < today ? punchNote(day) : undefined }]
+    return { value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班",
+      note: day && punchNote(day, today) }
   })
   return [
     { label: "補申請（近 7 天）", items: items.filter(({ value }) => value < today) },
@@ -368,7 +368,7 @@ export function compensationSplit({ compMinutes, payMinutes }: Pick<OvertimeMont
 
 /** Why overtime cannot be asked for on a day, or undefined when it is one of the days listed. */
 export function overtimeDateProblem(date: string, { today, exempt, days }: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
-  if (overtimeDates({ today, exempt, days }).includes(date)) return
+  if (overtimeDates({ today, exempt, days }).includes(date)) return endedOnTime(date, { today, days }) ? leftOnTimeText : undefined
   if (date < overtimeWindow(today)) return "只能補申請 7 天內的加班。"
   if (exempt && date > today) return "免打卡人員請在加班結束後申請。"
   if (date > overtimeLast(today)) return overtimeLastText
