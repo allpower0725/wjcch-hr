@@ -36,7 +36,7 @@ export const initializationGroups = [
       approval_case_event: "歷程",
     },
   },
-  { title: "特休起始餘額", tables: { annual_leave_opening: "員工" } },
+  { title: "特休與補休起始餘額", tables: { annual_leave_opening: "特休", comp_leave_opening: "補休" } },
   {
     title: "發信紀錄",
     tables: {

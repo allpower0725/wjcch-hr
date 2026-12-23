@@ -961,3 +961,69 @@
   padding-inline: 0.75rem;
   text-align: start;
 }
+
+/* 補休: hours and minutes side by side, each with its unit after it, under each other when they do not fit. */
+.amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.amount {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.amount .hours {
+  inline-size: 13rem;
+}
+
+.amount > :last-child {
+  flex: none;
+  min-inline-size: 2em;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+/* The overtime the system counts by itself; a long list scrolls inside the form with everything else. */
+.credited {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid #cfdfed;
+  border-radius: 0.75rem;
+  background: #f8fbff;
+  line-height: 1.6;
+}
+
+.credited > h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.credited > p {
+  margin: 0.125rem 0 0.375rem;
+  color: #8a4b00;
+}
+
+.credited > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.credited li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+}
+
+/* Hours that fall under their overtime keep to the far side, apart from the next line's date. */
+@media (max-width: 24rem) {
+  .credited li > :last-child {
+    margin-inline-start: auto;
+  }
+}

@@ -21,7 +21,7 @@ import {
   dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
   weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
-import { annualRoom, plannedDaysOff } from "../lib/roster-days-off"
+import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-off"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
@@ -32,7 +32,7 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek, RosterWeekNav } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
-import { ShiftForm, type AnnualChoice } from "./roster-shift-form"
+import { ShiftForm, type LeaveChoice } from "./roster-shift-form"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
@@ -254,13 +254,15 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
     }
   }
 
-  /** The scheduled person's 特休 for the dates the editor would save. */
-  function annualChoice(overwrite: boolean): AnnualChoice | undefined {
-    const plan = memberApproval?.annualLeave
+  /** The scheduled person's 特休 or 補休 for the dates the editor would save. */
+  function leaveChoice(code: LeaveDayOff, overwrite: boolean): LeaveChoice | undefined {
+    const plan = code === "AL" ? memberApproval?.annualLeave : memberApproval?.compLeave
     if (!employee || !plan) return
-    if (!plan.set) return { set: false }
+    // 補休 without an opening balance is what overtime earned; only 特休 needs one first.
+    if (code === "AL" && "set" in plan && !plan.set) return { set: false }
+    if (!("availableMinutes" in plan)) return
     const dates = editorTargets(overwrite)
-    return { set: true, dates: dates.length, ...annualRoom({ availableMinutes: plan.availableMinutes, loaded: draft?.days ?? [],
+    return { set: true, dates: dates.length, ...leaveRoom({ code, availableMinutes: plan.availableMinutes, loaded: draft?.days ?? [],
       current: current.days, employeeId: employee.employeeId, month, today, dates, away: (date) => Boolean(awayOn(date)) }) }
   }
 
@@ -556,7 +558,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
               batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}
               canContinue={!batch && nextEditable(editorDates[0]) !== undefined}
               daysOff={{ allowed: daysOffAllowed, planned: employee ? plannedDaysOff(current.days, employee.employeeId, month) : 0 }}
-              annual={annualChoice}
+              leave={leaveChoice}
               markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
           </div>
         </DialogContent>

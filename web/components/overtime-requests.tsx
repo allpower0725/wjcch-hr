@@ -270,7 +270,7 @@ export function OvertimeDialog({ days, dates = [], exempt, route, date, initiall
           {sent ? <Done title={previous ? "已重新送出加班申請" : "已送出加班申請"} text={sent.text} /> : <>
             <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "申請加班"}</DialogTitle>
             <DialogDescription className={draft.description}>
-              {exempt ? "核准後以核准時段認列時數。" : "核准後依打卡認列時數。"}補休時數先累積，使用功能開放後即可請假。
+              {exempt ? "核准後以核准時段認列時數。" : "核准後依打卡認列時數。"}
             </DialogDescription>
             <RequestForm key={formKey} days={days} dates={dates} route={route} date={date} previous={previous} sending={sending} setSending={setSending}
               onSent={(caseId, text) => setSent({ caseId, text })} />

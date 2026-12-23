@@ -13,7 +13,7 @@ import {
   type CancelTarget,
 } from "../lib/leave-cancellation"
 import {
-  formatLeaveHours, leaveAmountLabel, leaveShiftLabel, leaveTextLimit, leaveTypeLabels, longLeaveDates, trimLeaveText,
+  formatLeaveDuration, formatLeaveHours, leaveAmountLabel, leaveShiftLabel, leaveTextLimit, leaveTypeLabels, longLeaveDates, trimLeaveText,
   type LeaveCase, type LeaveFailure, type LeaveRoute, type LeaveShift,
 } from "../lib/leave-request"
 import { confirmationSummary, withConfirmSteps } from "../lib/shift-swap"
@@ -309,7 +309,7 @@ function BackPanel({ quote, error, loading }: { quote?: CancelQuote; error?: str
  * 請假 for the type and only their own days; the applicant can open the leave.
  */
 export function CancelContent({ cancel, applicant, linked }: { cancel: CancelBody; applicant?: CancelCase["applicant"]; linked?: boolean }) {
-  const { annual, byDay, changes, problem } = cancel
+  const { annual, comp, byDay, changes, problem } = cancel
   const { before, after } = cancelPeriods(cancel)
   const gaps = cancelGaps(cancel)
   const type = cancel.type ? leaveTypeLabels[cancel.type] : "請假"
@@ -328,6 +328,8 @@ export function CancelContent({ cancel, applicant, linked }: { cancel: CancelBod
       {changes.length > 0 && <div><dt>代班人恢復的班表</dt><dd><RosterChanges changes={changes} /></dd></div>}
       {annual && annual.balanceMinutes !== null && <div><dt>特休</dt><dd>餘額 {formatLeaveHours(annual.balanceMinutes)}
         {annual.afterMinutes !== null && `，核准後 ${formatLeaveHours(annual.afterMinutes)}`}</dd></div>}
+      {comp && <div><dt>補休</dt><dd>餘額 {formatLeaveDuration(comp.balanceMinutes)}
+        {comp.afterMinutes !== null && `，核准後 ${formatLeaveDuration(comp.afterMinutes)}`}</dd></div>}
       {cancel.reason && <div><dt>銷假說明</dt><dd>{cancel.reason}</dd></div>}
     </dl>
   </>

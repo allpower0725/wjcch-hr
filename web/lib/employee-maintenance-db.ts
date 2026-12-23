@@ -2,7 +2,7 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
-import type { AnnualOpeningRequest, EmployeeDetailResult, EmployeeListResult, EmployeeSaveRequest, EmployeeSaveResult } from "./employee-maintenance"
+import type { EmployeeDetailResult, EmployeeListResult, EmployeeSaveRequest, EmployeeSaveResult, OpeningRequest } from "./employee-maintenance"
 
 type Row<T> = { body: T }
 const signedOut = { status: 401, error: "請重新登入。" }
@@ -10,6 +10,7 @@ const unavailableList = { status: 503, error: "暫時無法讀取員工資料，
 const unavailableDetail = { status: 503, error: "暫時無法讀取這位員工的資料，請稍後再試。" }
 const unavailableSave = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 const unavailableAnnual = { status: 503, error: "無法確認特休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
+const unavailableComp = { status: 503, error: "無法確認補休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 
 // Both read with the actual sign-in, so the identity switch never widens what the page shows.
 async function read<T extends object>(mode: RosterMode, sql: string, params: unknown[], unavailable: T) {
@@ -39,8 +40,13 @@ export function saveEmployee(mode: RosterMode, request: EmployeeSaveRequest): Pr
 }
 
 /** Sets an employee's opening 特休 as the actual sign-in; the database checks access, scope and the hours again. */
-export function saveAnnualOpening(mode: RosterMode, request: AnnualOpeningRequest): Promise<EmployeeSaveResult> {
+export function saveAnnualOpening(mode: RosterMode, request: OpeningRequest): Promise<EmployeeSaveResult> {
   return write(mode, "SELECT hr.employee_annual_leave_save($1, $2::jsonb) AS body", request, unavailableAnnual)
+}
+
+/** Sets an employee's opening 補休 the same way. */
+export function saveCompOpening(mode: RosterMode, request: OpeningRequest): Promise<EmployeeSaveResult> {
+  return write(mode, "SELECT hr.employee_comp_leave_save($1, $2::jsonb) AS body", request, unavailableComp)
 }
 
 async function write(mode: RosterMode, sql: string, payload: object, unavailable: EmployeeSaveResult): Promise<EmployeeSaveResult> {

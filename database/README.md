@@ -373,19 +373,36 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 回復：以 `psql -1` 執行 `database/tools/rollback-overtime-start-date.sql`，還原 5 個函式與啟用日（2026-12-23），刪除 journal 列。已送出的加班不受影響。
 
+### 使用補休
+
+`20261226100000_use_comp_leave` migration 開放使用加班累積的補休：請假、班表預排與起始餘額。除 `CL` 班別與 journal 列外不寫入資料；規則見[開發規範 §3.3](../docs/development-requirements.md#33-臨時調班與請假)。
+
+- `hr.comp_leave_opening`：每位員工一列的補休起始餘額（分鐘，0 以上且為 5 的倍數）、是否為測試值、設定時間與設定人，啟用 RLS。沒有資料時以 0 起算。
+- `hr.roster_shift_type`：新增休假類型 `CL`「補休假」。`hr.leave_request` 的假別加 `compensatory`，不能請長假。
+- `hr.roster_planned_leave(員工, 班別代碼, 起算時間)`：由 `hr.annual_leave_balance` 抽出的班表預排計算，特休與補休共用；特休的結果不變。
+- `hr.comp_leave_balance(員工)`：即時計算餘額、簽核中、預排、可用、最近到期與已到期未休，加班認列取自 `hr.overtime_results`，不另存結果。
+- `hr.employee_comp_leave_save(登入雜湊, 內容)`：設定補休起始餘額並記入異動紀錄，檢查順序與特休相同，只授予 `hr_web_pilot`；其他新函式與資料表不開放網頁角色直接使用。
+- 取代 11 個函式：`annual_leave_balance`、`leave_request_request`、`leave_request_detail`、`leave_cancel_detail`、`approval_case_request`、`roster_draft_save`、`roster_member_submit`、`roster_member_states`、`roster_swap_changes`、`employee_maintenance_record`、`admin_initialize_roster`。
+
+測試值：`database/tools/seed-comp-leave-test-openings.sql`（`psql -1`）為每位在職與留職停薪、尚無起始餘額的員工寫入標示測試值的亂數。正式使用前先處理用測試值請的補休與排的補休假，再執行 `database/tools/remove-comp-leave-test-openings.sql`；只刪除測試值，人事已輸入的不變。
+
+套用順序：須在 `20261225100000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試（`database/tests/test_comp_leave.py`），核對正式環境 11 個被取代函式與 migration 的基礎相同、每位員工的特休餘額套用前後相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。舊網頁可以使用新函式，但資料初始化須等網頁更新後才能執行。
+
+回復：先切回不含補休的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-comp-leave.sql`。已有補休請假、排了補休假的班表，或人事輸入的起始餘額時會中止，不刪除任何資料。
+
 ## 資料初始化
 
-`20261224160000_initialize_requests_and_emails` migration 更換 `hr.admin_initialize_roster(登入雜湊, 預期筆數)`，清除範圍由班表與班表簽核的 10 張表擴充為 25 張。名稱、參數、擁有者與權限不變（只授權 `hr_web_pilot`），不改資料表，套用時除 journal 列外不寫入資料。
+`20261224160000_initialize_requests_and_emails` migration 更換 `hr.admin_initialize_roster(登入雜湊, 預期筆數)`，清除範圍由班表與班表簽核的 10 張表擴充為 25 張；`20261226100000` 再加入補休起始餘額，共 26 張。名稱、參數、擁有者與權限不變（只授權 `hr_web_pilot`），不改資料表，套用時除 journal 列外不寫入資料。
 
 - 整張清空：
   - 班表與班表簽核：`roster_version`、`roster_day`、`roster_shift_segment`、`roster_member_submission`、`roster_member_submission_event`、`roster_approval_case`、`roster_approval_case_member`、`roster_approval_step`、`roster_approval_event`、`roster_approval_dependency`。
   - 申請：`punch_correction`、`punch_correction_break`、`leave_request`、`leave_substitute`、`leave_cancellation`、`shift_swap`、`overtime_request`、`overtime_correction`。
-  - 特休起始餘額：`annual_leave_opening`。每位被清除的員工在 `employee_change_event` 新增一筆「特休起始餘額」改為未設定的紀錄，備註「資料初始化」。
+  - 特休與補休起始餘額：`annual_leave_opening`、`comp_leave_opening`。每位被清除的員工在 `employee_change_event` 記入「特休起始餘額」「補休起始餘額」改為未設定，備註「資料初始化」。
 - 部分清除：
   - `approval_case`、`approval_case_step`、`approval_case_event`：刪除個人資料異動（`profile_change`）以外的案件。
   - `email_run`、`email_message`、`email_notification`：全部刪除，只留仍待簽的個人資料異動的通知及其信件與檢查，避免重複寄信。
 - 其餘 33 張表保留。序號不重設，新案件不會沿用舊編號。
-- 不帶預期筆數時只回傳各表將清除的筆數。帶預期筆數時先取得班表與發信的交易鎖並鎖定這 25 張表，再核對授權與筆數；筆數不符或有信件在 30 分鐘內開始寄送而尚無結果時回傳 409，不清除任何資料。
+- 不帶預期筆數時只回傳各表將清除的筆數。帶預期筆數時先取得班表與發信的交易鎖並鎖定這 26 張表，再核對授權與筆數；筆數不符或有信件在 30 分鐘內開始寄送而尚無結果時回傳 409，不清除任何資料。
 
 新增資料表時，須決定初始化要清除或保留：清除者加入函式與 `web/lib/data-initialization.ts`，保留者加入 `database/tests/test_data_initialization.py` 的 `KEPT`，否則測試失敗。
 

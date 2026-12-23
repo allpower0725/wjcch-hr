@@ -47,7 +47,7 @@ async function read<T>(mode: RosterMode, request: LeaveRequest): Promise<T | Lea
 }
 
 /**
- * 請假/調班: a month of leave requests with 特休 at a glance, or one request with ?case=. ?date= (from 打卡紀錄)
+ * 請假/調班: a month of leave requests with 特休 and 補休 at a glance, or one request with ?case=. ?date= (from 打卡紀錄)
  * opens a new application for that day's shift, or says why that day cannot take leave.
  */
 export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
@@ -91,14 +91,14 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     // 長假 can start before or after the months the page opens; it is listed from the month it was sent.
     const caseMonth = caseDate(detail).slice(0, 7)
     const month = caseMonth > offsetMonth(thisMonth, 12) || caseMonth < offsetMonth(thisMonth, -12) ? thisMonth : caseMonth
-    // Sending a returned request again checks 特休 and the route as they stand now; a leave starts again in its month.
+    // Sending a returned request again checks the balances and the route as they stand now; a leave starts again in its month.
     const cancelling = detail.type === "leave_cancel" ? detail.canResubmit : detail.type === "leave" && detail.canCancel
     const [list, route] = await Promise.all([
       detail.canResubmit && !cancelling ? read<MyLeaves>(mode, { action: "leaves", month }) : undefined,
       detail.canResubmit || cancelling ? read<LeaveRoute>(mode, { action: "leaveRoute" }) : undefined,
     ])
     const current = list && !("error" in list) ? list : undefined
-    return shell(`/leave?month=${month}`, `返回${leaveFeature.title}`, <LeaveDetail detail={detail} annual={current?.annual}
+    return shell(`/leave?month=${month}`, `返回${leaveFeature.title}`, <LeaveDetail detail={detail} annual={current?.annual} comp={current?.comp}
       today={current?.today} workDays={current?.workDays} leaveDays={current?.leaveDays} month={current?.month ?? month}
       route={route ?? unavailable}
       listError={list && "error" in list ? list.error : undefined} />)
@@ -136,9 +136,10 @@ function caseTitle(detail: Detail) {
   return `${day}${detail.leave.byDay ? "起的長假申請" : "的請假申請"}`
 }
 
-function LeaveDetail({ detail, annual, today, workDays, leaveDays, month, route, listError }: {
+function LeaveDetail({ detail, annual, comp, today, workDays, leaveDays, month, route, listError }: {
   detail: Detail
   annual?: MyLeaves["annual"]
+  comp?: MyLeaves["comp"]
   today?: string
   workDays?: MyLeaves["workDays"]
   leaveDays?: MyLeaves["leaveDays"]
@@ -167,7 +168,7 @@ function LeaveDetail({ detail, annual, today, workDays, leaveDays, month, route,
       {listError && detail.canResubmit && <p className="notice error">{listError}</p>}
       {detail.type === "leave_cancel" || detail.type === "leave" && detail.canCancel
         ? <CancelActions detail={detail} route={route} today={taipeiDate()} />
-        : <LeaveCaseActions detail={detail} annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
+        : <LeaveCaseActions detail={detail} annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
             route={route} />}
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-content-title">

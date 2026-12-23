@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { useRouter } from "next/navigation"
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar"
 import { Button } from "@ui-sdk/react/button"
@@ -14,9 +14,9 @@ import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels
   licenseStatusLabels, managerRoleLabels, managerTerm, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
   type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
   type EmployeeRecord, type EmployeeSaveError, type EmployeeSaveRequest, type EmployeeSaveResult, type EmployeeSummary,
-  type StatusFilter } from "../lib/employee-maintenance"
-import { formatLeaveHours, type AnnualLeaveBalance } from "../lib/leave-request"
-import { AnnualOpeningForm } from "./annual-leave-opening"
+  type OpeningRequest, type StatusFilter } from "../lib/employee-maintenance"
+import { formatLeaveDuration, formatLeaveHours, type AnnualLeaveBalance, type CompLeaveBalance } from "../lib/leave-request"
+import { AnnualOpeningForm, CompOpeningForm } from "./leave-opening"
 import { EmployeeForm } from "./employee-form"
 import { LoadingFeedback } from "./loading-state"
 import { UnitSelect } from "./unit-select"
@@ -27,15 +27,20 @@ import panel from "./roster-workspace.module.css"
 import styles from "./employee-maintenance.module.css"
 
 type Person = Pick<EmployeeSummary, "employeeId" | "employeeNo" | "name" | "avatarUrl">
+/** The opening balance being set: 特休 or 補休. */
+type Opening = "annual" | "comp"
+const openings = {
+  annual: { name: "特休起始餘額", url: "/api/employees/annual-leave", Form: AnnualOpeningForm },
+  comp: { name: "補休起始餘額", url: "/api/employees/comp-leave", Form: CompOpeningForm },
+}
 /** The dialog shows a record, or the form that adds an employee or edits the record it came from. */
 type View =
-  | { kind: "detail"; person: Person; result: EmployeeDetailResult; notice?: string; focus?: "notice" | "edit" | "annual" }
+  | { kind: "detail"; person: Person; result: EmployeeDetailResult; notice?: string; focus?: "notice" | "edit" | Opening }
   | { kind: "form"; key: number; record?: EmployeeRecord }
-  | { kind: "annual"; key: number; record: EmployeeRecord }
+  | { kind: Opening; key: number; record: EmployeeRecord }
 
 const unavailable = { status: 503, error: "暫時無法讀取這位員工的資料，請稍後再試。" }
 const unsaved = { status: 503, error: "無法確認員工資料是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
-const annualUnsaved = { status: 503, error: "無法確認特休起始餘額是否已儲存，請關閉後重新開啟查看，再決定是否重試。" }
 const unsavedChanges = "有未儲存的變更。請儲存，或使用「放棄變更」。"
 
 async function post<T extends object>(body: object, fallback: { status: number; error: string },
@@ -61,8 +66,9 @@ async function post<T extends object>(body: object, fallback: { status: number; 
 const readDetail = (employeeId: number) =>
   post<{ employee: EmployeeRecord }>({ action: "detail", employeeId }, unavailable) as Promise<EmployeeDetailResult>
 const sendSave = (request: EmployeeSaveRequest) => post<{ employee: EmployeeRecord }>(request, unsaved) as Promise<EmployeeSaveResult>
-const sendAnnual = (request: { employeeId: number; minutes: number; note?: string }) =>
-  post<{ employee: EmployeeRecord }>(request, annualUnsaved, "/api/employees/annual-leave") as Promise<EmployeeSaveResult>
+const sendOpening = (opening: Opening, request: OpeningRequest) => post<{ employee: EmployeeRecord }>(request,
+  { status: 503, error: `無法確認${openings[opening].name}是否已儲存，請關閉後重新開啟查看，再決定是否重試。` },
+  openings[opening].url) as Promise<EmployeeSaveResult>
 
 /** Where a link opens the list: an employee's record, or a search across every status. */
 type Start = { employeeId?: number; query?: string }
@@ -86,7 +92,9 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
   const formKey = useRef(0)
   const started = useRef(false)
   const busy = pending !== undefined
-  const editing = view?.kind === "form" || view?.kind === "annual"
+  const editing = view !== undefined && view.kind !== "detail"
+  const openingView = view?.kind === "annual" || view?.kind === "comp" ? view : undefined
+  const OpeningForm = openingView && openings[openingView.kind].Form
 
   const visible = filterEmployees(employees, units, { query, unitId, status })
   const counts = statusCounts(employees, units, { query, unitId })
@@ -129,27 +137,27 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
     setOpen(true)
   }
 
-  function leaveForm(record: EmployeeRecord, focus: "edit" | "annual" = "edit") {
+  function leaveForm(record: EmployeeRecord, focus: "edit" | Opening = "edit") {
     setDirty(false)
     setDismissMessage("")
     setView({ kind: "detail", person: record, result: { employee: record }, focus })
   }
 
-  function openAnnual(record: EmployeeRecord) {
+  function openOpening(opening: Opening, record: EmployeeRecord) {
     formKey.current += 1
     setDirty(false)
     setDismissMessage("")
-    setView({ kind: "annual", key: formKey.current, record })
+    setView({ kind: opening, key: formKey.current, record })
   }
 
-  async function saveAnnual(record: EmployeeRecord, request: { minutes: number; note?: string }) {
-    setPending("正在儲存特休起始餘額…")
-    const result = await sendAnnual({ employeeId: record.employeeId, ...request })
+  async function saveOpening(opening: Opening, record: EmployeeRecord, request: Omit<OpeningRequest, "employeeId">) {
+    setPending(`正在儲存${openings[opening].name}…`)
+    const result = await sendOpening(opening, { employeeId: record.employeeId, ...request })
     setPending(undefined)
     if ("error" in result) return result
     setDirty(false)
     setDismissMessage("")
-    setView({ kind: "detail", person: result.employee, result, notice: "已儲存特休起始餘額。", focus: "notice" })
+    setView({ kind: "detail", person: result.employee, result, notice: `已儲存${openings[opening].name}。`, focus: "notice" })
   }
 
   async function save(record: EmployeeRecord | undefined, employee: EmployeeInput) {
@@ -202,10 +210,11 @@ export function EmployeeMaintenance({ initial, start = {} }: { initial: Employee
           (invoker.current?.isConnected ? invoker.current : null) ?? addButton.current}>
           {view?.kind === "detail" && <DetailView key={view.person.employeeId} view={view} busy={busy}
             edit={(record) => openForm(record)}
-            setAnnual={view.person.employeeId !== viewerId || canEditIdentity ? openAnnual : undefined} />}
-          {view?.kind === "annual" && <AnnualOpeningForm key={view.key} record={view.record} saving={busy}
+            setOpening={view.person.employeeId !== viewerId || canEditIdentity ? openOpening : undefined} />}
+          {openingView && OpeningForm && <OpeningForm key={openingView.key} record={openingView.record} saving={busy}
             dismissMessage={dismissMessage} edit={clearDismiss} dirtyChange={setDirty}
-            cancel={() => leaveForm(view.record, "annual")} save={(request) => saveAnnual(view.record, request)} />}
+            cancel={() => leaveForm(openingView.record, openingView.kind)}
+            save={(request) => saveOpening(openingView.kind, openingView.record, request)} />}
           {view?.kind === "form" && <EmployeeForm key={view.key} record={view.record} options={options}
             canEditIdentity={canEditIdentity} self={view.record?.employeeId === viewerId} saving={busy}
             dismissMessage={dismissMessage} edit={clearDismiss} dirtyChange={setDirty}
@@ -293,22 +302,23 @@ function EmployeeRow({ person, busy, view }: { person: EmployeeSummary; busy: bo
   )
 }
 
-function DetailView({ view, busy, edit, setAnnual }: {
+function DetailView({ view, busy, edit, setOpening }: {
   view: Extract<View, { kind: "detail" }>
   busy: boolean
   edit(record: EmployeeRecord): void
-  /** Nothing when the viewer may not set this employee's 特休: their own, unless they are a system administrator. */
-  setAnnual?(record: EmployeeRecord): void
+  /** Nothing when the viewer may not set this employee's balances: their own, unless they are a system administrator. */
+  setOpening?(opening: Opening, record: EmployeeRecord): void
 }) {
   const { person, result, notice, focus } = view
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const editRef = useRef<HTMLButtonElement>(null)
   const annualRef = useRef<HTMLButtonElement>(null)
+  const compRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     // Leaving the form removes the focused control, so focus goes to what replaced it.
     const target = focus === "notice" ? noticeRef.current : focus === "edit" ? editRef.current
-      : focus === "annual" ? annualRef.current : null
+      : focus === "annual" ? annualRef.current : focus === "comp" ? compRef.current : null
     const frame = requestAnimationFrame(() => target?.focus())
     return () => cancelAnimationFrame(frame)
   }, [focus])
@@ -330,6 +340,11 @@ function DetailView({ view, busy, edit, setAnnual }: {
   )
 
   const record = result.employee
+  const openingButton = (opening: Opening, ref: RefObject<HTMLButtonElement | null>) => setOpening &&
+    <Button ref={ref} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
+      aria-label={`設定起始餘額，${opening === "annual" ? "特休" : "補休"}`} onClick={() => setOpening(opening, record)}>
+      <Pencil size={18} aria-hidden="true" /><span>設定起始餘額</span>
+    </Button>
   return (
     <div className={styles.detail}>
       <div className={styles.detailHead}>
@@ -345,12 +360,10 @@ function DetailView({ view, busy, edit, setAnnual }: {
       {notice && <p ref={noticeRef} tabIndex={-1} className={`notice info ${styles.error}`} role="status">
         <CircleCheck size={18} aria-hidden="true" />{notice}
       </p>}
-      <RecordSections record={record} annual={<AnnualLeave annual={record.annualLeave}>
-        {setAnnual && <Button ref={annualRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
-          onClick={() => setAnnual(record)}>
-          <Pencil size={18} aria-hidden="true" /><span>設定起始餘額</span>
-        </Button>}
-      </AnnualLeave>} />
+      <RecordSections record={record} balances={<>
+        <AnnualLeave annual={record.annualLeave}>{openingButton("annual", annualRef)}</AnnualLeave>
+        <CompLeave comp={record.compLeave}>{openingButton("comp", compRef)}</CompLeave>
+      </>} />
       <History items={record.history} total={record.historyTotal} />
       <DetailFooter>
         <Button ref={editRef} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
@@ -379,7 +392,7 @@ function DetailFooter({ children }: { children?: ReactNode }) {
  * Two columns once the dialog is wide: the person and their post on one side, how to reach them, attendance and
  * qualifications on the other. One column keeps the same order.
  */
-function RecordSections({ record, annual }: { record: EmployeeRecord; annual: ReactNode }) {
+function RecordSections({ record, balances }: { record: EmployeeRecord; balances: ReactNode }) {
   const address = [record.addressCity, record.addressDistrict, record.addressDetail].filter(Boolean).join("")
   const note = record.note?.trim()
   return (
@@ -411,7 +424,7 @@ function RecordSections({ record, annual }: { record: EmployeeRecord; annual: Re
             {record.punchAccounts.length ? <Lines items={punchAccountLines(record.punchAccounts)} /> : undefined}
           </Fact>
         </Section>
-        {annual}
+        {balances}
       </div>
       <div className={styles.column}>
         <Section title="聯絡">
@@ -470,6 +483,35 @@ function AnnualLeave({ annual, children }: { annual: AnnualLeaveBalance; childre
           {annual.hireDate === null ? undefined
             : nextGrant ? `${employeeDate(nextGrant.date)} 發放 ${formatLeaveHours(nextGrant.minutes)}` : "不再發放"}
         </Fact>
+      </dl>
+      {children && <div className={styles.sectionAction}>{children}</div>}
+    </section>
+  )
+}
+
+/**
+ * 補休 as 請假/調班 counts it: what it started with, what overtime earned, what is left and set aside, and the hours that
+ * expire next or have expired, which can still be used.
+ */
+function CompLeave({ comp, children }: { comp: CompLeaveBalance; children?: ReactNode }) {
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>補休</h3>
+      <dl className={styles.facts}>
+        <Fact label="起始餘額" empty="未設定">
+          {comp.set ? <>
+            {formatLeaveDuration(comp.openingMinutes)}
+            {comp.isTest ? "（測試值）" : comp.setAt && <span className={styles.muted}>（{employeeTime(comp.setAt)} 設定）</span>}
+          </> : undefined}
+        </Fact>
+        <Fact label="加班認列">{formatLeaveDuration(comp.earnedMinutes)}</Fact>
+        <Fact label="目前餘額">{formatLeaveDuration(comp.balanceMinutes)}</Fact>
+        <Fact label="簽核中">{formatLeaveDuration(comp.pendingMinutes)}</Fact>
+        <Fact label="預排">{formatLeaveDuration(comp.plannedMinutes)}</Fact>
+        <Fact label="最近到期" empty="沒有">
+          {comp.nextExpiry ? `${employeeDate(comp.nextExpiry.date)}，${formatLeaveDuration(comp.nextExpiry.minutes)}` : undefined}
+        </Fact>
+        <Fact label="已到期未休">{formatLeaveDuration(comp.expiredMinutes)}</Fact>
       </dl>
       {children && <div className={styles.sectionAction}>{children}</div>}
     </section>

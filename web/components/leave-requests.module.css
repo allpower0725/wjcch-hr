@@ -5,7 +5,7 @@
   font-size: 1.25rem;
 }
 
-/* 特休, the month's leave and 新增申請 in one row; the button moves under the figures when they fill it. */
+/* 特休, 補休, the month's leave and 新增申請 in one row; the button moves under the figures when they fill it. */
 /* Doubled so the tint stays whichever stylesheet comes first. */
 .summary.summary {
   container: leave-summary / inline-size;
@@ -23,6 +23,21 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-inline-start: auto;
+}
+
+.duration {
+  white-space: nowrap;
+}
+
+/* What of 補休 can still be asked for and when it expires, on lines of their own under the figures and the button. */
+.balanceNotes {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  line-height: 1.5;
+  list-style: none;
+  text-wrap: pretty;
 }
 
 @container leave-summary (inline-size < 22rem) {

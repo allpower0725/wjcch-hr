@@ -1,5 +1,5 @@
 import {
-  leavePeriodLabel, longLeaveDates, type AnnualLeaveBalance, type CancelPeriod, type LeaveCase, type LeaveShift, type LeaveStatus, type LeaveSummary,
+  leavePeriodLabel, longLeaveDates, type CancelPeriod, type LeaveCase, type LeaveRequestBody, type LeaveShift, type LeaveStatus, type LeaveSummary,
   type LeaveType,
 } from "./leave-request"
 import { offsetDate } from "./roster-calendar"
@@ -31,7 +31,8 @@ export type CancelBody = CancelPeriod & Omit<CancelQuote, "people"> & {
   /** The shifts of the leave when this was sent, for the one to stop at when it is sent again. */
   beforeShifts: LeaveShift[]
   reason: string | null
-  annual: (AnnualLeaveBalance & { afterMinutes: number | null }) | null
+  annual: LeaveRequestBody["annual"]
+  comp: LeaveRequestBody["comp"]
 }
 
 /** One 銷假 as the viewer may see it, from the applicant, a 代班人 or someone on its route. */

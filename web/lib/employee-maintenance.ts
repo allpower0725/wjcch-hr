@@ -1,5 +1,5 @@
 export type Employment = "active" | "on_leave" | "resigned"
-import { trimLeaveText, type AnnualLeaveBalance } from "./leave-request"
+import { trimLeaveText, type AnnualLeaveBalance, type CompLeaveBalance } from "./leave-request"
 
 export const employmentLabels: Record<Employment, string> = { active: "在職", on_leave: "留職停薪", resigned: "離職" }
 export const genderLabels: Record<string, string> = { M: "男", F: "女" }
@@ -115,12 +115,24 @@ export type EmployeeRecord = {
   historyTotal: number
   /** 特休 as 請假/調班 counts it, from the opening balance set here. */
   annualLeave: AnnualLeaveBalance
+  /** 補休 the same way, with the overtime exchanged for it, newest first. */
+  compLeave: CompLeaveBalance & { overtime: CompOvertime[] }
+}
+
+/** Overtime asked for as 補休 in the system; its hours are credited once it is approved. */
+export type CompOvertime = {
+  caseId: string
+  date: string
+  startsAt: string
+  endsAt: string
+  status: "submitted" | "approved"
+  minutes: number | null
 }
 
 export type ChangeField = "employeeNo" | "name" | "gender" | "birthDate" | "nationalId" | "unit" | "jobDuty" | "jobTitle"
   | "employmentType" | "employment" | "hireDate" | "resignDate" | "mobilePhone" | "phoneArea" | "phoneNumber" | "phoneExt"
   | "email" | "addressCity" | "addressDistrict" | "addressDetail" | "attendanceRequired" | "attendanceExceptionReason"
-  | "note" | "education" | "licenses" | "managerRoles" | "punchAccounts" | "annualLeaveOpening"
+  | "note" | "education" | "licenses" | "managerRoles" | "punchAccounts" | "annualLeaveOpening" | "compLeaveOpening"
 /**
  * The ID number and birth date are recorded without their values. An education, license or manager row and a punch
  * account are recorded as text, with no before when it was added and no after when it was removed.
@@ -630,12 +642,13 @@ export const changeFieldLabels: Record<ChangeField, string> = {
   email: "電子郵件", addressCity: "縣市", addressDistrict: "鄉鎮市區", addressDetail: "地址",
   attendanceRequired: "需打卡", attendanceExceptionReason: "免打卡原因", note: "備註",
   education: "學歷", licenses: "證照", managerRoles: "主管職", punchAccounts: "打卡帳號",
-  annualLeaveOpening: "特休起始餘額",
+  annualLeaveOpening: "特休起始餘額", compLeaveOpening: "補休起始餘額",
 }
+const openingFields: readonly ChangeField[] = ["annualLeaveOpening", "compLeaveOpening"]
 const rowFields: readonly ChangeField[] = ["education", "licenses", "managerRoles", "punchAccounts"]
 
 function changeValue(field: ChangeField, value: unknown) {
-  if (value === null || value === undefined || value === "") return field === "annualLeaveOpening" ? "未設定" : "未填"
+  if (value === null || value === undefined || value === "") return openingFields.includes(field) ? "未設定" : "未填"
   if (field === "employment" && typeof value === "string" && Object.hasOwn(employmentLabels, value)) {
     return employmentLabels[value as Employment]
   }
@@ -661,9 +674,9 @@ function changeLine(item: FieldChange) {
  * created with.
  */
 export function changeLines(change: EmployeeChange) {
-  // The note given when the opening 特休 was set follows its line.
-  const lines = change.changes.flatMap((item) => item.field === "annualLeaveOpening" && item.note
-    ? [changeLine(item), `${changeFieldLabels.annualLeaveOpening}備註：${item.note}`] : [changeLine(item)])
+  // The note given when an opening balance was set follows its line.
+  const lines = change.changes.flatMap((item) => openingFields.includes(item.field) && item.note
+    ? [changeLine(item), `${changeFieldLabels[item.field]}備註：${item.note}`] : [changeLine(item)])
   return change.action === "created" ? ["新增員工", ...lines] : lines
 }
 
@@ -750,20 +763,29 @@ export function employeeTime(value: string) {
   return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`
 }
 
-export const annualNoteLimit = 200
-export type AnnualOpeningRequest = { employeeId: number; minutes: number; note?: string }
+export const openingNoteLimit = 200
+/** What the employee page sends to set an opening balance of 特休 or 補休. */
+export type OpeningRequest = { employeeId: number; minutes: number; note?: string }
 
 /** What is wrong with the opening 特休 as typed: whole half hours from 0 to 2400, and a note of at most 200 characters. */
 export function annualOpeningProblems(hours: number | null, note: string): Partial<Record<"hours" | "note", string>> {
   const problems: Partial<Record<"hours" | "note", string>> = {}
   if (hours === null) problems.hours = "請輸入時數。"
   else if (hours < 0 || hours > 2400 || !Number.isInteger(hours * 2)) problems.hours = "請輸入 0 到 2400 小時、以 0.5 小時為單位的時數。"
-  if (length(trimLeaveText(note)) > annualNoteLimit) problems.note = `備註最多 ${annualNoteLimit} 字。`
+  if (length(trimLeaveText(note)) > openingNoteLimit) problems.note = `備註最多 ${openingNoteLimit} 字。`
   return problems
 }
 
-/** The opening 特休 request from the employee page, or null when it is not one; the database checks the values again. */
-export function parseAnnualOpeningPost(value: unknown): AnnualOpeningRequest | null {
+/** What is wrong with the opening 補休 as typed: hours and minutes of 5 up to 2400 hours; a part left empty counts as 0. */
+export function compOpeningProblem(hours: number | null, minutes: number | null) {
+  if (hours === null && minutes === null) return "請輸入時數。"
+  const [whole, rest] = [hours ?? 0, minutes ?? 0]
+  const right = Number.isInteger(whole) && whole >= 0 && Number.isInteger(rest) && rest >= 0 && rest < 60 && rest % 5 === 0
+  return right && whole * 60 + rest <= 2400 * 60 ? undefined : "請輸入 0 到 2400 小時、以 5 分鐘為單位的時數。"
+}
+
+/** An opening balance request from the employee page, or null when it is not one; the database checks the values again. */
+export function parseOpeningPost(value: unknown): OpeningRequest | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
   if (!Object.keys(body).every((key) => ["employeeId", "minutes", "note"].includes(key))) return null
@@ -772,6 +794,6 @@ export function parseAnnualOpeningPost(value: unknown): AnnualOpeningRequest | n
   if (typeof minutes !== "number" || !Number.isInteger(minutes)) return null
   if (note !== undefined && typeof note !== "string") return null
   const text = note === undefined ? "" : trimLeaveText(note)
-  if (length(text) > annualNoteLimit) return null
+  if (length(text) > openingNoteLimit) return null
   return { employeeId, minutes, ...(text && { note: text }) }
 }

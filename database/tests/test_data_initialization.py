@@ -52,7 +52,7 @@ def test_roster_initialization_is_scoped_and_allows_new_submissions(org):
     case = aggregate(conn, manager, unit)["caseId"]
 
     preview = initialize(conn, admin_login)["counts"]
-    assert len(preview) == 25 and preview["roster_shift_segment"] >= 2
+    assert len(preview) == 26 and preview["roster_shift_segment"] >= 2
     assert preview["roster_approval_case_member"] >= 1
     assert initialize(conn, employee_login, preview)["status"] == 403
     stale = initialize(conn, admin_login, {**preview, "roster_version": 0})
@@ -125,6 +125,7 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
         SELECT max(case_id), %s, %s, %s, %s, '[]' FROM hr.approval_case
     """, (org.staff, worked, org.other, worked))
     set_opening(conn, org.staff, 960, by=admin)
+    conn.execute("INSERT INTO hr.comp_leave_opening(employee_id, minutes, set_by) VALUES (%s, 480, %s)", (org.staff, admin))
 
     # One 個人資料 request still waits on the department head and one was withdrawn; both stay.
     staff_login, other_login = sign_in(conn, org.staff), sign_in(conn, org.other)
@@ -160,7 +161,11 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
     assert everything["email_notification"] - preview["email_notification"] >= 1
 
     before = sizes(conn, KEPT)
-    openings = everything["annual_leave_opening"]
+    # One entry a person, whichever of the two balances were set.
+    openings = conn.execute("""
+        SELECT count(*) FROM (SELECT employee_id FROM hr.annual_leave_opening
+          UNION SELECT employee_id FROM hr.comp_leave_opening) AS o
+    """).fetchone()[0]
     assert initialize(conn, admin_login, preview)["counts"] == preview
     assert initialize(conn, admin_login)["counts"] == dict.fromkeys(preview, 0)
     left = sizes(conn, preview)

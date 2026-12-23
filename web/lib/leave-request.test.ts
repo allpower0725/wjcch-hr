@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { annualHint, annualProblem, formatLeaveHours, isLateLeave, leaveAmountLabel, leavePeriodLabel, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, longLeaveDates,
-  longLeaveProblems, longLeaveRangeLabel, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance,
+import { annualHint, annualProblem, compHint, compNotes, compProblem, formatLeaveDuration, formatLeaveHours, isLateLeave, leaveAmountLabel, leavePeriodLabel, leaveProblems, leaveRangeLabel, leaveShiftLabel, leaveTypes, longLeaveDates,
+  longLeaveProblems, longLeaveRangeLabel, parseLeavePost, stalePost, taipeiStamp, type AnnualLeaveBalance, type CompLeaveBalance,
   type LeaveForm, type LongLeaveForm } from "./leave-request"
 
 const now = new Date("2026-12-11T09:00:00+08:00")
@@ -11,12 +11,12 @@ const form = (changes: Partial<LeaveForm> = {}): LeaveForm => ({
   type: "personal", startsAt: "2026-12-14T08:00", endsAt: "2026-12-14T12:00", reason: "", lateReason: "", ...changes,
 })
 
-test("the ten leave types keep their order and names", () => {
+test("the leave types keep their order and names", () => {
   assert.deepEqual(leaveTypes.map((item) => item.label), [
-    "特休", "病假", "事假", "公假", "喪假", "婚假", "產檢假", "公傷假", "產假", "育嬰假",
+    "特休", "補休", "病假", "事假", "公假", "喪假", "婚假", "產檢假", "公傷假", "產假", "育嬰假",
   ])
   assert.deepEqual(leaveTypes.map((item) => item.key), [
-    "annual", "sick", "personal", "official", "funeral", "marriage", "prenatal", "injury", "maternity", "parental",
+    "annual", "compensatory", "sick", "personal", "official", "funeral", "marriage", "prenatal", "injury", "maternity", "parental",
   ])
 })
 
@@ -77,6 +77,24 @@ test("a leave reads as its day and times, with both days when it crosses midnigh
 test("a moment shows as the Taipei date and time the form uses", () => {
   assert.equal(taipeiStamp("2026-12-14T00:30:00Z"), "2026-12-14T08:30")
   assert.equal(taipeiStamp("2026-12-14T23:10:00+08:00"), "2026-12-14T23:10")
+})
+
+test("補休 is told to the minute, with what is set aside and what expires", () => {
+  const comp = (changes: Partial<CompLeaveBalance>): CompLeaveBalance => ({
+    set: true, openingMinutes: 960, isTest: false, setAt: null, earnedMinutes: 1110, balanceMinutes: 2070, pendingMinutes: 240,
+    plannedMinutes: 0, availableMinutes: 1830, nextExpiry: { date: "2027-03-01", minutes: 1110 }, expiredMinutes: 0, ...changes,
+  })
+  assert.deepEqual([2070, 480, 35, 0, -145].map(formatLeaveDuration), ["34 小時 30 分", "8 小時", "35 分", "0 小時", "-2 小時 25 分"])
+  assert.equal(compHint(comp({})), "補休簽核中 4 小時，可再申請 30 小時 30 分")
+  assert.equal(compHint(comp({ pendingMinutes: 0, plannedMinutes: 480, availableMinutes: 1590 })), "補休預排 8 小時，可再申請 26 小時 30 分")
+  assert.equal(compHint(comp({ pendingMinutes: 0, availableMinutes: 0 })), "補休可再申請 0 小時")
+  assert.deepEqual(compNotes(comp({})), ["補休可再申請 30 小時 30 分，簽核中 4 小時", "補休最近到期：2027/3/1，18 小時 30 分"])
+  // With nothing set aside the balance says it already, and expired hours can still be used.
+  assert.deepEqual(compNotes(comp({ pendingMinutes: 0, nextExpiry: null, expiredMinutes: 95 })), ["補休已到期未休：1 小時 35 分，仍可使用"])
+  assert.equal(compProblem(comp({}), 1830), undefined)
+  assert.equal(compProblem(comp({}), 1860), "補休餘額不足。")
+  // Nobody has to set an opening balance first.
+  assert.equal(compProblem(comp({ set: false }), 60), undefined)
 })
 
 test("特休 needs an opening balance and enough hours left", () => {
@@ -169,6 +187,7 @@ test("the 長假 form says what is wrong with each field", () => {
   assert.deepEqual(long(), {})
   assert.deepEqual(long({ lastDate: "2027-03-01" }), {})
   assert.deepEqual(long({ type: "annual" }), { type: "請選擇假別。" })
+  assert.deepEqual(long({ type: "compensatory" }), { type: "請選擇假別。" })
   assert.deepEqual(long({ firstDate: "", lastDate: "" }), { startsAt: "請選擇開始日。", endsAt: "請選擇結束日。" })
   assert.deepEqual(long({ lastDate: "2027-02-28" }), { endsAt: "結束日不能早於開始日。" })
   assert.deepEqual(long({ lastDate: "2029-02-28" }), {})

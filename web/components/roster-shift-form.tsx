@@ -12,12 +12,12 @@ import { Textarea } from "@ui-sdk/react/textarea"
 import {
   ArrowRight, BriefcaseBusiness, Check, CircleAlert, Clock, Info, NotebookPen, Plus, RotateCcw, Save, Sun, Trash2, X,
 } from "lucide-react"
-import { formatLeaveHours } from "../lib/leave-request"
+import { formatLeaveDuration, formatLeaveHours } from "../lib/leave-request"
 import {
   durationLabel, presetSegments, rangeLabel, rosterAllowanceNote, rosterEntrySummary, rosterHours, rosterShiftChoices,
   segmentGap, segmentRanges,
 } from "../lib/roster-calendar"
-import { annualDayOff, annualDays, annualPlanProblem, plainDayOff, type AnnualRoom } from "../lib/roster-days-off"
+import { isLeaveDayOff, leavePlanProblem, plainDayOff, wholeDays, type LeaveDayOff, type LeaveRoom } from "../lib/roster-days-off"
 import { rosterNoteLimit, rosterSegmentIssue, type RosterEntry, type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
 import { TimeFields } from "./shift-segment-fields"
 import buttons from "./action-button.module.css"
@@ -38,10 +38,10 @@ const scroller = (fields: HTMLElement) =>
 
 /** Days off the month has, counted as 全院行事曆 does, and how many the person has planned as 一般休假. */
 export type DaysOffCount = { allowed?: number; planned: number }
-/** The person's 特休 for the dates being saved. */
-export type AnnualChoice = { set: false } | ({ set: true; dates: number } & AnnualRoom)
+/** The person's 特休 or 補休 for the dates being saved. */
+export type LeaveChoice = { set: false } | ({ set: true; dates: number } & LeaveRoom)
 
-export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, daysOff, annual, markDirty, save,
+export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, daysOff, leave, markDirty, save,
   dismissMessage }: {
   initial?: RosterEntry
   shifts: RosterShiftType[]
@@ -54,7 +54,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   canContinue: boolean
   daysOff: DaysOffCount
   /** By whether dates planned already are replaced; undefined while the balance is not known, and then only saving checks it. */
-  annual(overwrite: boolean): AnnualChoice | undefined
+  leave(code: LeaveDayOff, overwrite: boolean): LeaveChoice | undefined
   markDirty(): void
   save(entry: RosterEntry | null, next: boolean, overwrite: boolean): Promise<string | undefined>
   dismissMessage: string
@@ -77,8 +77,10 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const listId = useId()
   const choices = rosterShiftChoices(shifts, initial)
   const selected = choices.find((shift) => shift.code === code)
-  const quota = annual(overwrite)
-  const annualIssue = selected?.code === annualDayOff && quota?.set ? annualPlanProblem(quota, quota.dates) : undefined
+  /** The hours a day off is taken from; nothing for 一般休假 and work shifts. */
+  const quotaOf = (shift?: RosterShiftType) => shift?.kind === "off" && isLeaveDayOff(shift.code) ? leave(shift.code, overwrite) : undefined
+  const quota = quotaOf(selected)
+  const leaveIssue = selected && isLeaveDayOff(selected.code) && quota?.set ? leavePlanProblem(selected.code, quota, quota.dates) : undefined
   const timeIssue = selected?.kind === "work" ? rosterSegmentIssue(segments) : undefined
   const highlighted = validationAttempt ? timeIssue : undefined
   const firstInvalid = highlighted?.invalid.size ? Math.min(...highlighted.invalid) : undefined
@@ -155,9 +157,11 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
       .map((segment, key) => ({ key, ...segment })))
   }
 
-  /** 特休假 cannot be chosen without 8 hours free; dates that hold it already keep it. */
-  const outOfReach = (shift: RosterShiftType) => shift.code === annualDayOff && quota !== undefined &&
-    (quota.set ? !annualDays(quota.minutes) && !quota.kept : initial?.code !== annualDayOff)
+  /** 特休假 and 補休假 cannot be chosen without 8 hours free; dates that hold it already keep it. */
+  function outOfReach(shift: RosterShiftType) {
+    const quota = quotaOf(shift)
+    return quota !== undefined && (quota.set ? !wholeDays(quota.minutes) && !quota.kept : initial?.code !== shift.code)
+  }
 
   function choiceDetail(shift: RosterShiftType) {
     if (shift.kind === "work") {
@@ -166,10 +170,11 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     if (shift.code === plainDayOff) {
       return `${daysOff.allowed === undefined ? "" : `本月可休 ${daysOff.allowed} 天・`}已排 ${daysOff.planned} 天`
     }
-    if (shift.code !== annualDayOff || !quota) return ""
+    const quota = quotaOf(shift)
+    if (!quota) return ""
     if (!quota.set) return "尚未設定"
-    const days = annualDays(quota.minutes)
-    return `可用 ${formatLeaveHours(quota.minutes)}${days ? `（${days} 天）` : ""}`
+    const days = wholeDays(quota.minutes)
+    return `可用 ${(shift.code === "CL" ? formatLeaveDuration : formatLeaveHours)(quota.minutes)}${days ? `（${days} 天）` : ""}`
   }
 
   function changeSegment(key: number, value: Partial<RosterSegment>) {
@@ -186,8 +191,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
       event.currentTarget.querySelector<HTMLElement>(`[data-choices="${area ?? "area"}"] [role="radio"]:not(:disabled)`)?.focus()
       return
     }
-    if (annualIssue) {
-      event.currentTarget.querySelector<HTMLElement>("[data-annual-issue]")?.focus()
+    if (leaveIssue) {
+      event.currentTarget.querySelector<HTMLElement>("[data-leave-issue]")?.focus()
       return
     }
     if (timeIssue) {
@@ -268,8 +273,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
                     </label>
                   })}
                 </RadioGroup>
-                {kind === "off" && annualIssue && <p className={styles.timeError} role="alert" tabIndex={-1} data-annual-issue>
-                  <CircleAlert size={18} aria-hidden="true" />{annualIssue}</p>}
+                {kind === "off" && leaveIssue && <p className={styles.timeError} role="alert" tabIndex={-1} data-leave-issue>
+                  <CircleAlert size={18} aria-hidden="true" />{leaveIssue}</p>}
               </div>
             </section>
           })}

@@ -9,6 +9,7 @@ import { declineTextLimit, type DayLabel, type MonthHours, type RosterChange, ty
 /** The leave types in the order the form lists them, the more often used first. */
 export const leaveTypes = [
   { key: "annual", label: "特休" },
+  { key: "compensatory", label: "補休" },
   { key: "sick", label: "病假" },
   { key: "personal", label: "事假" },
   { key: "official", label: "公假" },
@@ -27,6 +28,9 @@ export type LeaveFailure = CorrectionFailure
 export type LeaveRoute = CorrectionRoute
 
 export const leaveTypeLabels = Object.fromEntries(leaveTypes.map((item) => [item.key, item.label])) as Record<LeaveType, string>
+
+/** 特休 and 補休 are balances of hours, so 長假, which goes by days, does not offer them. */
+export const countedLeave = (type: LeaveType | null) => type === "annual" || type === "compensatory"
 
 export const isLeaveType = (value: unknown): value is LeaveType => leaveTypes.some((item) => item.key === value)
 
@@ -55,6 +59,26 @@ export type AnnualLeaveBalance = {
   availableMinutes: number | null
   nextGrant: { date: string; minutes: number } | null
   hireDate: string | null
+}
+
+/**
+ * 補休 as the database counts it: the opening balance and the hours approved overtime earned, less what was taken.
+ * Without an opening balance it starts at 0. Hours past their expiry are told but can still be used.
+ */
+export type CompLeaveBalance = {
+  set: boolean
+  openingMinutes: number
+  /** The opening balance is a made-up value for trying the system out. */
+  isTest: boolean
+  setAt: string | null
+  earnedMinutes: number
+  balanceMinutes: number
+  pendingMinutes: number
+  /** Planned as 補休假 in rosters not in force yet. */
+  plannedMinutes: number
+  availableMinutes: number
+  nextExpiry: { date: string; minutes: number } | null
+  expiredMinutes: number
 }
 
 /** One effective work shift a leave meets, with the minutes it takes from that shift's work segments. */
@@ -140,6 +164,7 @@ export type MyLeaves = {
   firstMonth: string
   lastMonth: string
   annual: AnnualLeaveBalance
+  comp: CompLeaveBalance
   monthMinutes: number
   applications: LeaveApplication[]
   /** The days from today to the end of next month the employee works, for the 調班 form. */
@@ -169,7 +194,7 @@ export type LeaveSubstitute = {
 
 /**
  * What was asked: the type, the time, the shifts it took hours from when it was sent and why, and the 代班人 of each
- * shift that has one. A 代班人 does not see the type, the reasons or 特休.
+ * shift that has one. A 代班人 does not see the type, the reasons or the balances.
  */
 export type LeaveRequestBody = LeaveMode & {
   type: LeaveType | null
@@ -182,6 +207,7 @@ export type LeaveRequestBody = LeaveMode & {
   reason: string | null
   lateReason: string | null
   annual: (AnnualLeaveBalance & { afterMinutes: number | null }) | null
+  comp: (CompLeaveBalance & { afterMinutes: number | null }) | null
   /** By date; empty without 代班人. */
   substitutes: LeaveSubstitute[]
 }
@@ -257,6 +283,14 @@ export function formatLeaveHours(minutes: number) {
   return `${Number((minutes / 60).toFixed(2))} 小時`
 }
 
+/** 34 小時 30 分, 8 小時, 35 分: 補休 is earned in steps of 5 minutes, so its hours are not told as fractions. */
+export function formatLeaveDuration(minutes: number) {
+  const total = Math.abs(minutes)
+  const hours = Math.floor(total / 60)
+  const rest = total % 60
+  return (minutes < 0 ? "-" : "") + [(hours > 0 || rest === 0) && `${hours} 小時`, rest > 0 && `${rest} 分`].filter(Boolean).join(" ")
+}
+
 /** A Taipei date and time as YYYY-MM-DDTHH:MM on a real day. */
 export const leaveStamp = (value: unknown): value is string => {
   if (typeof value !== "string") return false
@@ -322,6 +356,28 @@ export function annualProblem(annual: AnnualLeaveBalance, minutes: number) {
   return undefined
 }
 
+const compAside = (comp: CompLeaveBalance) => [comp.pendingMinutes > 0 && `簽核中 ${formatLeaveDuration(comp.pendingMinutes)}`,
+  comp.plannedMinutes > 0 && `預排 ${formatLeaveDuration(comp.plannedMinutes)}`].filter(Boolean).join("、")
+
+/** The 補休 set aside by 請假 being approved and by rosters, and the hours that can still be asked for. */
+export function compHint(comp: CompLeaveBalance) {
+  const aside = compAside(comp)
+  return `補休${aside && `${aside}，`}可再申請 ${formatLeaveDuration(comp.availableMinutes)}`
+}
+
+/** Under the balance of 補休: what can still be asked for when some is set aside, and the hours that expire or have expired. */
+export function compNotes(comp: CompLeaveBalance) {
+  const aside = compAside(comp)
+  return [
+    aside && `補休可再申請 ${formatLeaveDuration(comp.availableMinutes)}，${aside}`,
+    comp.nextExpiry && `補休最近到期：${comp.nextExpiry.date.split("-").map(Number).join("/")}，${formatLeaveDuration(comp.nextExpiry.minutes)}`,
+    comp.expiredMinutes > 0 && `補休已到期未休：${formatLeaveDuration(comp.expiredMinutes)}，仍可使用`,
+  ].filter((note): note is string => Boolean(note))
+}
+
+export const compProblem = (comp: CompLeaveBalance, minutes: number) =>
+  minutes > comp.availableMinutes ? "補休餘額不足。" : undefined
+
 const stampTime = (value: string) => Date.parse(`${value}:00+08:00`)
 
 /** Leave whose start is already past is a late request and needs a reason. */
@@ -371,7 +427,7 @@ export const longLeaveYears = 2
 export function longLeaveProblems(form: LongLeaveForm, today: string): LeaveProblems {
   const problems: LeaveProblems = {}
   const { firstDate, lastDate } = form
-  if (!isLeaveType(form.type) || form.type === "annual") problems.type = "請選擇假別。"
+  if (!isLeaveType(form.type) || countedLeave(form.type)) problems.type = "請選擇假別。"
   if (!validRosterDate(firstDate)) problems.startsAt = "請選擇開始日。"
   else if (firstDate < addDays(today, -7)) problems.startsAt = "只能補申請 7 天內的請假。"
   if (!validRosterDate(lastDate)) problems.endsAt = "請選擇結束日。"

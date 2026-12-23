@@ -17,7 +17,7 @@ export const correctionFeature = {
 } as const
 
 export const leaveFeature = {
-  slug: "leave", title: "請假/調班", description: "申請請假、查看特休餘額與簽核進度", icon: "calendarMinus", group: "personal",
+  slug: "leave", title: "請假/調班", description: "申請請假、查看特休與補休餘額及簽核進度", icon: "calendarMinus", group: "personal",
 } as const
 
 export const overtimeFeature = {

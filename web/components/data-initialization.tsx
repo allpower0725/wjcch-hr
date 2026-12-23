@@ -84,9 +84,9 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
           <AlertDialogContent className={styles.dialog}>
             <AlertDialogTitle render={<h1 />}>確認初始化班表、申請與簽核</AlertDialogTitle>
             <AlertDialogDescription render={<div />} className={styles.description}>
-              <p>即將清除{environment}內全院、所有月份的班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休起始餘額與發信紀錄，共 {formatCount.format(total)} 筆。</p>
+              <p>即將清除{environment}內全院、所有月份的班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休與補休起始餘額、發信紀錄，共 {formatCount.format(total)} 筆。</p>
               <p>個人資料的修改申請、員工資料與原始打卡會保留。</p>
-              <p>清除後須由人事重新輸入特休起始餘額，同仁才能申請特休。請先完成備份，若需復原，須從備份還原。</p>
+              <p>清除後須由人事重新輸入特休起始餘額，同仁才能申請特休；補休從 0 重新累計，原有的時數也須重新輸入。請先完成備份，若需復原，須從備份還原。</p>
             </AlertDialogDescription>
             <div className={styles.actions}>
               <AlertDialogClose className={actions.basic} data-tone="neutral">取消</AlertDialogClose>

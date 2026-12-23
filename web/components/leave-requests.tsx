@@ -15,9 +15,9 @@ import { ArrowLeftRight, CalendarMinus, CalendarPlus, CalendarRange, CalendarX2,
   LoaderCircle, Send, Undo2, X } from "lucide-react"
 import { dayLabel } from "../lib/attendance"
 import {
-  annualHint, annualProblem, coverStatusLabels, coverStatusTones, formatLeaveHours, isLateLeave, leavePeriodLabel, leaveProblems, leaveRangeLabel,
+  annualHint, annualProblem, compHint, compNotes, compProblem, countedLeave, coverStatusLabels, coverStatusTones, formatLeaveDuration, formatLeaveHours, isLateLeave, leavePeriodLabel, leaveProblems, leaveRangeLabel,
   leaveShiftLabel, leaveStamp, leaveStatusLabels, leaveStatusTones, leaveTextLimit, leaveTypeLabels, leaveTypes, longLeaveDates,
-  longLeaveProblems, longLeaveRangeLabel, taipeiStamp, trimLeaveText, type AnnualLeaveBalance,
+  longLeaveProblems, longLeaveRangeLabel, taipeiStamp, trimLeaveText, type AnnualLeaveBalance, type CompLeaveBalance,
   type LeaveApplication, type LeaveCancellation, type LeaveCase, type LeaveCover, type LeaveFailure, type LeaveForm, type LeavePost, type LeaveQuote,
   type LeaveRequestBody, type LeaveRoute, type LeaveShift, type LeaveSubstitute, type LeaveType, type MyLeaves,
 } from "../lib/leave-request"
@@ -50,8 +50,7 @@ gsap.registerPlugin(useGSAP)
 
 const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
 const typeItems = leaveTypes.map((item) => ({ value: item.key, label: item.label }))
-// 特休 is counted in hours, so 長假 does not offer it.
-const longTypeItems = typeItems.filter((item) => item.value !== "annual")
+const longTypeItems = typeItems.filter((item) => !countedLeave(item.value))
 
 let lastShown: { month: string; from?: string; at: number } | undefined
 
@@ -81,7 +80,7 @@ export function LeaveRequests({ data, route, unit, attention }: {
   unit?: LeaveUnitCalendar
   attention: LeaveAttention[]
 }) {
-  const { month, today, firstMonth, lastMonth, annual, monthMinutes, applications, confirmations, workDays, leaveDays, prefill } = data
+  const { month, today, firstMonth, lastMonth, annual, comp, monthMinutes, applications, confirmations, workDays, leaveDays, prefill } = data
   const router = useRouter()
   const root = useRef<HTMLDivElement>(null)
   const lists = useRef<HTMLDivElement>(null)
@@ -103,6 +102,7 @@ export function LeaveRequests({ data, route, unit, attention }: {
     return () => media.revert()
   }, { scope: root, dependencies: [month] })
 
+  const notes = compNotes(comp)
   const done = (text: string) => {
     setNotice(text)
     startRefresh(() => router.refresh())
@@ -122,13 +122,15 @@ export function LeaveRequests({ data, route, unit, attention }: {
         <dl className={look.stats}>
           <div data-stat><dt>特休餘額</dt><dd>{annual.set && annual.balanceMinutes !== null
             ? <><span className={look.big}>{hours(annual.balanceMinutes)}</span> 小時</> : <span className={styles.unset}>未設定</span>}</dd></div>
+          <div data-stat><dt>補休餘額</dt><dd className={styles.duration}><Duration minutes={comp.balanceMinutes} /></dd></div>
           <div data-stat><dt>{Number(month.slice(5))} 月請假</dt><dd><span className={look.big}>{hours(monthMinutes)}</span> 小時</dd></div>
         </dl>
         <div className={styles.apply} data-stat>
-          <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month} route={route}
+          <LeaveDialog annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month} route={route}
             rostered={unit && unit.days.some((day) => day.employeeId === unit.viewerId)}
             date={opened ? prefill?.date : date} initiallyOpen={opened} onDone={() => startRefresh(() => router.refresh())} />
         </div>
+        {notes.length > 0 && <ul className={styles.balanceNotes}>{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
       </section>
 
       {prefill && "problem" in prefill && <p className="notice info">{dayLabel(prefill.date)}：{prefill.problem}</p>}
@@ -147,6 +149,12 @@ export function LeaveRequests({ data, route, unit, attention }: {
       </div>
     </div>
   )
+}
+
+/** 34 小時 30 分 with the numbers large. */
+function Duration({ minutes }: { minutes: number }) {
+  return formatLeaveDuration(minutes).split(" ").map((part, index) =>
+    index % 2 ? ` ${part} ` : <span key={index} className={look.big}>{part}</span>)
 }
 
 const applicationIcons = { leave: ClipboardList, swap: ArrowLeftRight, cancel: CalendarX2 }
@@ -239,8 +247,9 @@ const withdrawals: Record<Kind | "cancel", { noun: string; text: string; done: s
  * The application dialog, opened from 新增申請 with 請假 and 調班 to choose from, or 修改後重新送出 when previous is a
  * returned case, which keeps its kind.
  */
-export function LeaveDialog({ annual, today, workDays, leaveDays, month, rostered, route, date, initiallyOpen, previous, onDone }: {
+export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, rostered, route, date, initiallyOpen, previous, onDone }: {
   annual: AnnualLeaveBalance
+  comp: CompLeaveBalance
   today: string
   workDays: MyLeaves["workDays"]
   /** The days a leave can start or end on; missing while the database does not list them yet. */
@@ -304,7 +313,7 @@ export function LeaveDialog({ annual, today, workDays, leaveDays, month, rostere
               </RadioGroup>}
               {/* Both forms stay mounted so switching back keeps what was entered. */}
               {previous?.kind !== "swap" && <div className={styles.kindForm} hidden={kind !== "leave"}>
-                <LeaveForm key={`${formKey}-${date ?? ""}`} annual={annual} today={today} route={route} leaveDays={leaveDays}
+                <LeaveForm key={`${formKey}-${date ?? ""}`} annual={annual} comp={comp} today={today} route={route} leaveDays={leaveDays}
                   month={month} rostered={rostered} date={date} byDay={byDay} setByDay={setByDay}
                   previous={previous?.kind === "leave" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
               </div>}
@@ -371,8 +380,9 @@ function periodProblem(quote: LeaveQuote) {
   return undefined
 }
 
-function LeaveForm({ annual, today, route, leaveDays, month, rostered, date, byDay, setByDay, previous, sending, setSending, onSent }: {
+function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, date, byDay, setByDay, previous, sending, setSending, onSent }: {
   annual: AnnualLeaveBalance
+  comp: CompLeaveBalance
   today: string
   route: LeaveRoute | LeaveFailure
   leaveDays?: LeaveDay[]
@@ -433,10 +443,13 @@ function LeaveForm({ annual, today, route, leaveDays, month, rostered, date, byD
   // A start or end off the half hour is fine when it is the start or end of a shift, as the choices offer it.
   const allowed = [...startChoices, ...endChoices].map((item) => item.stamp)
   const problems = byDay ? dayProblems : leaveProblems(form, now, today, allowed)
-  if (values.type === "annual" && !problems.type) {
-    const annualIssue = annualProblem(annual, quote?.minutes ?? 0)
-    if (annualIssue) problems.type = annualIssue
+  if (!problems.type) {
+    const minutes = quote?.minutes ?? 0
+    const balanceIssue = values.type === "annual" ? annualProblem(annual, minutes)
+      : values.type === "compensatory" ? compProblem(comp, minutes) : undefined
+    if (balanceIssue) problems.type = balanceIssue
   }
+  const balanceHint = values.type === "annual" ? annualHint(annual) : values.type === "compensatory" ? compHint(comp) : ""
   // 長假 may cover no shift yet.
   const period = quote && !byDay ? periodProblem(quote) : undefined
   const late = byDay ? values.firstDay !== null && values.firstDay < today : leaveStamp(form.startsAt) && isLateLeave(form.startsAt, now)
@@ -483,13 +496,13 @@ function LeaveForm({ annual, today, route, leaveDays, month, rostered, date, byD
     setError("")
   }
 
-  // Both ways keep the type and the reasons; 長假 opens on the day already chosen and drops 特休, which it cannot be.
+  // Both ways keep the type and the reasons; 長假 opens on the day already chosen and drops 特休 or 補休, which it cannot be.
   function changeMode(next: string | null) {
     const long = next === "day"
     if (long === byDay) return
     setByDay(long)
     const start = values.startDate ?? date
-    if (long) change({ ...(values.type === "annual" && { type: null }),
+    if (long) change({ ...(countedLeave(values.type) && { type: null }),
       ...(!values.firstDay && start && start >= offsetDate(today, -7) && { firstDay: start }) })
     else setError("")
     setAttempted(false)
@@ -599,7 +612,7 @@ function LeaveForm({ annual, today, route, leaveDays, month, rostered, date, byD
               ))}
             </SelectContent>
           </Select>
-          {values.type === "annual" && annualHint(annual) && !shown("type") && <p className={styles.hint}>{annualHint(annual)}</p>}
+          {balanceHint && !shown("type") && <p className={styles.hint}>{balanceHint}</p>}
           {shown("type") && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{shown("type")}</FieldError>}
         </Field>
         {byDay ? <div className={styles.longDays}>
@@ -834,7 +847,7 @@ export function LeaveContent({ leave, applicant, cancellations = [] }: {
   applicant?: LeaveCase["applicant"]
   cancellations?: LeaveCancellation[]
 }) {
-  const { annual, substitutes } = leave
+  const { annual, comp, substitutes } = leave
   return (
     <dl className={look.facts}>
       {applicant && <div><dt>申請人</dt><dd>{[applicant.name, applicant.unit].filter(Boolean).join("・")}</dd></div>}
@@ -859,6 +872,8 @@ export function LeaveContent({ leave, applicant, cancellations = [] }: {
         <RosterChanges changes={substitutes.map((entry) => entry.change)} /></dd></div>}
       {annual && annual.balanceMinutes !== null && <div><dt>特休</dt><dd>餘額 {formatLeaveHours(annual.balanceMinutes)}
         {annual.afterMinutes !== null && `，核准後剩 ${formatLeaveHours(annual.afterMinutes)}`}</dd></div>}
+      {comp && <div><dt>補休</dt><dd>餘額 {formatLeaveDuration(comp.balanceMinutes)}
+        {comp.afterMinutes !== null && `，核准後剩 ${formatLeaveDuration(comp.afterMinutes)}`}</dd></div>}
       {leave.reason && <div><dt>請假說明</dt><dd>{leave.reason}</dd></div>}
       {leave.lateReason && <div><dt>補申請原因</dt><dd>{leave.lateReason}</dd></div>}
       {cancellations.length > 0 && <div><dt>銷假</dt><dd><ul className={styles.quoteShifts}>
@@ -877,9 +892,10 @@ export function LeaveContent({ leave, applicant, cancellations = [] }: {
  * The actions on a leave or 調班 case: the applicant withdraws it before anyone acted, or changes and sends it again after
  * a return; the colleague asked to swap or cover agrees or declines while it waits for them.
  */
-export function LeaveCaseActions({ detail, annual, today, workDays, leaveDays, month, route }: {
+export function LeaveCaseActions({ detail, annual, comp, today, workDays, leaveDays, month, route }: {
   detail: LeaveCase | SwapCase
   annual?: AnnualLeaveBalance
+  comp?: CompLeaveBalance
   today?: string
   workDays?: MyLeaves["workDays"]
   leaveDays?: LeaveDay[]
@@ -903,7 +919,7 @@ export function LeaveCaseActions({ detail, annual, today, workDays, leaveDays, m
       <LoadingFeedback message={moving ? `正在開啟${nouns[kind]}…` : undefined} />
       <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
       {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} onDone={() => startMove(() => router.refresh())} />}
-      {previous && annual && today && workDays && <LeaveDialog annual={annual} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
+      {previous && annual && comp && today && workDays && <LeaveDialog annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
         route={route} previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
       {detail.canConfirm && <SwapDecision caseId={detail.caseId} kind={kind === "swap" ? "swap" : "substitute"}
         subject={confirmationSummary({ kind: kind === "swap" ? "swap" : "substitute", applicant: detail.applicant })} onDone={setNotice} />}

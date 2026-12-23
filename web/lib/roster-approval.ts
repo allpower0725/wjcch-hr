@@ -1,5 +1,5 @@
 import type { LongLeave } from "./long-leave"
-import type { AnnualPlan } from "./roster-days-off"
+import type { AnnualPlan, CompPlan } from "./roster-days-off"
 import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
 import type { RosterPerson, RosterUnit } from "./roster-db"
 
@@ -22,6 +22,7 @@ export type ApprovalMemberState = {
   longLeaves?: LongLeave[] | null
   /** Only for the person and whoever may edit their roster now. */
   annualLeave?: AnnualPlan | null
+  compLeave?: CompPlan | null
 }
 
 export type ApprovalCard = {
