@@ -550,18 +550,8 @@ def test_tables_reject_bad_rows(isolated_db):
         refused(lambda: overtime_fix(conn, person, good, **fields), "overtime_correction")
 
 
-def start_from(conn, day):
-    """Overtime is taken from a fixed day on; the test's own transaction moves it."""
-    source = conn.execute("SELECT pg_get_functiondef('hr.overtime_start_date()'::regprocedure)").fetchone()[0]
-    changed, count = re.subn(r"DATE '\d{4}-\d{2}-\d{2}'", f"DATE '{day.isoformat()}'", source)
-    assert count == 1
-    conn.execute(changed)
-
-
 @pytest.fixture
 def org(isolated_db):
-    """The synthetic organisation, with overtime taken for a year already."""
-    start_from(isolated_db, today() - timedelta(days=365))
     return Org(isolated_db)
 
 
@@ -595,17 +585,13 @@ def next_month(day, count=1):
     return day
 
 
-def test_nothing_before_the_start_date(org):
+def test_days_offered_go_back_seven_days(org):
     conn, ward, person = org.conn, org.ward, org.staff
-    start_from(conn, today() - DAY)
-    for offset in range(-3, 3):
+    for offset in range(-9, 3):
         ward.day_shift(person, today() + offset * DAY)
-    before = today() - 2 * DAY
-    refused(conn, person, at(before, 17), at(before, 19),
-            f"加班申請自 {(today() - DAY).month} 月 {(today() - DAY).day} 日起使用，之前的加班請依原方式登記。")
-    assert submit(conn, person, at(today() - DAY, 17), at(today() - DAY, 19))["caseId"]
     found = listing(conn, person, today())
-    assert found["startDate"] == found["days"][0]["date"] == (today() - DAY).isoformat()
+    assert found["days"][0]["date"] == (today() - 7 * DAY).isoformat()
+    assert "startDate" not in found
 
 
 def test_submit_before_and_after(org):
@@ -1160,7 +1146,7 @@ def test_attendance_month_lists_overtime(org):
     for hour, minute in ((7, 55), (18, 47)):
         ward.punch(person, at(day, hour, minute))
     before = month_of(conn, person, day)
-    assert (before["overtime"], before["overtimeFrom"]) == ([], (today() - timedelta(days=365)).isoformat())
+    assert before["overtime"] == [] and "overtimeFrom" not in before
     done = overtime(conn, person, at(day, 17), at(day, 19))
     waiting = submit(conn, person, at(day, 6), at(day, 7), compensation="pay")["caseId"]
     overtime(conn, person, at(day, 20), at(day, 21), status="rejected")
@@ -1317,7 +1303,7 @@ def test_overtime_objects_are_private(isolated_db):
     entry = "my_overtime_requests"
     names = [entry, "overtime_card", "overtime_correction_card", "overtime_correction_detail",
              "overtime_correction_request", "overtime_detail", "overtime_quote", "overtime_request_request",
-             "overtime_results", "overtime_start_date", "overtime_usage", "overtime_work_date"]
+             "overtime_results", "overtime_usage", "overtime_work_date"]
     assert functions == [(name, name == entry, "hr", ["hr_web_pilot"] if pilot and name == entry else [])
                          for name in names]
     assert conn.execute("""

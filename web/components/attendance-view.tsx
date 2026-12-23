@@ -161,7 +161,7 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
           )}
         </section>
         <DayDetails key={selected} ref={details} day={byDate.get(selected) ?? { date: selected, punches: [] }}
-          today={today} exempt={exempt} hasAccount={hasAccount} own={!other} overtimeFrom={attendance.overtimeFrom} rostered={isRostered(days)}
+          today={today} exempt={exempt} hasAccount={hasAccount} own={!other} rostered={isRostered(days)}
           overtime={(attendance.overtime ?? []).filter((item) => item.date === selected)} />
       </div>
     </div>
@@ -197,7 +197,7 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 /** The picked day: its shift and punches, then for one's own day the requests, each available or with the reason it is not. */
-function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, overtimeFrom, rostered }: {
+function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, rostered }: {
   ref: Ref<HTMLElement>
   day: AttendanceDay
   today: string
@@ -205,7 +205,6 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, overti
   hasAccount: boolean
   own: boolean
   overtime: AttendanceOvertime[]
-  overtimeFrom?: string
   rostered: boolean
 }) {
   const id = useId()
@@ -214,7 +213,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, overti
   const points = shift ? shiftPoints(shift, date) : []
   const judged = points.length > 0
   const times = shift ? shiftTimes(shift, date) : []
-  const blocked = dayActions(day, today, exempt, hasAccount, overtimeFrom, rostered)
+  const blocked = dayActions(day, today, exempt, hasAccount, rostered)
   // Overtime can lack a punch on a day whose shift does not, or that has none.
   const overtimeCase = blocked.correction && hasAccount && !exempt ? correctableOvertime(overtime, today) : undefined
   // Punches already shown as the clock-in or clock-out are not repeated.

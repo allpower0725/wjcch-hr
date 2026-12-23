@@ -8,7 +8,7 @@ import FeatureRoute from "../[feature]/page"
 import { AnimatedMain } from "../../components/animated-main"
 import { PortalLink } from "../../components/loading-state"
 import { CompensationBadge, OvertimeSections, UsageNotice } from "../../components/overtime-content"
-import { OvertimeCaseActions, OvertimeRequests } from "../../components/overtime-requests"
+import { NewOvertime, OvertimeCaseActions, OvertimeRequests } from "../../components/overtime-requests"
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
@@ -58,7 +58,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   const thisMonth = taipeiDate().slice(0, 7)
 
   const identitySwitch = await rosterSwitchView(mode)
-  const shell = (back: string, backLabel: string, children: ReactNode) => (
+  const shell = (back: string, backLabel: string, children: ReactNode, action?: ReactNode) => (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
       <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
         <div className={panel.workspace} data-reveal>
@@ -67,6 +67,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
               <ArrowLeft size={22} aria-hidden="true" />
             </Button>
             <h1 className={panel.title}>{overtimeFeature.title}</h1>
+            {action}
           </header>
           {children}
         </div>
@@ -103,7 +104,9 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
   if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
 
-  return shell("/", "返回工作台", <OvertimeRequests key={`${month}-${date ?? ""}`} data={data} route={route} attention={attention} date={date} />)
+  const key = `${month}-${date ?? ""}`
+  return shell("/", "返回工作台", <OvertimeRequests key={key} data={data} attention={attention} date={date} />,
+    <NewOvertime key={key} data={data} route={route} date={date} />)
 }
 
 function OvertimeDetail({ detail, data, route }: { detail: OvertimeCase; data?: OvertimeMonth; route: OvertimeRoute | OvertimeFailure }) {

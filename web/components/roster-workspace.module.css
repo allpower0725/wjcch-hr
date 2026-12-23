@@ -207,6 +207,30 @@
   cursor: pointer;
 }
 
+/* What a choice comes with, at the end of its row, or under the choice where both do not fit. */
+.option:has(.optionDetail) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.optionDetail {
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 400;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.optionGroup {
+  padding: 0.5rem 0.75rem 0.125rem;
+  color: var(--blue-hover);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
 .option[data-highlighted] {
   background: var(--blue-pale);
 }

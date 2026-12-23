@@ -139,7 +139,7 @@ test("requests open only where they make sense", () => {
 
 test("overtime opens from 7 days back on, on any day of an effective roster but 長假", () => {
   const today = "2027-01-10"
-  const overtime = (target: AttendanceDay, exempt = false, from = "2027-01-01") => dayActions(target, today, exempt, true, from).overtime
+  const overtime = (target: AttendanceDay, exempt = false) => dayActions(target, today, exempt, true).overtime
   assert.equal(overtime(day(work(), "2027-01-03")), null)
   assert.equal(overtime(day(work(), "2027-01-02")), "只能補申請 7 天內的加班。")
   assert.equal(overtime(day({ kind: "off" }, "2027-01-09")), null)
@@ -152,10 +152,9 @@ test("overtime opens from 7 days back on, on any day of an effective roster but 
   const blank = { date: "2027-01-09", punches: [] }
   assert.equal(isRostered([blank]), false)
   assert.equal(isRostered([blank, day({ kind: "off" }, "2027-01-20")]), true)
-  assert.equal(dayActions(blank, today, false, true, "2027-01-01", true).overtime, null)
-  assert.equal(dayActions({ ...blank, date: "2027-01-02" }, today, false, true, "2027-01-01", true).overtime, "只能補申請 7 天內的加班。")
-  assert.equal(dayActions({ ...blank, date: "2027-01-11" }, today, true, true, "2027-01-01", true).overtime, "免打卡人員請在加班結束後申請。")
-  assert.equal(overtime(day(work(), "2026-12-31")), "加班申請自 1 月 1 日起使用。")
+  assert.equal(dayActions(blank, today, false, true, true).overtime, null)
+  assert.equal(dayActions({ ...blank, date: "2027-01-02" }, today, false, true, true).overtime, "只能補申請 7 天內的加班。")
+  assert.equal(dayActions({ ...blank, date: "2027-01-11" }, today, true, true, true).overtime, "免打卡人員請在加班結束後申請。")
   assert.equal(overtime(day(work(), "2027-01-11"), true), "免打卡人員請在加班結束後申請。")
   assert.equal(overtime(day(work(), "2027-01-10"), true), null)
   const leaves = [{ employeeId: 1, first: "2027-01-08", last: "2027-01-09", type: "maternity" as const }]

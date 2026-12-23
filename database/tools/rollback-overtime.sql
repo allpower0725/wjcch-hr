@@ -2,12 +2,15 @@
 -- Run as the database owner in one transaction (psql -1). First put back a web version without 加班. It drops the
 -- overtime functions and tables, puts the two constraints back as they were and removes the journal row.
 -- It stops while there is any overtime case or notification: decide what becomes of those records first.
--- Run rollback-filled-breaks.sql before it.
+-- Run rollback-overtime-start-date.sql and rollback-filled-breaks.sql before it.
 SET LOCAL ROLE hr;
 SET LOCAL lock_timeout = '10s';
 
 DO $guard$
 BEGIN
+  IF to_regprocedure('hr.overtime_start_date()') IS NULL THEN
+    RAISE EXCEPTION 'run rollback-overtime-start-date.sql first';
+  END IF;
   IF to_regprocedure('hr.punched_breaks(integer, tstzmultirange, date, bigint)') IS NOT NULL THEN
     RAISE EXCEPTION 'run rollback-filled-breaks.sql first';
   END IF;

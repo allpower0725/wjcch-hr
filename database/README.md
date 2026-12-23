@@ -325,7 +325,7 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
   - `hr.overtime_request`：歸屬日、起迄（5 分鐘的倍數，不超過 24 小時）、`compensation`（`comp_leave` 補休、`pay` 加班費）、原因（1–200 字）與送出當時的快照。索引 `ix_overtime_request_employee`。
   - `hr.overtime_correction`：所屬加班案件、補打卡的上下班時間（至少一端、精確到分鐘）、原因與送出當時的認列快照。索引 `ix_overtime_correction_overtime`。
 - 新增的內部函式：
-  - `hr.overtime_start_date`：啟用日。要改日期時以小型 migration 更新這個函式。
+  - `hr.overtime_start_date`：啟用日，已由 `20261224180000_drop_overtime_start_date` 刪除。
   - `hr.overtime_work_date`、`hr.overtime_results`、`hr.overtime_usage`、`hr.overtime_quote`：歸屬日、認列結果、當日與本月累計，以及送出前的試算。認列每次即時計算，不另存結果。
   - `hr.overtime_request_request`、`hr.overtime_card`、`hr.overtime_detail`：月份清單、試算、路徑、送出、取回，以及簽核卡片與明細。送出以員工的交易鎖排隊。
   - `hr.overtime_correction_request`、`hr.overtime_correction_card`、`hr.overtime_correction_detail`：加班補打卡的送出、卡片與明細。
@@ -349,7 +349,7 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('overtime', 'overtime_correction') GROUP BY 1, 2;
 ```
 
-回復順序：確認沒有加班案件後，先切回不含加班的網頁部署，再執行 `database/tools/rollback-data-initialization.sql`（新的初始化函式會清除加班的資料表，不能留著）與 `database/tools/rollback-filled-breaks.sql`（見下節），最後以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+回復順序：確認沒有加班案件後，先切回不含加班的網頁部署，再執行 `database/tools/rollback-data-initialization.sql`（新的初始化函式會清除加班的資料表，不能留著）、`database/tools/rollback-overtime-start-date.sql` 與 `database/tools/rollback-filled-breaks.sql`（見下兩節），最後以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
 
 ### 兩段班中間的加班
 
@@ -361,6 +361,17 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 套用順序：須在 `20261224160000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境兩個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁的說明文字。新舊網頁都能使用。
 
 回復：以 `psql -1` 執行 `database/tools/rollback-filled-breaks.sql`，還原兩個函式，刪除 `hr.punched_breaks` 與 journal 列。已填滿的休息會恢復為要打卡，該件加班在補打卡前認列為 0。
+
+### 取消加班啟用日
+
+`20261224180000_drop_overtime_start_date` migration 移除加班啟用日，補申請只受 7 天期限限制。不改資料表，除 journal 列外不寫入資料。
+
+- 刪除 `hr.overtime_start_date`。
+- 取代 `hr.overtime_quote`、`hr.overtime_request_request`、`hr.overtime_detail`、`hr.attendance_month` 與 `hr.home_attention_items`，只移除啟用日的判斷，月份資料不再回傳 `startDate` 與 `overtimeFrom`。
+
+套用順序：須在 `20261224170000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境 5 個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用。
+
+回復：以 `psql -1` 執行 `database/tools/rollback-overtime-start-date.sql`，還原 5 個函式與啟用日（2026-12-23），刪除 journal 列。已送出的加班不受影響。
 
 ## 資料初始化
 

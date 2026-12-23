@@ -1,6 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
-import { overtimeLast, overtimeLastText, overtimeStartText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
+import { overtimeLast, overtimeLastText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
 import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
@@ -101,7 +101,6 @@ export type MyAttendance = {
   longLeaves?: LongLeave[]
   overtime?: AttendanceOvertime[]
   /** The first day overtime can be asked for. */
-  overtimeFrom?: string
 }
 
 /** The month's days with 長假 marked on those without a work shift, adding the days that had nothing to show. */
@@ -355,10 +354,10 @@ function leaveStart(today: string) {
  * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
  * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
  * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on. Overtime on any day of one but
- * 長假, from 7 days back to the end of next month and not before overtimeFrom; staff who need not punch ask for it afterwards. rostered: the month
- * has an effective roster, in which a day left blank is a day off.
+ * 長假, from 7 days back to the end of next month; staff who need not punch ask for it afterwards. rostered: the month has
+ * an effective roster, in which a day left blank is a day off.
  */
-export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean, overtimeFrom?: string,
+export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean,
   rostered = isRostered([day])): Record<AttendanceAction, string | null> {
   const shift = day.shift
   const correction = (() => {
@@ -381,12 +380,11 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
   })()
   const leave = day.longLeave ? "這天已核准長假。" : !shift ? "這天沒有已生效的班表。" : shift.kind === "off" ? "這天是休假，不需請假。"
     : day.date < leaveStart(today) ? "只能補申請 7 天內的請假。" : null
-  const overtime = overtimeFrom && day.date < overtimeFrom ? overtimeStartText(overtimeFrom)
-    : day.date < overtimeWindow(today) ? "只能補申請 7 天內的加班。"
-      : day.longLeave || day.longLeaveShift ? "長假期間不能申請加班。"
-        : !rostered ? "這個月的班表尚未生效。"
-          : exempt && day.date > today ? "免打卡人員請在加班結束後申請。"
-            : day.date > overtimeLast(today) ? overtimeLastText : null
+  const overtime = day.date < overtimeWindow(today) ? "只能補申請 7 天內的加班。"
+    : day.longLeave || day.longLeaveShift ? "長假期間不能申請加班。"
+      : !rostered ? "這個月的班表尚未生效。"
+        : exempt && day.date > today ? "免打卡人員請在加班結束後申請。"
+          : day.date > overtimeLast(today) ? overtimeLastText : null
   return { correction, leave, overtime }
 }
 

@@ -20,7 +20,7 @@
 4. **超出核准時段的提醒**：只看該段出勤最外側的加班，夾在中間的加班不提醒。
 5. **7 天期限**：以加班開始的日曆日計算。
 6. **資料庫清單細化**：設計文件第 9.1 節之外，另有 4 個內部輔助函式 `hr.overtime_start_date`、`hr.overtime_work_date`、`hr.overtime_quote`、`hr.overtime_correction_request`，權限與其他內部函式相同，不新增資料表或欄位。
-7. **啟用日**：由 `hr.overtime_start_date` 回傳固定日期，加班開始的日曆日早於這天時不能申請。驗收期間先用上線當天，正式日期由使用者決定後以小型 migration 更新。
+7. **啟用日**（2026-12-23 已由 `20261224180000_drop_overtime_start_date` 取消，以下各處的 `hr.overtime_start_date`、`startDate`、`overtimeFrom` 不再適用）：由 `hr.overtime_start_date` 回傳固定日期，加班開始的日曆日早於這天時不能申請。驗收期間先用上線當天，正式日期由使用者決定後以小型 migration 更新。
 
 ## Global Constraints
 

@@ -71,8 +71,6 @@ export type OvertimeApplication = {
 export type OvertimeMonth = {
   month: string
   today: string
-  /** Overtime before this day stays in the hospital's own records. */
-  startDate: string
   firstMonth: string
   lastMonth: string
   hasAccount: boolean
@@ -273,13 +271,34 @@ export function overtimeDates({ today, exempt, days }: Pick<OvertimeMonth, "toda
   })
 }
 
-/** 加班申請自 1 月 1 日起使用。 */
-export const overtimeStartText = (startDate: string) => `加班申請自 ${Number(startDate.slice(5, 7))} 月 ${Number(startDate.slice(8))} 日起使用。`
+/** The days the form offers, those before today apart from the rest, each with its shift. */
+export function overtimeDateGroups(month: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
+  const { today, days } = month
+  const items = overtimeDates(month).map((value) => {
+    const day = days.find((item) => item.date === value)
+    return { value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班" }
+  })
+  return [
+    { label: "補申請（近 7 天）", items: items.filter(({ value }) => value < today) },
+    { label: "今天與之後", items: items.filter(({ value }) => value >= today) },
+  ].filter((group) => group.items.length)
+}
+
+/** A 08:00–16:30, from the start of the first part to the end of the last, or 休假 */
+function shiftSpan({ date, kind, name, segments }: OvertimeDay) {
+  const [first, last] = [segments?.[0], segments?.at(-1)]
+  return [name ?? (kind === "off" ? "休假" : "班次"), first && last && `${clock(first.start, date)}–${clock(last.end, date)}`].filter(Boolean).join(" ")
+}
+
+/** What the month's counted overtime is exchanged for: one kind by name, both with their hours, nothing without any. */
+export function compensationSplit({ compMinutes, payMinutes }: Pick<OvertimeMonth["summary"], "compMinutes" | "payMinutes">) {
+  const parts = ([["comp_leave", compMinutes], ["pay", payMinutes]] as const).filter(([, minutes]) => minutes > 0)
+  return parts.map(([kind, minutes]) => parts.length > 1 ? `${compensationLabels[kind]} ${formatMinutes(minutes)}` : compensationLabels[kind]).join("、")
+}
 
 /** Why overtime cannot be asked for on a day, or undefined when it is one of the days listed. */
-export function overtimeDateProblem(date: string, { today, startDate, exempt, days }: Pick<OvertimeMonth, "today" | "startDate" | "exempt" | "days">) {
+export function overtimeDateProblem(date: string, { today, exempt, days }: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
   if (overtimeDates({ today, exempt, days }).includes(date)) return
-  if (date < startDate) return overtimeStartText(startDate)
   if (date < overtimeWindow(today)) return "只能補申請 7 天內的加班。"
   if (exempt && date > today) return "免打卡人員請在加班結束後申請。"
   if (date > overtimeLast(today)) return overtimeLastText

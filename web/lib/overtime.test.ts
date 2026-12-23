@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
-  compensationLabels, defaultOvertimeStart, formatMinutes, newOvertimeForm, overtimeDateProblem, overtimeDates, overtimeEnd, overtimePeriod, overtimeProblems, overtimeShiftLabel,
+  compensationLabels, compensationSplit, defaultOvertimeStart, formatMinutes, newOvertimeForm, overtimeDateGroups, overtimeDateProblem, overtimeDates, overtimeEnd, overtimePeriod, overtimeProblems, overtimeShiftLabel,
   overtimeStateLabels, parseOvertimePost, resultGaps, resultText, usageWarnings, type OvertimeDay, type OvertimeResult, type OvertimeUsage,
 } from "./overtime"
 
@@ -116,7 +116,7 @@ test("a new request starts at the end of the day's shift, for 補休", () => {
 
 test("lists the day after an evening shift at the end of the last month with a roster", () => {
   const evening = day("2026-12-31", "work", "小夜", [["2026-12-31T16:00", "2027-01-01T00:00"]])
-  const data = { today: "2026-12-29", exempt: false, startDate: "2026-12-23", days: [day("2026-12-30", "off", "休假"), evening] }
+  const data = { today: "2026-12-29", exempt: false, days: [day("2026-12-30", "off", "休假"), evening] }
   assert.deepEqual(overtimeDates(data), ["2026-12-30", "2026-12-31", "2027-01-01"])
   assert.equal(overtimeDateProblem("2027-01-01", data), undefined)
   assert.equal(defaultOvertimeStart(data.days, "2027-01-01"), "00:00")
@@ -132,15 +132,40 @@ test("lists the day after an evening shift at the end of the last month with a r
 })
 
 test("says why a day cannot be asked for", () => {
-  const data = { today: "2027-01-10", startDate: "2027-01-01", exempt: false, days: [day("2027-01-04", "off", "休假"), day("2027-01-12", "off", "休假")] }
+  const data = { today: "2027-01-10", exempt: false, days: [day("2027-01-04", "off", "休假"), day("2027-01-12", "off", "休假")] }
   assert.equal(overtimeDateProblem("2027-01-04", data), undefined)
   assert.equal(overtimeDateProblem("2027-01-12", data), undefined)
-  assert.equal(overtimeDateProblem("2026-12-31", data), "加班申請自 1 月 1 日起使用。")
   assert.equal(overtimeDateProblem("2027-01-02", data), "只能補申請 7 天內的加班。")
   assert.equal(overtimeDateProblem("2027-02-01", data), "這天沒有已生效的班表，不能申請加班。")
   assert.equal(overtimeDateProblem("2027-02-28", data), "這天沒有已生效的班表，不能申請加班。")
   assert.equal(overtimeDateProblem("2027-03-01", data), "只能申請到下個月底的加班。")
   assert.equal(overtimeDateProblem("2027-01-12", { ...data, exempt: true, days: [] }), "免打卡人員請在加班結束後申請。")
+})
+
+test("groups the days to choose from, each with its shift", () => {
+  const evening = day("2026-12-31", "work", "小夜", [["2026-12-31T16:00", "2027-01-01T00:00"]])
+  const days = [
+    day("2026-12-29", "work", "A", [["2026-12-29T08:00", "2026-12-29T12:00"], ["2026-12-29T13:00", "2026-12-29T16:30"]]),
+    { date: "2026-12-30", kind: "off" as const, name: null, segments: null }, evening,
+  ]
+  assert.deepEqual(overtimeDateGroups({ today: "2026-12-30", exempt: false, days }), [
+    { label: "補申請（近 7 天）", items: [{ value: "2026-12-29", label: "12 月 29 日（二）", detail: "A 08:00–16:30" }] },
+    { label: "今天與之後", items: [
+      { value: "2026-12-30", label: "12 月 30 日（三）今天", detail: "休假" },
+      { value: "2026-12-31", label: "12 月 31 日（四）", detail: "小夜 16:00–次日 00:00" },
+      { value: "2027-01-01", label: "1 月 1 日（五）", detail: "接前一天的班" },
+    ] },
+  ])
+  assert.deepEqual(overtimeDateGroups({ today: "2027-01-02", exempt: true, days }).map((group) => [group.label, group.items.length]),
+    [["補申請（近 7 天）", 4]])
+  assert.deepEqual(overtimeDateGroups({ today: "2026-12-30", exempt: false, days: [] }), [])
+})
+
+test("says what the month's overtime is exchanged for", () => {
+  assert.equal(compensationSplit({ compMinutes: 227, payMinutes: 0 }), "補休")
+  assert.equal(compensationSplit({ compMinutes: 0, payMinutes: 120 }), "加班費")
+  assert.equal(compensationSplit({ compMinutes: 227, payMinutes: 120 }), "補休 3 小時 47 分、加班費 2 小時")
+  assert.equal(compensationSplit({ compMinutes: 0, payMinutes: 0 }), "")
 })
 
 test("names the shift of the day", () => {

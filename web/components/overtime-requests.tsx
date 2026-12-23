@@ -14,7 +14,7 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { clock, dayLabel, monthLabel } from "../lib/attendance"
 import type { OvertimeAttention } from "../lib/attention-items"
 import {
-  compensationLabels, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateProblem, overtimeDates, overtimeEnd, overtimePeriod,
+  compensationLabels, compensationSplit, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateGroups, overtimeDateProblem, overtimeEnd, overtimePeriod,
   overtimeProblems, overtimeReasonLimit, overtimeShiftLabel, resultText, type Compensation, type OvertimeApplication, type OvertimeCase,
   type OvertimeDay, type OvertimeFailure, type OvertimeForm, type OvertimeMonth, type OvertimePost, type OvertimeQuote, type OvertimeRoute,
 } from "../lib/overtime"
@@ -22,7 +22,6 @@ import { correctionStatusLabels, correctionStatusTones, taipeiClock, trimCorrect
 import { offsetDate, offsetMonth } from "../lib/roster-calendar"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { AttentionItem, AttentionList } from "./attention-items"
-import { EmptyDayArt } from "./calendar-art"
 import { Choice } from "./leave-requests"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { OvertimeArt } from "./overtime-art"
@@ -74,25 +73,36 @@ async function postOvertime<T>(body: OvertimePost, identity: string, signal?: Ab
   }
 }
 
+/** The page's main action, in its header: the dialog opens by itself on the day 打卡紀錄 asked for when that day can be asked for. */
+export function NewOvertime({ data, route, date }: { data: OvertimeMonth; route: OvertimeRoute | OvertimeFailure; date?: string }) {
+  const router = useRouter()
+  const [refreshing, startRefresh] = useTransition()
+  const on = date && !overtimeDateProblem(date, data) ? date : undefined
+  return <>
+    <LoadingFeedback message={refreshing ? "正在更新加班申請…" : undefined} />
+    <OvertimeDialog days={data.days} dates={overtimeDateGroups(data)} exempt={data.exempt} route={route} date={on}
+      initiallyOpen={Boolean(on)} onDone={() => startRefresh(() => router.refresh())} />
+  </>
+}
+
 /**
- * One month of 加班申請 for the signed-in employee or the person an administrator switched to: what the approved overtime
- * came to, how much of the month's limit is used, and the requests, with returned ones that can be sent again first.
+ * One month of 加班申請 for the signed-in employee or the person an administrator switched to, in one card: the month to
+ * turn, what its approved overtime came to and how much of its limit is used, then its requests. Returned ones that can be
+ * sent again come before it.
  */
-export function OvertimeRequests({ data, route, attention, date }: {
+export function OvertimeRequests({ data, attention, date }: {
   data: OvertimeMonth
-  route: OvertimeRoute | OvertimeFailure
   attention: OvertimeAttention[]
-  /** The day 打卡紀錄 asked for: the dialog opens on it, or the page says why it cannot be asked for. */
+  /** The day 打卡紀錄 asked for: the page says why it cannot be asked for. */
   date?: string
 }) {
   const { month, firstMonth, lastMonth, hasAccount, exempt, summary, applications } = data
-  const router = useRouter()
   const root = useRef<HTMLDivElement>(null)
-  const list = useRef<HTMLElement>(null)
-  const [refreshing, startRefresh] = useTransition()
+  const list = useRef<HTMLDivElement>(null)
   const problem = date && overtimeDateProblem(date, data)
   const previous = offsetMonth(month, -1)
   const next = offsetMonth(month, 1)
+  const split = compensationSplit(summary)
 
   useGSAP(() => {
     const direction = slideDirection(month)
@@ -111,47 +121,33 @@ export function OvertimeRequests({ data, route, attention, date }: {
 
   return (
     <div ref={root} className={`${look.layout} ${styles.area}`}>
-      <LoadingFeedback message={refreshing ? "正在更新加班申請…" : undefined} />
-      <div className={styles.toolbar}>
-        <div className={styles.monthNav}>
-          <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
-          <h2 className={styles.month}>{monthLabel(month)}</h2>
-          <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
-        </div>
-        <div className={styles.create}>
-          <OvertimeDialog days={data.days} dates={overtimeDates(data)} exempt={exempt} route={route} date={problem ? undefined : date}
-            initiallyOpen={Boolean(date && !problem)} onDone={() => startRefresh(() => router.refresh())} />
-        </div>
-      </div>
-
       {date && problem && <p className="notice info">{dayLabel(date)}：{problem}</p>}
       {exempt ? <p className="notice info">您不需打卡，請在加班結束後申請，核准後以核准時段認列。</p>
         : !hasAccount && <p className="notice error">尚未設定打卡帳號，核准後無法認列加班時數，請洽系統管理者。</p>}
 
       <AttentionList>{attention.map((item) => <ReturnedItem key={item.caseId} item={item} />)}</AttentionList>
 
-      <section className={`${panel.panel} ${look.hero}`} aria-label="本月加班摘要">
-        <div className={look.heroText}>
-          <p className={styles.label} data-stat>本月認列</p>
-          <p className={styles.total} data-stat><BigMinutes minutes={summary.countedMinutes} /></p>
-          <p className={styles.split} data-stat>
-            <span>補休 {formatMinutes(summary.compMinutes)}</span> · <span>加班費 {formatMinutes(summary.payMinutes)}</span></p>
-          <div data-stat>
-            <UsageMeter label="計入每月上限（含簽核中）" minutes={summary.limitMinutes} limit={summary.monthLimit}
+      <section className={`${panel.panel} ${styles.card}`} aria-labelledby="overtime-month">
+        <header className={styles.head}>
+          <OvertimeArt className={styles.art} />
+          <div className={styles.monthNav}>
+            <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
+            <h2 className={styles.month} id="overtime-month">{monthLabel(month)}</h2>
+            <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
+          </div>
+          <p className={styles.total} data-stat>
+            <span className={styles.quiet}>認列</span> <BigMinutes minutes={summary.countedMinutes} />
+            {split && <span className={styles.quiet}>（{split}）</span>}
+          </p>
+          <div className={styles.limit} data-stat>
+            <UsageMeter label="每月上限（含簽核）" minutes={summary.limitMinutes} limit={summary.monthLimit}
               over={summary.limitMinutes > summary.monthLimit} />
           </div>
+        </header>
+        <div ref={list} className={styles.list}>
+          {applications.length === 0 ? <p className={styles.none}>這個月還沒有加班申請</p>
+            : <ul className={look.items}>{applications.map((item) => <ApplicationItem key={item.caseId} item={item} today={data.today} />)}</ul>}
         </div>
-        <OvertimeArt className={look.art} />
-      </section>
-
-      <section ref={list} className={`${panel.panel} ${look.section}`} aria-labelledby="overtime-applications">
-        <div className={look.heading}>
-          <h2 id="overtime-applications" className={look.title}>我的申請</h2>
-          <span className={panel.count}>{applications.length} 件</span>
-        </div>
-        {applications.length === 0
-          ? <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>這個月還沒有加班申請。</p></div>
-          : <ul className={look.items}>{applications.map((item) => <ApplicationItem key={item.caseId} item={item} today={data.today} />)}</ul>}
       </section>
     </div>
   )
@@ -170,9 +166,9 @@ function BigMinutes({ minutes: total }: { minutes: number }) {
   const whole = Math.floor(total / 60)
   const rest = total % 60
   return <>
-    {(whole > 0 || rest === 0) && <><span className={look.big}>{whole}</span> 小時</>}
+    {(whole > 0 || rest === 0) && <><span className={styles.figure}>{whole}</span> 小時</>}
     {whole > 0 && rest > 0 && " "}
-    {rest > 0 && <><span className={look.big}>{rest}</span> 分</>}
+    {rest > 0 && <><span className={styles.figure}>{rest}</span> 分</>}
   </>
 }
 
@@ -204,12 +200,14 @@ function ApplicationItem({ item, today }: { item: OvertimeApplication; today: st
     <li className={look.item} data-tone={result?.state === "missing" ? "issue" : undefined}>
       <span className={look.itemIcon}><Timer size={20} aria-hidden="true" /></span>
       <div className={look.itemBody}>
-        <h3 className={look.itemTitle}>{title}</h3>
-        <ul className={look.badges}>
-          <li className={look.badge} data-tone={badge.tone}>{badge.label}</li>
-          <CompensationBadge value={item.compensation} />
-          {item.late && <li className={look.badge} data-tone="neutral">事後補申請</li>}
-        </ul>
+        <div className={styles.itemHead}>
+          <h3 className={look.itemTitle}>{title}</h3>
+          <ul className={look.badges}>
+            <li className={look.badge} data-tone={badge.tone}>{badge.label}</li>
+            <CompensationBadge value={item.compensation} />
+            {item.late && <li className={look.badge} data-tone="neutral">事後補申請</li>}
+          </ul>
+        </div>
         <p className={look.itemMeta}>{meta.join(" · ")}</p>
         {item.blockReason && status === "submitted" && <p className={look.warning}>{item.blockReason}</p>}
       </div>
@@ -227,13 +225,14 @@ function ApplicationItem({ item, today }: { item: OvertimeApplication; today: st
   )
 }
 
+type DateGroups = ReturnType<typeof overtimeDateGroups>
 type Previous = { caseId: string; startsAt: string; endsAt: string; compensation: Compensation; reason: string }
 
 /** The application dialog, opened from 新增申請, or 修改後重新送出 when previous is a returned case. */
 export function OvertimeDialog({ days, dates = [], exempt, route, date, initiallyOpen, previous, onDone }: {
   days: OvertimeDay[]
   /** The days a new request can take; a returned one keeps its own. */
-  dates?: string[]
+  dates?: DateGroups
   exempt?: boolean
   route: OvertimeRoute | OvertimeFailure
   date?: string
@@ -263,8 +262,8 @@ export function OvertimeDialog({ days, dates = [], exempt, route, date, initiall
       else close()
     }}>
       <LoadingFeedback message={sending ? "正在送出加班申請…" : undefined} />
-      <DialogTrigger render={<Button />} className={buttons.basic} data-tone="primary">
-        <Icon size={18} aria-hidden="true" /><span>{previous ? "修改後重新送出" : "新增申請"}</span>
+      <DialogTrigger render={<Button />} className={previous ? buttons.basic : styles.new} data-tone="primary">
+        <Icon size={previous ? 18 : 22} aria-hidden="true" /><span>{previous ? "修改後重新送出" : "新增申請"}</span>
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${look.dialog} ${styles.dialog}`}>
         <div className={draft.dialogStack}>
@@ -287,7 +286,7 @@ type Quoted = { key: string; quote?: OvertimeQuote; error?: string }
 
 function RequestForm({ days, dates: offered, route, date, previous, sending, setSending, onSent }: {
   days: OvertimeDay[]
-  dates: string[]
+  dates: DateGroups
   route: OvertimeRoute | OvertimeFailure
   date?: string
   previous?: Previous
@@ -313,7 +312,7 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
   // A day without a roster is offered for overtime that follows the shift of the day before.
   const before = day || !values.date ? undefined : days.find((item) => item.date === offsetDate(values.date!, -1))
   // A returned request keeps its day, which may no longer be among those a new one can take.
-  const dates = previous ? [initial.date ?? ""] : offered
+  const kept = previous && initial.date ? [{ value: initial.date, label: dayLabel(initial.date) }] : undefined
   const problems = overtimeProblems(values)
   const shown = (key: keyof OvertimeForm) => (attempted || touched[key]) ? problems[key] : undefined
   const dirty = JSON.stringify(values) !== JSON.stringify(initial)
@@ -394,7 +393,7 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
     }
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
     onSent(result.caseId, `${overtimePeriod(`${startsAt}:00+08:00`, `${endsAt}:00+08:00`)}的加班已送出`
-      + `${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+      + `${first ? `，由 ${first.employee} 簽核` : ""}。可在這一頁查看進度。`)
   }
 
   return (
@@ -405,8 +404,8 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
         <Field name="date" invalid={shown("date") ? true : undefined} className={`${shared.field} ${styles.problem}`}
           data-problem={shown("date") ? "" : undefined}>
           <FieldLabel className={panel.label}>加班日期{star}</FieldLabel>
-          <Choice label="加班日期" items={dates.map((value) => ({ value, label: dayLabel(value) }))} value={values.date} className={styles.date}
-            placeholder={dates.length ? "請選擇日期" : "目前沒有已生效的班表"} onChange={chooseDate} />
+          <Choice label="加班日期" items={kept} groups={kept ? undefined : offered} value={values.date} className={styles.date}
+            placeholder={kept || offered.length ? "請選擇日期" : "目前沒有已生效的班表"} onChange={chooseDate} />
           {day ? <p className={styles.shift}>{overtimeShiftLabel(day)}</p>
             : before && <p className={styles.shift}>接 {dayLabel(before.date)}{overtimeShiftLabel(before)}</p>}
           <Problem text={shown("date")} />

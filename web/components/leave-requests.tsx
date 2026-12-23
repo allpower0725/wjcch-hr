@@ -9,7 +9,7 @@ import { DateInput } from "@ui-sdk/react/date-input"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
-import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
+import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { ArrowLeftRight, CalendarMinus, CalendarPlus, CalendarRange, CalendarX2, Check, ChevronDown, CircleAlert, ClipboardList, Clock3, Eye, FilePen,
   LoaderCircle, Send, Undo2, X } from "lucide-react"
@@ -716,16 +716,30 @@ function Moment({ id, label, problem, days, date, dayPlaceholder, times, time, o
   )
 }
 
-/** A single choice from a list, as a sheet on small touch screens; without choices it explains why in its placeholder. */
-export function Choice({ label, items, value, placeholder, className, required = true, onChange }: {
+type ChoiceItem = { value: string; label: string; detail?: string }
+
+/**
+ * A single choice from a list or from named groups, as a sheet on small touch screens; without choices it explains why in
+ * its placeholder. detail: what a choice comes with, beside it in the list.
+ */
+export function Choice({ label, items: list = [], groups, value, placeholder, className, required = true, onChange }: {
   label: string
-  items: { value: string; label: string }[]
+  items?: ChoiceItem[]
+  groups?: { label: string; items: ChoiceItem[] }[]
   value: string | null
   placeholder: string
   className?: string
   required?: boolean
   onChange(value: string | null): void
 }) {
+  const items = groups?.flatMap((group) => group.items) ?? list
+  const option = (item: ChoiceItem) => (
+    <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
+      <span className={panel.value}>{item.label}</span>
+      {item.detail && <span className={panel.optionDetail}>{item.detail}</span>}
+      <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
+    </SelectItem>
+  )
   return (
     <Select items={items} value={value} placeholder={placeholder} required={required} presentation="auto" disabled={!items.length}
       onValueChange={(next) => onChange(typeof next === "string" ? next : null)}>
@@ -734,12 +748,12 @@ export function Choice({ label, items, value, placeholder, className, required =
         <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
       </SelectTrigger>
       <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
-        {items.map((item) => (
-          <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
-            <span className={panel.value}>{item.label}</span>
-            <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-          </SelectItem>
-        ))}
+        {groups ? groups.map((group) => (
+          <SelectGroup key={group.label}>
+            <SelectGroupLabel className={panel.optionGroup}>{group.label}</SelectGroupLabel>
+            {group.items.map(option)}
+          </SelectGroup>
+        )) : items.map(option)}
       </SelectContent>
     </Select>
   )
