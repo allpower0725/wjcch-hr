@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
+import { ProgressUpdates } from "../../components/approval-progress"
 import { AnimatedMain } from "../../components/animated-main"
 import { ApprovalEvents } from "../../components/approval-events"
 import { CancelActions, CancelContent } from "../../components/leave-cancellation"
@@ -16,7 +17,7 @@ import { ApprovalSteps } from "../../components/roster-approval-actions"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
 import { leaveFeature } from "../../lib/features"
-import { readAttentionItems } from "../../lib/attention-items-db"
+import { readPageAttention } from "../../lib/attention-items-db"
 import type { CancelCase } from "../../lib/leave-cancellation"
 import { leaveStatusLabels, leaveStatusTones, taipeiStamp, type LeaveCase, type LeaveFailure, type LeaveRequest, type LeaveRoute,
   type MyLeaves } from "../../lib/leave-request"
@@ -108,14 +109,16 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     read<MyLeaves>(mode, { action: "leaves", month, ...(date && { date }) }),
     read<LeaveRoute>(mode, { action: "leaveRoute" }),
     readLeaveUnitCalendar(mode, identity.employee.employeeNo, month),
-    readAttentionItems(mode, "leave"),
+    readPageAttention(mode, "leave"),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
   if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
 
-  return shell("/", "返回工作台", <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} unit={unit}
-    attention={attention} />)
+  return shell("/", "返回工作台", <div className={styles.layout}>
+    <ProgressUpdates card="leave" fresh={attention.updates} readAt={attention.readAt} />
+    <LeaveRequests key={`${month}-${date ?? ""}`} data={data} route={route} unit={unit} attention={attention.waiting} />
+  </div>)
 }
 
 type Detail = LeaveCase | SwapCase | CancelCase

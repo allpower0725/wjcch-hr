@@ -10,8 +10,9 @@ import { ArrowDown, Award, BriefcaseBusiness, CircleAlert, CircleCheck, CircleQu
 import { avatarSource, employeeDate, employmentLabels, genderLabels, licensePeriod, licenseStatusLabels, managerRoleLabels,
   managerTerm, phoneText, type EmployeeLicense, type LicenseStatus } from "../lib/employee-maintenance"
 import { addressText, highestEducation, licenseBreakdown, tenure, tenureParts, type MyProfileView } from "../lib/profile"
-import type { ProfileAttention } from "../lib/attention-items"
+import type { PageAttention } from "../lib/attention-items-db"
 import { profileSectionLabels, type ProfileSection } from "../lib/profile-change"
+import { ProgressUpdates } from "./approval-progress"
 import { AttentionItem, AttentionList } from "./attention-items"
 import { EducationEmptyArt, LicenseEmptyArt, ProfileArt } from "./profile-art"
 import { ProfileChangeButton, ProfileRequestStrip, profileHeadings } from "./profile-change"
@@ -33,7 +34,7 @@ const statusIcons: Record<LicenseStatus, Icon> = {
  * contact details, education and licenses follow, each with 修改 and where its latest request stands, then the data only
  * HR records. 待處理事項 names the sections whose request was returned and leads to them.
  */
-export function MyProfilePage({ view, attention }: { view: MyProfileView; attention: ProfileAttention[] }) {
+export function MyProfilePage({ view, attention }: { view: MyProfileView; attention: PageAttention<"profile"> }) {
   const root = useRef<HTMLDivElement>(null)
   const { today, profile } = view
   const served = tenure(profile.hireDate, today)
@@ -59,8 +60,15 @@ export function MyProfilePage({ view, attention }: { view: MyProfileView; attent
 
   return (
     <div ref={root} className={styles.layout}>
+      <ProgressUpdates card="profile" fresh={attention.updates} readAt={attention.readAt} action={(update, title) =>
+        update.of === "profile_change" && (
+          <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`}
+            render={<a href={`#${profileHeadings[update.details.section]}`} />}>
+            <ArrowDown size={18} aria-hidden="true" /><span>查看</span>
+          </Button>
+        )} />
       <AttentionList>
-        {attention.map((item) => {
+        {attention.waiting.map((item) => {
           const label = profileSectionLabels[item.section]
           return (
             <AttentionItem key={item.section} icon={sectionIcons[item.section]} title={`${label}修改申請`}

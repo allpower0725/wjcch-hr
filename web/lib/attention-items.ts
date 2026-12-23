@@ -7,7 +7,8 @@ import type { ProfileSection } from "./profile-change"
 import { applicationTitle } from "./shift-swap"
 
 // 待處理事項: what the pages behind the home page cards list at the top, each thing the card's 關注標籤 counts with why it
-// is there. hr.home_attention_items makes both the counts and these lists.
+// is there. hr.home_attention_items makes both the counts and these lists. The progress of what the person sent, which it
+// lists after them, is in approval-progress.ts.
 
 /**
  * A shift, or approved overtime, of 補打卡 with a punch missing or a correction returned. The page lists them by month, so

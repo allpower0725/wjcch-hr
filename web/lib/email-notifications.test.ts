@@ -57,6 +57,66 @@ test("uses the item label for a single item", () => {
   assert.ok(email.text.includes("以下事項等待您處理（台北時間 2026/12/18 10:05）"))
 })
 
+const progress = (of: string, state: string, details: object, extra: object = {}) => item({
+  key: `progress:case:${of}:${state}`, kind: "progress", caseId: "8", path: `/overtime?case=8`,
+  details: { of, state, step: null, next: null, at: "2026-12-18T09:30:00+08:00", details, ...extra },
+})
+const overtimeDetails = { startsAt: "2026-12-17T17:00:00+08:00", endsAt: "2026-12-17T19:00:00+08:00", minutes: 120,
+  compensation: "comp_leave", late: false, overDay: false, overMonth: false }
+
+test("tells the applicant where a request stands", () => {
+  const approved = composeEmail(batch(progress("overtime", "approved", overtimeDetails)), origin, now)
+  assert.equal(approved.subject, "【人資工作台】您的加班申請已核准")
+  assert.ok(approved.text.includes("您送出的申請有新進度（台北時間 2026/12/18 10:05）"))
+  assert.ok(approved.text.includes(["■ 您的申請有新進度", "・加班申請：已核准", "  時間：12/17（四）17:00–19:00"].join("\n")), approved.text)
+  assert.ok(approved.text.includes(`開啟這件：${origin}/overtime?case=8`))
+  assert.ok(!approved.text.includes("等待您處理") && !approved.html.includes("等待您處理"))
+
+  const step = composeEmail(batch(progress("overtime", "progress", overtimeDetails, { step: 1, next: "林主任" })), origin, now)
+  assert.equal(step.subject, "【人資工作台】您的加班申請第 1 關已核准")
+  assert.ok(step.text.includes("  下一位：林主任"))
+})
+
+test("points to the page for why a request came back", () => {
+  for (const [state, label] of [["returned", "已退回"], ["rejected", "已駁回"], ["declined", "對方不同意"]]) {
+    const email = composeEmail(batch(progress("shift_swap", state, swapItem.details, { reason: "人力不足" })), origin, now)
+    assert.equal(email.subject, `【人資工作台】您的調班申請${label}`)
+    assert.ok(email.text.includes("原因請開啟這件查看。") && !email.text.includes("人力不足") && !email.html.includes("人力不足"))
+  }
+})
+
+test("names the rosters that took effect", () => {
+  const own = composeEmail(batch(progress("roster_member", "effective", { month: "2027-01", unitId: 15 })), origin, now)
+  assert.equal(own.subject, "【人資工作台】您的 2027 年 1 月個人班表已生效")
+  const unit = composeEmail(batch(progress("roster_unit", "effective", { month: "2027-01", units: ["內科病房", "外科病房"] })), origin, now)
+  assert.ok(unit.text.includes("・2027 年 1 月單位班表：已生效\n  送審單位：內科病房、外科病房"))
+  assert.ok(!unit.text.includes("送出人"))
+})
+
+test("describes every kind of request that can have progress", () => {
+  const all: [string, object, string][] = [
+    ["punch_correction", correctionItem.details, "補打卡申請"], ["leave", leaveItem.details, "請假申請"],
+    ["profile_change", profileItem.details, "個人資料修改申請"],
+    ["leave_cancel", { type: "personal", byDay: false, startsAt: "2026-12-25T08:00:00+08:00", endsAt: null,
+      beforeEndsAt: "2026-12-25T12:00:00+08:00", minutes: 240, substitute: null }, "銷假申請"],
+    ["overtime_correction", { overtime: overtimeDetails, inAt: "2026-12-17T17:00:00+08:00", outAt: null }, "加班補打卡申請"],
+  ]
+  for (const [of, details, name] of all) {
+    const [card] = emailCards([progress(of, "approved", details)])
+    assert.equal(card.title, `${name}：已核准`)
+    assert.ok(card.facts.length > 0 && card.facts.every((fact) => !/undefined|NaN|null/.test(fact)), card.facts.join())
+  }
+})
+
+test("keeps what waits before the progress and counts both", () => {
+  const news = progress("overtime", "approved", overtimeDetails)
+  const mixed = composeEmail(batch(news, leaveItem), origin, now)
+  assert.equal(mixed.subject, "【人資工作台】有 1 件事項待您處理、1 件申請有新進度")
+  assert.ok(mixed.text.indexOf("■ 待您簽核") < mixed.text.indexOf("■ 您的申請有新進度"))
+  assert.ok(mixed.text.includes("以下事項等待您處理，另有您送出的申請的新進度"))
+  assert.equal(composeEmail(batch(news, { ...news, key: "other" }), origin, now).subject, "【人資工作台】您有 2 件申請有新進度")
+})
+
 test("counts cards after merging roster submissions", () => {
   const email = composeEmail(batch(rosterSend("roster_submission:1", "王小明"), correctionItem,
     rosterSend("roster_submission:2", "李小華"), rosterSend("roster_submission:3", "陳大文")), origin, now)

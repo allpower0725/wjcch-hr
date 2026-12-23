@@ -2,7 +2,7 @@
 
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
-import { useRef, type ReactNode } from "react"
+import { useId, useRef, type ReactNode } from "react"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { ChevronsDownUp, ChevronsUpDown, type LucideIcon } from "lucide-react"
 import type { Tone } from "../lib/attendance"
@@ -24,6 +24,8 @@ export function AttentionList({ title = "待處理事項", unit = "件", childre
   children: ReactNode[]
 }) {
   const root = useRef<HTMLElement>(null)
+  // A page can have two of these lists.
+  const heading = useId()
   const [shown, folded] = splitAttention(children)
 
   useGSAP(() => {
@@ -39,9 +41,9 @@ export function AttentionList({ title = "待處理事項", unit = "件", childre
 
   if (!children.length) return null
   return (
-    <section ref={root} className={`${panel.panel} ${look.section} ${styles.attention}`} aria-labelledby="attention-items">
+    <section ref={root} className={`${panel.panel} ${look.section} ${styles.attention}`} aria-labelledby={heading}>
       <div className={look.heading}>
-        <h2 id="attention-items" className={look.title}>{title}</h2>
+        <h2 id={heading} className={look.title}>{title}</h2>
         <span className={`${panel.count} ${styles.count}`}>{children.length} {unit}</span>
       </div>
       <ul className={look.items} data-attention-list>{shown}</ul>
@@ -62,15 +64,16 @@ export function AttentionList({ title = "待處理事項", unit = "件", childre
 }
 
 /** One thing that waits: what it is, why it is listed, and the button that deals with it. */
-export function AttentionItem({ icon: Icon, title, badges, tags, meta, reason, action, children }: {
+export function AttentionItem({ icon: Icon, title, badges, tags, meta, reason, reasonLabel = "退回原因", action, children }: {
   icon: LucideIcon
   title: string
   badges: { label: string; tone: Tone }[]
   /** List items shown after the badges, such as what overtime is exchanged for. */
   tags?: ReactNode
   meta?: ReactNode
-  /** Why a returned request came back. */
+  /** Why a returned request came back, or what else the label says. */
   reason?: string | null
+  reasonLabel?: string
   action?: ReactNode
   children?: ReactNode
 }) {
@@ -85,7 +88,7 @@ export function AttentionItem({ icon: Icon, title, badges, tags, meta, reason, a
           {tags}
         </ul>
         {meta && <p className={look.itemMeta}>{meta}</p>}
-        {reason && <p className={styles.reason}>退回原因：{reason}</p>}
+        {reason && <p className={styles.reason}>{reasonLabel}：{reason}</p>}
         {children}
       </div>
       {action && <div className={look.itemAction}>{action}</div>}

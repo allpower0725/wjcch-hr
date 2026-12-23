@@ -15,7 +15,8 @@ import { ArrowLeftRight, ArrowRight, CalendarClock, CalendarDays, CalendarPlus, 
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
-import { rosterAttention, type RosterAttention } from "../lib/attention-items"
+import { rosterAttention } from "../lib/attention-items"
+import type { PageAttention } from "../lib/attention-items-db"
 import {
   dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
   weekdayName, workWindow, type RosterView,
@@ -24,6 +25,7 @@ import { annualRoom, plannedDaysOff } from "../lib/roster-days-off"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
+import { ProgressUpdates } from "./approval-progress"
 import { AttentionItem, AttentionList } from "./attention-items"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
@@ -60,7 +62,7 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
   /** The month's days off by 全院行事曆; undefined outside its years or when it cannot be read. */
   daysOffAllowed?: number
   /** 待處理事項: the viewer's own rosters not sent yet or returned, whichever unit and month are shown. */
-  attention: RosterAttention[]
+  attention?: PageAttention<"roster">
 }) {
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
@@ -300,9 +302,23 @@ export function RosterDraftEditor({ unit, units, month, today, back, people, vie
         <h1 className={panel.title}>班表編輯</h1>
         {draft && <RosterMonthlyHours month={month} unitName={unit.name} people={people} days={grouped} />}
       </header>
-      {attention.length > 0 && <div className={styles.attention} inert={saving}>
+      {attention && <div className={styles.attention} inert={saving}>
+        <ProgressUpdates card="roster" fresh={attention.updates} readAt={attention.readAt} action={(update, title) => {
+          if (update.of !== "roster_member") return
+          const look = <><ArrowRight size={18} aria-hidden="true" /><span>查看</span></>
+          const { month: of, unitId } = update.details
+          if (of === month && unitId === unit.id) return (
+            <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`} onClick={() => showApproval(viewerId)}>{look}</Button>
+          )
+          const query = new URLSearchParams({ month: of, person: String(viewerId) })
+          if (units.some((option) => option.id === unitId)) query.set("unit", String(unitId))
+          return (
+            <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`}
+              render={<PortalLink href={`/roster?${query}`} prefetch={false} />}>{look}</Button>
+          )
+        }} />
         <AttentionList>
-          {attention.map((item) => {
+          {attention.waiting.map((item) => {
             const { title, status: label } = rosterAttention(item)
             const query = new URLSearchParams({ month: item.month, person: String(item.employeeId) })
             if (units.some((option) => option.id === item.unitId)) query.set("unit", String(item.unitId))

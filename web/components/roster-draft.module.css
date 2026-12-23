@@ -25,7 +25,13 @@
 
 /* Unit, person and batch buttons share one row where there is room, the unit slightly wider than the person. */
 .attention {
+  display: grid;
+  gap: 0.625rem;
   margin-block-end: 0.625rem;
+}
+
+.attention:empty {
+  display: none;
 }
 
 .controls {

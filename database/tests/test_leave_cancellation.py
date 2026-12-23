@@ -7,9 +7,9 @@ import psycopg
 from psycopg.types.json import Jsonb
 import pytest
 
-from test_email_notifications import due, due_keys
+from test_email_notifications import due_keys, waiting
 from test_employee_maintenance import WEB_ROLES, isolated_db, make_admin, sign_in, token_hash
-from test_home_attention import count, next_month
+from test_home_attention import count, next_month, waits
 from test_leave_requests import approve_all, ask, balance, leave, leave_row, set_opening, today
 from test_long_leave import approved, away, draft_save, month_after, next_day, refusal, send_roster
 from test_my_attendance import TAIPEI, at, attendance, by_date
@@ -224,12 +224,12 @@ def test_withdraw_return_and_send_again(isolated_db):
     assert decide(conn, org.head, second, "return", 1, "請改為提前結束")["effective"] is False
     seen = case_of(conn, org.staff, second)
     assert (seen["canResubmit"], len(seen["cancel"]["beforeShifts"])) == (True, 3)
-    assert count(conn, org.staff, "leave") == 1
+    assert waits(conn, org.staff, "leave") == 1
     wrong = refusal("找不到可重新送出的退回案件。")
     assert cancel(conn, org.staff, case, previousCaseId=first) == wrong
     assert cancel(conn, org.staff, case, previousCaseId=case) == wrong
     third = cancel(conn, org.staff, case, last=days[0], previousCaseId=second)["caseId"]
-    assert count(conn, org.staff, "leave") == 0
+    assert waits(conn, org.staff, "leave") == 0
     assert decide(conn, org.head, third, "reject", 1, "人力不足")["effective"] is False
     assert (state(conn, int(third))[0], state(conn, int(case))[0], row(conn, case)[1]) == ("rejected", "approved", 1440)
     fourth = cancel(conn, org.staff, case)["caseId"]
@@ -508,13 +508,13 @@ def test_email_and_home_count_it(isolated_db):
     people = (org.head, org.chief, org.staff, org.other)
     given = int(cancel(conn, org.staff, case)["caseId"])
     assert count(conn, org.other, "leave") == 1
-    [(key, recipient, kind, _, item)] = due(conn, *people)
+    [(key, recipient, kind, _, item)] = waiting(conn, *people)
     assert (key, recipient, kind, item["path"]) == (
         f"case:{given}:1", org.other, "leave_cancel_confirm", f"/leave?case={given}")
     assert [(s["date"], s["day"]["kind"]) for s in item["details"]["shifts"]] == [(str(day), "work")]
     assert list(item["details"]) == ["shifts"]
     leave(conn, org.other, "swapConfirm", caseId=str(given))
-    [(_, recipient, kind, _, item)] = due(conn, *people)
+    [(_, recipient, kind, _, item)] = waiting(conn, *people)
     assert (recipient, kind, item["path"]) == (org.head, "leave_cancel", f"/approvals?type=leave&case={given}")
     assert (item["details"]["type"], item["details"]["substitute"], item["details"]["endsAt"]) == (
         "sick", org.name(org.other), None)

@@ -1,3 +1,4 @@
+import { progressOfLabels, progressStatus, type ProgressOf, type ProgressState } from "./approval-progress"
 import { shiftName, shiftTimes, type AttendanceShift } from "./attendance"
 import { cancelPeriods } from "./leave-cancellation"
 import { formatLeaveHours, leaveTypeLabels, longLeaveDates, longLeaveRangeLabel, type LeaveType } from "./leave-request"
@@ -8,9 +9,9 @@ import { rosterDateLabel } from "./roster-calendar"
 import { dayLabelText } from "./shift-swap"
 
 export type EmailItemKind = "punch_correction" | "leave" | "shift_swap" | "profile_change" | "roster_approve" | "roster_send"
-  | "leave_cancel" | "leave_confirm" | "swap_confirm" | "leave_cancel_confirm" | "overtime" | "overtime_correction"
+  | "leave_cancel" | "leave_confirm" | "swap_confirm" | "leave_cancel_confirm" | "overtime" | "overtime_correction" | "progress"
 
-/** One thing waiting on the recipient, as hr.email_dispatch_begin gives it. */
+/** One thing waiting on the recipient, or the progress of what they sent, as hr.email_dispatch_begin gives it. */
 export type EmailItem = {
   key: string
   kind: EmailItemKind
@@ -31,7 +32,7 @@ export const qrContentId = "home-qr"
 export const missingConfigCode = "ECONFIG"
 
 const brand = "人資工作台"
-const kindLabels: Record<EmailItemKind, string> = {
+const kindLabels: Record<Exclude<EmailItemKind, "progress">, string> = {
   punch_correction: "補打卡申請待您簽核",
   leave: "請假申請待您簽核",
   shift_swap: "調班申請待您簽核",
@@ -49,13 +50,14 @@ const kindLabels: Record<EmailItemKind, string> = {
 export const emailCardLabels: Record<EmailItemKind, string> = {
   punch_correction: "補打卡", leave: "請假", shift_swap: "調班", leave_cancel: "銷假", profile_change: "個人資料",
   roster_approve: "班表簽核", roster_send: "班表送出", leave_confirm: "代班確認", swap_confirm: "調班確認",
-  leave_cancel_confirm: "銷假確認", overtime: "加班", overtime_correction: "加班補打卡",
+  leave_cancel_confirm: "銷假確認", overtime: "加班", overtime_correction: "加班補打卡", progress: "簽核進度",
 }
 const sections: { title: string; kinds: EmailItemKind[] }[] = [
   { title: "待您簽核", kinds: ["punch_correction", "overtime_correction", "leave", "leave_cancel", "shift_swap", "overtime", "profile_change",
     "roster_approve"] },
   { title: "待您確認", kinds: ["leave_confirm", "swap_confirm", "leave_cancel_confirm"] },
   { title: "待您送出班表", kinds: ["roster_send"] },
+  { title: "您的申請有新進度", kinds: ["progress"] },
 ]
 const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
 const font = "'Noto Sans TC','Microsoft JhengHei','PingFang TC','Heiti TC',Arial,sans-serif"
@@ -85,6 +87,22 @@ function rangeText(startsAt: string, endsAt: string) {
 function longLeaveText(startsAt: string, endsAt: string) {
   const { first, last } = longLeaveDates({ startsAt, endsAt })
   return longLeaveRangeLabel(first, last)
+}
+
+/** Where a request the recipient sent stands. Why it came back stays on the page, so the email only points there. */
+type Progress = { of: ProgressOf; state: ProgressState; step: number | null; next: string | null; details: Record<string, unknown> }
+const progressOf = (item: EmailItem) => item.details as unknown as Progress
+
+/** 加班申請, or 2027 年 1 月個人班表. */
+function progressName({ of, details }: Progress) {
+  return of === "roster_member" || of === "roster_unit" ? `${monthText(text(details.month))}${progressOfLabels[of]}` : progressOfLabels[of]
+}
+
+function progressFacts(item: EmailItem): string[] {
+  const { of, state, next, details } = progressOf(item)
+  const facts = of === "roster_member" ? [] : factsOf({ ...item, kind: of === "roster_unit" ? "roster_approve" : of, applicant: of === "roster_unit" ? null : item.applicant, details })
+  return [...facts, ...(next ? [`下一位：${next}`] : []),
+    ...(state === "returned" || state === "rejected" || state === "declined" ? ["原因請開啟這件查看。"] : [])]
 }
 
 /** Who the item is about: the applicant, or the unit and month of a roster. */
@@ -148,6 +166,8 @@ function factsOf(item: EmailItem): string[] {
     }
     case "roster_send":
       return []
+    case "progress":
+      return progressFacts(item)
     case "leave_confirm":
     case "leave_cancel_confirm": {
       const shifts = Array.isArray(details.shifts) ? details.shifts as { date?: unknown; day?: unknown }[] : []
@@ -186,6 +206,12 @@ export function emailCards(items: EmailItem[]): EmailCard[] {
       }
       continue
     }
+    if (item.kind === "progress") {
+      const progress = progressOf(item)
+      const who = `${progressName(progress)}：${progressStatus(progress).label}`
+      cards.push({ kind: item.kind, path: item.path, who, title: who, facts: factsOf(item), note: null })
+      continue
+    }
     const who = item.kind === "roster_approve" ? subjectOf(item) : `${item.applicant ?? ""}（${item.unit}）`
     cards.push({ kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: factsOf(item), note: noteOf(item) })
   }
@@ -194,8 +220,21 @@ export function emailCards(items: EmailItem[]): EmailCard[] {
 }
 
 function subjectFor(items: EmailItem[], cards: Card[]) {
-  if (cards.length === 1) return `【${brand}】${kindLabels[items[0].kind]}：${subjectOf(items[0])}`
-  return `【${brand}】有 ${cards.length} 件事項待您處理`
+  const [{ kind }] = items
+  if (cards.length === 1) {
+    if (kind !== "progress") return `【${brand}】${kindLabels[kind]}：${subjectOf(items[0])}`
+    const progress = progressOf(items[0])
+    return `【${brand}】您的${progressName(progress).replace(/^\d/, " $&")}${progressStatus(progress).label}`
+  }
+  const news = cards.filter((card) => card.kind === "progress").length
+  if (news === cards.length) return `【${brand}】您有 ${news} 件申請有新進度`
+  return `【${brand}】有 ${cards.length - news} 件事項待您處理${news ? `、${news} 件申請有新進度` : ""}`
+}
+
+function leadFor(cards: Card[], checked: string) {
+  const news = cards.filter((card) => card.kind === "progress").length
+  const what = !news ? "以下事項等待您處理" : news === cards.length ? "您送出的申請有新進度" : "以下事項等待您處理，另有您送出的申請的新進度"
+  return `${what}（台北時間 ${checked}）`
 }
 
 function cardHtml(card: Card, origin: string) {
@@ -216,14 +255,14 @@ function groupsOf(cards: Card[]) {
     .filter((group) => group.cards.length > 0)
 }
 
-/** The email for one person: every item waiting on them, grouped, with a link to each and the home page QR code. */
+/** The email for one person: every item waiting on them and the progress of what they sent, grouped, with a link to each and the home page QR code. */
 export function composeEmail(batch: EmailBatch, origin: string, now: Date): ComposedEmail {
   const cards = emailCards(batch.items)
   const subject = subjectFor(batch.items, cards)
   const time = new Date(now.getTime() + 8 * hour).toISOString()
   const checked = `${time.slice(0, 10).replaceAll("-", "/")} ${time.slice(11, 16)}`
   const greeting = `${batch.name} 您好：`
-  const lead = `以下事項等待您處理（台北時間 ${checked}）`
+  const lead = leadFor(cards, checked)
   const home = `${origin}/`
   const footer = ["此信由系統自動寄出，請勿直接回覆。", "電子郵件有誤請至「個人資料」修改。"]
   const groups = groupsOf(cards)

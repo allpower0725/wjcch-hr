@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../components/animated-main"
+import { ProgressUpdates } from "../../components/approval-progress"
 import { ApprovalTypeTabs } from "../../components/approval-type-tabs"
 import { CorrectionApprovals, CorrectionReviewCase } from "../../components/correction-approvals"
 import { LeaveApprovals, LeaveReviewCase, type LeaveInbox } from "../../components/leave-approvals"
@@ -27,6 +28,7 @@ import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailur
 import { approvalCases } from "../../lib/punch-correction-db"
 import { approvalCaseId, type ReviewCase, type ReviewInbox, type ReviewMonth } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
+import { readUnitRosterProgress } from "../../lib/attention-items-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
@@ -161,13 +163,14 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   // work waiting, in the order 班表, 補打卡, 請假/調班, 加班, 個人資料; a link with only a month, from before rosters were listed
   // across months, opens the 班表 list.
   const plain = requestedMonth === undefined && date === undefined
-  const [access, rosterInbox, inbox, leaveInbox, overtimeInbox, profileInbox] = await Promise.all([
+  const [access, rosterInbox, inbox, leaveInbox, overtimeInbox, profileInbox, progress] = await Promise.all([
     rosterApproval<{ canOpen: boolean }>(mode, { action: "reviewAccess" }, employeeNo).catch(() => unavailable),
     rosterApproval<ReviewInbox>(mode, { action: "reviewInbox" }, employeeNo).catch(() => unavailable),
     approvalCases<CorrectionInbox>(mode, { action: "approvalInbox", type: "punch_correction" }).catch(() => correctionsUnavailable),
     approvalCases<LeaveInbox>(mode, { action: "approvalInbox", type: "leave" }).catch(() => leaveUnavailable),
     approvalCases<OvertimeInbox>(mode, { action: "approvalInbox", type: "overtime" }).catch(() => overtimeUnavailable),
     approvalCases<ProfileInbox>(mode, { action: "approvalInbox", type: "profile_change" }).catch(() => profileUnavailable),
+    readUnitRosterProgress(mode),
   ])
   if ([access, rosterInbox, inbox, leaveInbox, overtimeInbox, profileInbox].some((result) => "error" in result && result.status === 401)) return signIn
   if ("error" in access ? access.status === 403 || access.status === 404 : !access.canOpen) notFound()
@@ -183,6 +186,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     : (fallback && (["corrections", "leave", "overtime", "profile"] as const).find((key) => counts[key] > 0)) || "roster"
   const failure = (error: string) => <p className="notice error" role="alert">{error}</p>
   return shell("/", "返回工作台", <>
+    <ProgressUpdates card="approvals" fresh={progress.updates} readAt={progress.readAt} />
     <ApprovalTypeTabs current={current} counts={counts} />
     {current === "roster" ? "error" in rosterInbox ? failure(rosterInbox.error) : <RosterApprovals inbox={rosterInbox} />
       : current === "corrections" ? "error" in inbox ? failure(inbox.error) : <CorrectionApprovals inbox={inbox} />

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { approvalsAttention, attentionText, parseHomeAttention, pickSwitched } from "./home-attention"
+import { approvalsAttention, attentionText, mergeAttention, parseHomeAttention, pickSwitched } from "./home-attention"
 
 test("主管簽核 counts what its five tabs count", () => {
   assert.equal(approvalsAttention({
@@ -37,13 +37,26 @@ test("parses every card that can carry a label", () => {
 })
 
 test("an identity switch answers only for its own cards", () => {
-  assert.deepEqual(pickSwitched({ corrections: 2, leave: 0, overtime: 3, roster: 1, profile: 4, calendar: 3 }),
-    { corrections: 2, leave: 0, overtime: 3, roster: 1 })
+  assert.deepEqual(pickSwitched({ corrections: 2, leave: 0, overtime: 3, roster: 1, approvals: 2, profile: 4, calendar: 3 }),
+    { corrections: 2, leave: 0, overtime: 3, roster: 1, approvals: 2 })
   assert.deepEqual(pickSwitched({}), {})
+})
+
+test("adds the progress of the unit rosters sent to what 主管簽核 shows", () => {
+  const own = { profile: 1, calendar: 2, leave: 1, approvals: 1 }
+  assert.deepEqual(mergeAttention(own, {}, 4), { profile: 1, calendar: 2, leave: 1, approvals: 5 })
+  // Switched, the person's count takes the place of the administrator's.
+  assert.deepEqual(mergeAttention({ profile: 1 }, { leave: 3, approvals: 2 }, 0), { profile: 1, leave: 3, approvals: 2 })
+  // Without the tabs' count there is none: the card is closed to the viewer or part of it could not be read.
+  assert.deepEqual(mergeAttention(own, {}, null), { profile: 1, calendar: 2, leave: 1 })
+  assert.deepEqual(mergeAttention({}, {}, 3), { approvals: 3 })
 })
 
 test("names the count for screen readers", () => {
   assert.equal(attentionText(12), "，待處理 12 件")
-  assert.equal(attentionText(3, "leave"), "，待處理 3 件")
+  assert.equal(attentionText(3, "admin/email-log"), "，待處理 3 件")
+  for (const slug of ["corrections", "leave", "overtime", "roster", "profile", "approvals"] as const) {
+    assert.equal(attentionText(3, slug), "，有 3 件待處理或更新")
+  }
   assert.equal(attentionText(2, "calendar"), "，有 2 項更新")
 })

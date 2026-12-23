@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import type { ProgressCard } from "../lib/approval-progress"
 import { parseHomeAttention, type HomeAttention } from "../lib/home-attention"
 
 /** The least time between two reads, so switching back and forth between apps does not ask again each time. */
@@ -51,20 +52,20 @@ export function HomeAttentionProvider({ enabled, children }: { enabled: boolean;
 export const useHomeAttention = () => useContext(AttentionContext)
 
 /**
- * Tells the server that the page behind a card counting what changed since it was last opened (for now 全院行事曆) has
- * been opened, so its label is gone on the way back. Sent once, at low priority, and finished even if the page is left
+ * Tells the server that the page behind a card counting what changed since it was last opened has been opened, so that
+ * part of its label is gone on the way back; `until` is when the page read its 簽核進度更新. Sent once, at low priority, and finished even if the page is left
  * at once; a failure only leaves the label as it was.
  */
-export function AttentionSeen({ feature }: { feature: "calendar" }) {
+export function AttentionSeen({ feature, until }: { feature: "calendar"; until?: undefined } | { feature: ProgressCard; until: string }) {
   useEffect(() => {
     fetch("/api/home-attention", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seen: feature }),
+      body: JSON.stringify({ seen: feature, until }),
       keepalive: true,
       priority: "low",
     }).catch(() => undefined)
-  }, [feature])
+  }, [feature, until])
   return null
 }

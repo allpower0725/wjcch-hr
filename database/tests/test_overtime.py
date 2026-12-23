@@ -1187,7 +1187,8 @@ def test_attention_for_returned_overtime(org):
     assert attention(conn, person, "overtime") == []
     review(conn, org.head, int(again), "return", 1, "再補充")
     assert [item["caseId"] for item in attention(conn, person, "overtime")] == [again]
-    # Asked for anew instead of sent again: nothing is left to do about the returned one.
+    # Asked for anew instead of sent again: nothing is left to do about the returned one, which the page listed.
+    conn.execute("SELECT hr.my_attention_seen(%s, 'overtime', clock_timestamp())", (login,))
     submit(conn, person, at(day, 17), at(day, 18))
     assert attention(conn, person, "overtime") == []
     returned(conn, org.other, at(day, 17), at(day, 19), days_ago=31)

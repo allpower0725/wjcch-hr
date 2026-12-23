@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import FeatureRoute from "../[feature]/page"
+import { ProgressUpdates } from "../../components/approval-progress"
 import { AnimatedMain } from "../../components/animated-main"
 import { PortalLink } from "../../components/loading-state"
 import { CompensationBadge, OvertimeSections, UsageNotice } from "../../components/overtime-content"
@@ -13,7 +14,7 @@ import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
 import { readMyAttendance } from "../../lib/attendance-db"
-import { readAttentionItems } from "../../lib/attention-items-db"
+import { readPageAttention } from "../../lib/attention-items-db"
 import { overtimeFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { overtimeDate, overtimeWindow, withPunches, type OvertimeCase, type OvertimeFailure, type OvertimeMonth, type OvertimeRequest, type OvertimeRoute } from "../../lib/overtime"
@@ -103,7 +104,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   const [data, route, attention, ...punched] = await Promise.all([
     read<OvertimeMonth>(mode, { action: "overtimes", month }),
     read<OvertimeRoute>(mode, { action: "overtimeRoute" }),
-    readAttentionItems(mode, "overtime"),
+    readPageAttention(mode, "overtime"),
     ...punchMonths.map((item) => readMyAttendance(mode, item)),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={overtimeFeature} database hosted={hosted} />
@@ -112,7 +113,10 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
 
   const key = `${month}-${date ?? ""}`
   const shown = { ...data, days: withPunches(data.days, punched, today) }
-  return shell("/", "返回工作台", <OvertimeRequests key={key} data={shown} attention={attention} date={date} />,
+  return shell("/", "返回工作台", <div className={styles.layout}>
+    <ProgressUpdates card="overtime" fresh={attention.updates} readAt={attention.readAt} />
+    <OvertimeRequests key={key} data={shown} attention={attention.waiting} date={date} />
+  </div>,
     <NewOvertime key={key} data={shown} route={route} date={date} />)
 }
 

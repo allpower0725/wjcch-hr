@@ -8,7 +8,7 @@ import { PortalLink } from "../../components/loading-state"
 import { PortalEntry } from "../../components/portal"
 import { RosterDraftEditor } from "../../components/roster-draft-editor"
 import { AppShell } from "../../components/shell"
-import { readAttentionItems } from "../../lib/attention-items-db"
+import { readPageAttention } from "../../lib/attention-items-db"
 import { rosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
@@ -65,7 +65,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
       rosterApproval<ApprovalState>(mode, { action: "state", unitId: selected.id, month }, identity.employee.employeeNo)
         .catch(() => ({ status: 503, error: "暫時無法讀取班表送出進度。" })),
       ownOnly ? readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => undefined) : undefined,
-      readAttentionItems(mode, "roster"),
+      readPageAttention(mode, "roster"),
       validCalendarMonth(month) ? readCalendar(mode, month) : undefined,
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
@@ -88,7 +88,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialRosterView(view, openingStatus)} initialPerson={initialPerson}
-              readsUnit={ownOnly} unitView={unitView} daysOffAllowed={daysOffAllowed} attention={attention ?? []} />
+              readsUnit={ownOnly} unitView={unitView} daysOffAllowed={daysOffAllowed} attention={attention} />
           ) : <>
             <header className={styles.pageHeader}>{back}<h1 className={styles.title}>班表編輯</h1></header>
             <p className={styles.panel}>目前沒有可排班的單位。</p>

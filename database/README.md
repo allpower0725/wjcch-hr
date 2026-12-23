@@ -474,6 +474,17 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 須在 `20261222233000` 之後套用，再更新網頁。測試為 `database/tests/test_roster_annual_leave.py`。回復時先切回不含預排特休的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-roster-annual-leave.sql`。
 
+`20261225100000_notify_applicants_of_progress` migration 讓送簽者在首頁與電子郵件得知申請的簽核進度。不新增資料表、欄位、索引或觸發器，除 journal 列外不寫入資料；規則見 [開發規範 §2.4](../docs/development-requirements.md#24-行動優先與共用介面)。只計算 2026-12-23 20:40 之後的進度。
+
+- 限制條件：`hr.home_feature_seen` 的 `feature` 除 `calendar` 外，加 `corrections`、`leave`、`overtime`、`roster`、`profile`、`approvals`；`hr.email_notification` 的種類加 `progress`。
+- `hr.approval_updates(員工, 起算時間)`：新增的內部函式，只讀取，回傳每件申請由別人造成的最新進度；員工為空值時回傳所有人的。
+- `hr.my_attention_seen(登入雜湊, 功能, 讀取時間)`：`SECURITY DEFINER`，把登入者本人開啟該頁的時間往後更新，不晚於現在；未登入回傳 401，其他功能名稱回傳 400。只授予 `hr_web_pilot`。
+- `hr.home_attention_items`、`hr.home_attention_counts`：加入上次開啟後 30 天內的進度（`kind: update`）。單位班表的進度列在 `roster` 並標示 `page: approvals`，件數計入 `approvals`。
+- `hr.email_due_items`、`hr.email_dispatch_begin`、`hr.admin_email_log`：加入最近 3 天的進度；沒有電子郵件的送簽者不列入未留電子郵件的人。
+- `hr.admin_initialize_roster`：初始化時保留個人資料簽核結果的發信紀錄，不會重寄。
+
+資料庫測試為 `database/tests/test_progress_notices.py`。先推送網頁再套用 migration：舊網頁不認得進度項目。回復時先執行 `database/tools/rollback-progress-notices.sql`（`psql -1`），再切回舊網頁：還原六個函式與兩個限制條件，刪除兩個新函式、行事曆以外的開啟時間、進度的通知紀錄與 journal 列，不影響申請與簽核資料。
+
 ## 組織架構
 
 `20261211160000_add_org_chart` migration 讓所有在職員工查看全院組織架構與同仁分機，並登錄可匯出 Excel 的功能。不改資料表、欄位、索引、限制條件、檢視表或觸發器；除功能清單一列與 journal 列外不寫入資料。

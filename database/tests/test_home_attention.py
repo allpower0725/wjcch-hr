@@ -27,6 +27,11 @@ def count(conn, person, card):
     return result[card]
 
 
+def waits(conn, person, card):
+    """The same without the progress of what they sent (test_progress_notices.py)."""
+    return sum(item.get("kind") != "update" for item in items(conn, person, card))
+
+
 def items(conn, person, card):
     """What the page behind the card lists: the same things its label counts."""
     people = (person, None) if card in PERSONAL else (None, person)
@@ -40,6 +45,10 @@ def returned_long_ago(conn, case):
         UPDATE hr.approval_case SET submitted_at = statement_timestamp() - interval '32 days',
           closed_at = statement_timestamp() - interval '31 days'
         WHERE case_id = %s
+    """, (int(case),))
+    conn.execute("""
+        UPDATE hr.approval_case_event SET created_at = statement_timestamp() - interval '31 days'
+        WHERE case_id = %s AND action <> 'submit'
     """, (int(case),))
 
 
@@ -228,7 +237,9 @@ def test_leave_lists_confirmations_first_and_returned_requests_with_the_reason(i
 
     # Someone else asks this person to take their shift: that comes before their own returned requests.
     asked = swap_submit(conn, third, later, me, later)["caseId"]
-    listed = items(conn, me, "leave")
+    # The approval of the leave given back comes after everything that waits.
+    *listed, news = items(conn, me, "leave")
+    assert (news["kind"], news["caseId"], news["state"]) == ("update", whole_leave, "approved")
     assert [(item["kind"], item["caseId"], item.get("reason")) for item in listed] == [
         ("confirm", asked, None), ("leave", case, "請改日期"), ("swap", swap, "人力不足"),
         ("cancel", given_back, "請附說明")]

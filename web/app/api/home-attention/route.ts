@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { markCalendarSeen, readHomeAttention } from "../../../lib/home-attention-db"
+import { isProgressCard } from "../../../lib/approval-progress"
+import { markCalendarSeen, markProgressSeen, readHomeAttention } from "../../../lib/home-attention-db"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts } from "../../../lib/roster-db"
 
@@ -22,8 +23,9 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * { seen: "calendar" }: the actual sign-in opened 全院行事曆, so its label counts only what others change after now. It
- * follows the actual sign-in, never an identity switch.
+ * { seen: "calendar" }: the actual sign-in opened 全院行事曆, so its label counts only what others change after now.
+ * { seen: "leave", until: "2026-12-23T12:00:00.000Z" }: they opened a page with 簽核進度更新 as it stood then. Both follow
+ * the actual sign-in, never an identity switch.
  */
 export async function POST(request: NextRequest) {
   const mode = lineTestMode(request.headers)
@@ -36,11 +38,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "關注標籤的資料格式有誤。" }, { status: 415, headers })
   }
   const body: unknown = await request.json().catch(() => null)
-  if (!body || typeof body !== "object" || (body as { seen?: unknown }).seen !== "calendar") {
+  const { seen, until } = (body && typeof body === "object" ? body : {}) as { seen?: unknown; until?: unknown }
+  const opened = typeof until === "string" && until.length <= 40 && Number.isFinite(Date.parse(until)) ? new Date(until).toISOString() : null
+  if (seen !== "calendar" && !(isProgressCard(seen) && opened)) {
     return NextResponse.json({ error: "關注標籤的資料格式有誤。" }, { status: 400, headers })
   }
   try {
-    const result = await markCalendarSeen(mode)
+    const result = isProgressCard(seen) && opened ? await markProgressSeen(mode, seen, opened) : await markCalendarSeen(mode)
     if (!("error" in result)) return NextResponse.json(result, { headers })
     const { status, ...failure } = result
     return NextResponse.json(failure, { status, headers })

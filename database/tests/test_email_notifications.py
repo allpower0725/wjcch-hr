@@ -38,8 +38,13 @@ def due(conn, *people):
     """, (list(people),)).fetchall()
 
 
+def waiting(conn, *people):
+    """What waits on them, without the progress of what they sent (test_progress_notices.py)."""
+    return [row for row in due(conn, *people) if row[2] != "progress"]
+
+
 def due_keys(conn, *people):
-    return [(key, recipient, kind) for key, recipient, kind, _, _ in due(conn, *people)]
+    return [(key, recipient, kind) for key, recipient, kind, _, _ in waiting(conn, *people)]
 
 
 def begin(conn, login=None, failure=None):
@@ -113,14 +118,14 @@ def test_confirmers_are_due_before_managers(isolated_db):
     assert due_keys(conn, *people) == [(f"case:{case}:1", cover, "leave_confirm")]
     assert due(conn, cover)[0][4]["path"] == f"/leave?case={case}"
     assert leave(conn, cover, "swapConfirm", caseId=str(case))["effective"] is False
-    [(key, recipient, kind, _, item)] = due(conn, *people)
+    [(key, recipient, kind, _, item)] = waiting(conn, *people)
     assert (key, recipient, kind, item["path"]) == (f"case:{case}:2", org.head, "leave", f"/approvals?type=leave&case={case}")
     assert (item["details"]["type"], item["details"]["substitute"]) == ("personal", org.name(cover))
 
     ward.day_shift(me, later)
     ward.day_shift(third, later)
     swap = int(swap_submit(conn, me, later, third, later)["caseId"])
-    [(key, recipient, kind, _, item)] = [row for row in due(conn, *people) if row[3] == swap]
+    [(key, recipient, kind, _, item)] = [row for row in waiting(conn, *people) if row[3] == swap]
     assert (key, recipient, kind, item["path"]) == (f"case:{swap}:1", third, "swap_confirm", f"/leave?case={swap}")
     assert item["details"] == {"date": later.isoformat(), "targetDate": later.isoformat(), "target": org.name(third)}
 
@@ -170,7 +175,7 @@ def test_roster_cases_and_ready_units_are_due(org):
     position = conn.execute("""
         SELECT min(position) FROM hr.roster_approval_step WHERE case_id = %s AND status = 'waiting' AND action = 'approve'
     """, (case,)).fetchone()[0]
-    [(key, recipient, kind, case_id, item)] = due(conn, *people)
+    [(key, recipient, kind, case_id, item)] = waiting(conn, *people)
     assert (key, recipient, kind, case_id) == (f"roster_case:{case}:{position}", acting, "roster_approve", case)
     assert (item["caseId"], item["path"], item["details"]) == (
         str(case), f"/approvals?month=2026-12&case={case}&from=inbox", {"month": "2026-12", "units": ["Test roster group"]})
