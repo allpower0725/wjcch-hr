@@ -4,11 +4,11 @@ import { notFound } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeft } from "lucide-react"
 import { AnimatedMain } from "../../../components/animated-main"
-import { RosterInitialization } from "../../../components/data-initialization"
+import { DataInitialization } from "../../../components/data-initialization"
 import { PortalLink } from "../../../components/loading-state"
 import { PortalEntry } from "../../../components/portal"
 import { AppShell } from "../../../components/shell"
-import { rosterInitialization } from "../../../lib/data-initialization-db"
+import { dataInitialization } from "../../../lib/data-initialization-db"
 import { dataInitializationFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
@@ -25,7 +25,7 @@ export default async function AdminDataInitializationPage() {
   if (!identity) return <PortalEntry feature={dataInitializationFeature} database hosted={hosted} />
   if (identity.employee.role !== "admin") notFound()
 
-  const [preview, identitySwitch] = await Promise.all([rosterInitialization(mode), rosterSwitchView(mode)])
+  const [preview, identitySwitch] = await Promise.all([dataInitialization(mode), rosterSwitchView(mode)])
   if ("error" in preview && preview.status === 403) notFound()
   if ("error" in preview && preview.status === 401) return <PortalEntry feature={dataInitializationFeature} database hosted={hosted} />
 
@@ -41,7 +41,7 @@ export default async function AdminDataInitializationPage() {
             <h1 className={styles.title}>{dataInitializationFeature.title}</h1>
           </header>
           {"error" in preview ? <p className="notice error">{preview.error}</p>
-            : <RosterInitialization initialCounts={preview.counts} environment={environment} />}
+            : <DataInitialization initialCounts={preview.counts} environment={environment} />}
         </div>
       </AnimatedMain>
     </AppShell>

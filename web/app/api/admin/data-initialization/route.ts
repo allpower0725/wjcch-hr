@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { isRosterInitializationCounts } from "../../../../lib/data-initialization"
-import { rosterInitialization } from "../../../../lib/data-initialization-db"
+import { isInitializationCounts } from "../../../../lib/data-initialization"
+import { dataInitialization } from "../../../../lib/data-initialization-db"
 import { currentLineTestIdentity, lineTestMode } from "../../../../lib/line-test-db"
 import { canUseRosterDrafts } from "../../../../lib/roster-db"
 
@@ -24,11 +24,11 @@ export async function POST(request: NextRequest) {
   }
 
   const input: unknown = await request.json().catch(() => null)
-  if (!input || typeof input !== "object" || !("scope" in input) || input.scope !== "roster" ||
-    !("expected" in input) || !isRosterInitializationCounts(input.expected)) {
-    return NextResponse.json({ error: "請先核對班表與簽核的筆數。" }, { status: 400, headers })
+  if (!input || typeof input !== "object" || !("scope" in input) || input.scope !== "all" ||
+    !("expected" in input) || !isInitializationCounts(input.expected)) {
+    return NextResponse.json({ error: "請先核對要清除的筆數。" }, { status: 400, headers })
   }
 
-  const result = await rosterInitialization(mode, input.expected)
+  const result = await dataInitialization(mode, input.expected)
   return NextResponse.json(result, { status: "status" in result ? result.status : 200, headers })
 }

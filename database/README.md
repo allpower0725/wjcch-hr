@@ -152,7 +152,7 @@ COMMIT;
 
 PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連線操作，涵蓋 hr、必要的 migration journal、角色授權及 sequence。先在隔離資料庫驗證，確認來源／目標與內容後再切換；不要把來源資料直接覆蓋正在收集的目的地。
 
-系統管理者可由工作台的「管理服務」進入「資料初始化」。執行「班表與簽核」前，請備份 [初始化函式列出的十張表](migrations/20261202032517_add_admin_roster_initialization.sql) 並在隔離庫驗證備份。初始化涵蓋全院所有月份，包括已生效班表與其簽核歷程。資料庫會在同一筆交易內執行清除，成功提交後若需復原，請先暫停排班與簽核寫入，再由維護者還原這十張表的資料。
+系統管理者可由工作台的「管理服務」進入「資料初始化」，一次清除全院所有月份的班表、申請與簽核。清除與保留的範圍見[資料初始化](#資料初始化)。執行前，請備份該節列出的 25 張表並在隔離庫驗證備份。資料庫會在同一筆交易內執行清除，成功提交後若需復原，請先暫停排班、申請、簽核與發信，再由維護者還原這 25 張表的資料。
 
 私密備份、驗證報告與開發封存都保留在 `.local/`，留在維護環境，不作為日常操作入口。
 
@@ -339,6 +339,26 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 套用順序：須在 `20261223130000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境 8 個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁；舊網頁不受影響。
 
 回復順序：先切回不含加班的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+
+## 資料初始化
+
+`20261224160000_initialize_requests_and_emails` migration 更換 `hr.admin_initialize_roster(登入雜湊, 預期筆數)`，清除範圍由班表與班表簽核的 10 張表擴充為 25 張。名稱、參數、擁有者與權限不變（只授權 `hr_web_pilot`），不改資料表，套用時除 journal 列外不寫入資料。
+
+- 整張清空：
+  - 班表與班表簽核：`roster_version`、`roster_day`、`roster_shift_segment`、`roster_member_submission`、`roster_member_submission_event`、`roster_approval_case`、`roster_approval_case_member`、`roster_approval_step`、`roster_approval_event`、`roster_approval_dependency`。
+  - 申請：`punch_correction`、`punch_correction_break`、`leave_request`、`leave_substitute`、`leave_cancellation`、`shift_swap`、`overtime_request`、`overtime_correction`。
+  - 特休起始餘額：`annual_leave_opening`。每位被清除的員工在 `employee_change_event` 新增一筆「特休起始餘額」改為未設定的紀錄，備註「資料初始化」。
+- 部分清除：
+  - `approval_case`、`approval_case_step`、`approval_case_event`：刪除個人資料異動（`profile_change`）以外的案件。
+  - `email_run`、`email_message`、`email_notification`：全部刪除，只留仍待簽的個人資料異動的通知及其信件與檢查，避免重複寄信。
+- 其餘 33 張表保留。序號不重設，新案件不會沿用舊編號。
+- 不帶預期筆數時只回傳各表將清除的筆數。帶預期筆數時先取得班表與發信的交易鎖並鎖定這 25 張表，再核對授權與筆數；筆數不符或有信件在 30 分鐘內開始寄送而尚無結果時回傳 409，不清除任何資料。
+
+新增資料表時，須決定初始化要清除或保留：清除者加入函式與 `web/lib/data-initialization.ts`，保留者加入 `database/tests/test_data_initialization.py` 的 `KEPT`，否則測試失敗。
+
+套用順序：須在 `20261224100000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。函式與網頁的版本不同時，頁面會拒絕執行，不會清除資料。
+
+回復：以 `psql -1` 執行 `database/tools/rollback-data-initialization.sql` 還原函式並刪除 journal 列，同時切回先前的網頁部署。已清除的資料只能從備份還原。
 
 ## 我的資料
 
