@@ -125,7 +125,7 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
             <div data-stat><dt>需補打卡</dt><dd><span className={styles.big}>{listed.length}</span> 筆</dd></div>
             <div data-stat><dt>簽核中</dt><dd><span className={styles.big}>{pending}</span> 件</dd></div>
           </dl>
-          <p className={styles.breakdown} data-stat>可申請本月與上個月的補打卡。上班遲到可隨時申請，其他問題在該段上班時間結束 30 分鐘後申請。</p>
+          <p className={styles.breakdown} data-stat>可申請本月與上個月的補打卡。上班遲到可隨時申請，其他問題在該段上班時間（含相連加班）結束 30 分鐘後申請。</p>
         </div>
         <CorrectionArt className={styles.art} />
       </section>
@@ -325,7 +325,7 @@ function endBlock(item: CorrectionShift, { key, side, point, phase }: ShiftPoint
   if (item.pending[key]) return "補打卡簽核中"
   if (point.corrected) return "已核准補打卡"
   if (point.state === "pending" || point.state === "syncing" || (side === "out" && point.state === "early" && phase !== "closed")) {
-    return key === "in" || key === "out" ? "班次結束 30 分鐘後才能申請" : "該段結束 30 分鐘後才能申請"
+    return key === "in" || key === "out" ? "班次（含相連加班）結束 30 分鐘後才能申請" : "該段（含相連加班）結束 30 分鐘後才能申請"
   }
   return "不需補打卡"
 }

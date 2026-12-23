@@ -1,6 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
-import { overtimeStartText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
+import { overtimeLast, overtimeLastText, overtimeStartText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
 import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
@@ -355,7 +355,7 @@ function leaveStart(today: string) {
  * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
  * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
  * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on. Overtime on any day of one but
- * 長假, from 7 days back on and not before overtimeFrom; staff who need not punch ask for it afterwards. rostered: the month
+ * 長假, from 7 days back to the end of next month and not before overtimeFrom; staff who need not punch ask for it afterwards. rostered: the month
  * has an effective roster, in which a day left blank is a day off.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean, overtimeFrom?: string,
@@ -374,8 +374,8 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     if (points.some(({ side, point, phase }) => !point.corrected
       && (side === "in" ? point.state === "late" || point.state === "missing"
         : phase === "closed" && (point.state === "early" || point.state === "missing")))) return null
-    if (shift.phase === "upcoming") return "班次結束 30 分鐘後才能申請。"
-    if (shift.phase === "open") return `上班遲到可隨時申請，其他問題在${shift.breaks ? "該段" : "班次"}結束 30 分鐘後申請。`
+    if (shift.phase === "upcoming") return "班次（含相連加班）結束 30 分鐘後才能申請。"
+    if (shift.phase === "open") return `上班遲到可隨時申請，其他問題在${shift.breaks ? "該段" : "班次"}（含相連加班）結束 30 分鐘後申請。`
     if (shift.phase === "syncing") return "打卡資料同步中，同步完成後才能申請。"
     return points.some(({ point }) => point.corrected) ? "已核准補打卡，不需再補打卡。" : "上下班打卡都正常，不需補打卡。"
   })()
@@ -385,7 +385,8 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
     : day.date < overtimeWindow(today) ? "只能補申請 7 天內的加班。"
       : day.longLeave || day.longLeaveShift ? "長假期間不能申請加班。"
         : !rostered ? "這個月的班表尚未生效。"
-          : exempt && day.date > today ? "免打卡人員請在加班結束後申請。" : null
+          : exempt && day.date > today ? "免打卡人員請在加班結束後申請。"
+            : day.date > overtimeLast(today) ? overtimeLastText : null
   return { correction, leave, overtime }
 }
 

@@ -124,13 +124,13 @@ test("requests open only where they make sense", () => {
   assert.equal(blocked(day(work())).correction, "上下班打卡都正常，不需補打卡。")
   assert.equal(blocked(day(work({ in: { state: "late", at: "x", minutes: 5 } }))).correction, null)
   assert.equal(blocked(day(work({ phase: "open", out: { state: "pending" } }))).correction,
-    "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。")
+    "上班遲到可隨時申請，其他問題在班次（含相連加班）結束 30 分鐘後申請。")
   assert.equal(blocked(day(work({ phase: "syncing", out: { state: "syncing" } }))).correction,
     "打卡資料同步中，同步完成後才能申請。")
   assert.equal(blocked(missing, true).correction, "您不需打卡，不需補打卡。")
   assert.equal(blocked(missing, false, false).correction, "尚未設定打卡帳號，請洽系統管理者。")
   const ahead = day(work({ phase: "upcoming", in: { state: "pending" }, out: { state: "pending" } }), "2026-12-11")
-  assert.deepEqual(blocked(ahead), { correction: "班次結束 30 分鐘後才能申請。", leave: null, overtime: null })
+  assert.deepEqual(blocked(ahead), { correction: "班次（含相連加班）結束 30 分鐘後才能申請。", leave: null, overtime: null })
   assert.deepEqual(blocked(day({ kind: "off" }, "2026-12-12")),
     { correction: "這天沒有上班班次，不需補打卡。", leave: "這天是休假，不需請假。", overtime: null })
   assert.deepEqual(blocked({ date: "2026-12-12", punches: [] }),
@@ -145,6 +145,9 @@ test("overtime opens from 7 days back on, on any day of an effective roster but 
   assert.equal(overtime(day({ kind: "off" }, "2027-01-09")), null)
   assert.equal(overtime(day({ kind: "off" }, "2027-01-20")), null)
   assert.equal(overtime({ date: "2027-02-01", punches: [] }), "這個月的班表尚未生效。")
+  // 加班申請 lists the days up to the end of next month, however far the effective rosters go.
+  assert.equal(overtime(day(work(), "2027-02-28")), null)
+  assert.equal(overtime(day(work(), "2027-03-01")), "只能申請到下個月底的加班。")
   // A day left blank in a month with an effective roster is a day off, whether or not anyone punched.
   const blank = { date: "2027-01-09", punches: [] }
   assert.equal(isRostered([blank]), false)
@@ -192,7 +195,7 @@ test("punch corrections open within the period, for a late clock-in at once and 
   const lateOpen = day(work({ phase: "open", in: { state: "late", at: "x", minutes: 12 }, out: { state: "pending" } }))
   assert.equal(correction(lateOpen), null)
   const afternoon = day(work({ phase: "open", in: { state: "pending" }, out: { state: "early", at: "y", minutes: 200 } }))
-  assert.equal(correction(afternoon), "上班遲到可隨時申請，其他問題在班次結束 30 分鐘後申請。")
+  assert.equal(correction(afternoon), "上班遲到可隨時申請，其他問題在班次（含相連加班）結束 30 分鐘後申請。")
   assert.equal(correction(day(work({ phase: "syncing", in: { state: "late", at: "x", minutes: 3 }, out: { state: "syncing" } }))), null)
   assert.equal(correction(day(work({ out: { state: "missing", pendingCaseId: "8" } }))), null)
   assert.equal(correction(day(work({ in: { state: "ok", at: "x", pendingCaseId: "8" } }))), null)
@@ -300,7 +303,7 @@ test("the ends around a break of 3 hours count, show and open for correction on 
   const open = { phase: "open" as const, out: { state: "pending" as const } }
   const early = { out: { state: "early" as const, at: "x", minutes: 5 }, in: { state: "pending" as const } }
   assert.equal(correction(split(open, early)), null)
-  assert.equal(correction(split(open, { ...early, phase: "open" })), "上班遲到可隨時申請，其他問題在該段結束 30 分鐘後申請。")
+  assert.equal(correction(split(open, { ...early, phase: "open" })), "上班遲到可隨時申請，其他問題在該段（含相連加班）結束 30 分鐘後申請。")
   assert.equal(correction(split(open, { out: { state: "missing", corrected: true }, in: { state: "pending", pendingCaseId: "4" } })), null)
   // An end that leave took is not there to show.
   assert.deepEqual(dayMarks(split({}, { in: undefined }), false), { kind: "shift", marks: ["ok", "ok", "ok"] })

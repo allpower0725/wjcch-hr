@@ -338,7 +338,18 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 套用順序：須在 `20261223130000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境 8 個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁；舊網頁不受影響。
 
-回復順序：先切回不含加班的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+網頁回復的限制：已有任何一件加班或加班補打卡時，不要切回 `a824804` 以前的網頁部署，改以新版修正。舊網頁不認得這兩種案件：
+
+- 寄出的通知信沒有加班的內容，資料庫仍記為已通知，之後不會再寄。
+- 只要清單中有加班補打卡，主管簽核的「補打卡」分頁就無法開啟。
+
+切回前先以唯讀查詢確認筆數為 0：
+
+```sql
+SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('overtime', 'overtime_correction') GROUP BY 1, 2;
+```
+
+回復順序：確認沒有加班案件後，先切回不含加班的網頁部署，再執行 `database/tools/rollback-data-initialization.sql`（新的初始化函式會清除加班的資料表，不能留著），最後以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
 
 ## 資料初始化
 

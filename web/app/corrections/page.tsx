@@ -146,7 +146,7 @@ function CorrectionDetail({ detail, current, route, resubmitBlock }: {
 }) {
   const overtime = detail.type === "overtime_correction"
   const day = overtime ? `${dayLabel(overtimeDate(detail.correction.overtime.startsAt))}加班` : dayLabel(detail.correction.date)
-  return <>
+  return <div className={styles.layout}>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="correction-case-title">
       <div className={styles.heading}>
         <h2 className={styles.title} id="correction-case-title">{day}的補打卡申請</h2>
@@ -172,5 +172,5 @@ function CorrectionDetail({ detail, current, route, resubmitBlock }: {
       <h2 className={styles.title} id="correction-events-title">處理紀錄</h2>
       <ApprovalEvents events={detail.events} />
     </section>
-  </>
+  </div>
 }

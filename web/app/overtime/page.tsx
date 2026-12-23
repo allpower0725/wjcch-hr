@@ -90,7 +90,10 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
       <OvertimeDetail detail={detail} data={list && !("error" in list) ? list : undefined} route={route ?? unavailable} />)
   }
 
-  const month = date?.slice(0, 7) ?? requestedMonth ?? thisMonth
+  // A day outside the months listed opens this month, which says why it cannot be asked for.
+  const dateMonth = date?.slice(0, 7)
+  const month = dateMonth && (dateMonth < offsetMonth(thisMonth, -12) || dateMonth > offsetMonth(thisMonth, 1)) ? thisMonth
+    : dateMonth ?? requestedMonth ?? thisMonth
   const [data, route, attention] = await Promise.all([
     read<OvertimeMonth>(mode, { action: "overtimes", month }),
     read<OvertimeRoute>(mode, { action: "overtimeRoute" }),

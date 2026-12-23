@@ -2,7 +2,7 @@ import { clock, dayLabel, type Tone } from "./attendance"
 import { taipeiStamp } from "./leave-request"
 import { trimCorrectionReason, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
-import { offsetDate } from "./roster-calendar"
+import { offsetDate, offsetMonth } from "./roster-calendar"
 import { validRosterDate } from "./roster-draft"
 
 /** What the overtime is exchanged for: hours off, or pay. */
@@ -237,7 +237,7 @@ export function resultGaps(result: OvertimeResult, startsAt: string, endsAt: str
 
 /**
  * The start the form opens with on a day: when a shift ends on it, the day's own or one that began the day before. Empty
- * when none does, or when it ends off the 5 minutes.
+ * when none does, or when it ends off the 5 minutes. A day overtimeDates adds follows a shift ending at midnight from 00:00.
  */
 export function defaultOvertimeStart(days: OvertimeDay[], date: string) {
   for (const on of [date, offsetDate(date, -1)]) {
@@ -245,7 +245,8 @@ export function defaultOvertimeStart(days: OvertimeDay[], date: string) {
     if (!end || overtimeDate(end) !== date) continue
     const time = clock(end, date)
     // A shift ending at midnight ends the day before, not at the start of this one.
-    if (time !== "00:00" && Number(time.slice(3)) % 5 === 0) return time
+    if (time === "00:00" && days.some((day) => day.date === date)) continue
+    if (Number(time.slice(3)) % 5 === 0) return time
   }
   return ""
 }
@@ -253,15 +254,35 @@ export function defaultOvertimeStart(days: OvertimeDay[], date: string) {
 /** The first day overtime can be asked for afterwards: 7 days before today. */
 export const overtimeWindow = (today: string) => offsetDate(today, -7)
 
+/** The last day overtime can be asked for: the end of next month. */
+export const overtimeLast = (today: string) => offsetDate(`${offsetMonth(today.slice(0, 7), 2)}-01`, -1)
+export const overtimeLastText = "只能申請到下個月底的加班。"
+
+/**
+ * The days the form offers: those with an effective roster, and the day after a shift less than 3 hours from midnight when
+ * the roster stops there, since overtime that follows the shift past midnight counts for the shift's day. The database
+ * refuses what does not follow it.
+ */
+export function overtimeDates({ today, exempt, days }: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
+  const listed = new Set(days.map((day) => day.date))
+  return days.flatMap((day) => {
+    const next = offsetDate(day.date, 1)
+    const end = day.kind === "work" ? day.segments?.at(-1)?.end : undefined
+    const follows = end !== undefined && minutesBetween(end, `${next}T00:00:00+08:00`) < 180
+    return follows && !listed.has(next) && (!exempt || next <= today) ? [day.date, next] : [day.date]
+  })
+}
+
 /** 加班申請自 1 月 1 日起使用。 */
 export const overtimeStartText = (startDate: string) => `加班申請自 ${Number(startDate.slice(5, 7))} 月 ${Number(startDate.slice(8))} 日起使用。`
 
 /** Why overtime cannot be asked for on a day, or undefined when it is one of the days listed. */
 export function overtimeDateProblem(date: string, { today, startDate, exempt, days }: Pick<OvertimeMonth, "today" | "startDate" | "exempt" | "days">) {
-  if (days.some((day) => day.date === date)) return
+  if (overtimeDates({ today, exempt, days }).includes(date)) return
   if (date < startDate) return overtimeStartText(startDate)
   if (date < overtimeWindow(today)) return "只能補申請 7 天內的加班。"
   if (exempt && date > today) return "免打卡人員請在加班結束後申請。"
+  if (date > overtimeLast(today)) return overtimeLastText
   return "這天沒有已生效的班表，不能申請加班。"
 }
 

@@ -6,7 +6,8 @@
 }
 
 /* 特休, the month's leave and 新增申請 in one row; the button moves under the figures when they fill it. */
-.summary {
+/* Doubled so the tint stays whichever stylesheet comes first. */
+.summary.summary {
   container: leave-summary / inline-size;
   display: flex;
   flex-wrap: wrap;

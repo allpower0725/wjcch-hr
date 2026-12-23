@@ -14,12 +14,12 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { clock, dayLabel, monthLabel } from "../lib/attendance"
 import type { OvertimeAttention } from "../lib/attention-items"
 import {
-  compensationLabels, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateProblem, overtimeEnd, overtimePeriod,
+  compensationLabels, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateProblem, overtimeDates, overtimeEnd, overtimePeriod,
   overtimeProblems, overtimeReasonLimit, overtimeShiftLabel, resultText, type Compensation, type OvertimeApplication, type OvertimeCase,
   type OvertimeDay, type OvertimeFailure, type OvertimeForm, type OvertimeMonth, type OvertimePost, type OvertimeQuote, type OvertimeRoute,
 } from "../lib/overtime"
 import { correctionStatusLabels, correctionStatusTones, taipeiClock, trimCorrectionReason } from "../lib/punch-correction"
-import { offsetMonth } from "../lib/roster-calendar"
+import { offsetDate, offsetMonth } from "../lib/roster-calendar"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { AttentionItem, AttentionList } from "./attention-items"
 import { EmptyDayArt } from "./calendar-art"
@@ -119,7 +119,7 @@ export function OvertimeRequests({ data, route, attention, date }: {
           <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
         </div>
         <div className={styles.create}>
-          <OvertimeDialog days={data.days} exempt={exempt} route={route} date={problem ? undefined : date}
+          <OvertimeDialog days={data.days} dates={overtimeDates(data)} exempt={exempt} route={route} date={problem ? undefined : date}
             initiallyOpen={Boolean(date && !problem)} onDone={() => startRefresh(() => router.refresh())} />
         </div>
       </div>
@@ -230,8 +230,10 @@ function ApplicationItem({ item, today }: { item: OvertimeApplication; today: st
 type Previous = { caseId: string; startsAt: string; endsAt: string; compensation: Compensation; reason: string }
 
 /** The application dialog, opened from 新增申請, or 修改後重新送出 when previous is a returned case. */
-export function OvertimeDialog({ days, exempt, route, date, initiallyOpen, previous, onDone }: {
+export function OvertimeDialog({ days, dates = [], exempt, route, date, initiallyOpen, previous, onDone }: {
   days: OvertimeDay[]
+  /** The days a new request can take; a returned one keeps its own. */
+  dates?: string[]
   exempt?: boolean
   route: OvertimeRoute | OvertimeFailure
   date?: string
@@ -271,7 +273,7 @@ export function OvertimeDialog({ days, exempt, route, date, initiallyOpen, previ
             <DialogDescription className={draft.description}>
               {exempt ? "核准後以核准時段認列時數。" : "核准後依打卡認列時數。"}補休時數先累積，使用功能開放後即可請假。
             </DialogDescription>
-            <RequestForm key={formKey} days={days} route={route} date={date} previous={previous} sending={sending} setSending={setSending}
+            <RequestForm key={formKey} days={days} dates={dates} route={route} date={date} previous={previous} sending={sending} setSending={setSending}
               onSent={(caseId, text) => setSent({ caseId, text })} />
           </>}
         </div>
@@ -283,8 +285,9 @@ export function OvertimeDialog({ days, exempt, route, date, initiallyOpen, previ
 /** The latest answer for a time; key is the time and the returned case it was asked for. */
 type Quoted = { key: string; quote?: OvertimeQuote; error?: string }
 
-function RequestForm({ days, route, date, previous, sending, setSending, onSent }: {
+function RequestForm({ days, dates: offered, route, date, previous, sending, setSending, onSent }: {
   days: OvertimeDay[]
+  dates: string[]
   route: OvertimeRoute | OvertimeFailure
   date?: string
   previous?: Previous
@@ -307,8 +310,10 @@ function RequestForm({ days, route, date, previous, sending, setSending, onSent 
   const formError = useRef<HTMLParagraphElement>(null)
 
   const day = days.find((item) => item.date === values.date)
+  // A day without a roster is offered for overtime that follows the shift of the day before.
+  const before = day || !values.date ? undefined : days.find((item) => item.date === offsetDate(values.date!, -1))
   // A returned request keeps its day, which may no longer be among those a new one can take.
-  const dates = previous ? [initial.date ?? ""] : days.map((item) => item.date)
+  const dates = previous ? [initial.date ?? ""] : offered
   const problems = overtimeProblems(values)
   const shown = (key: keyof OvertimeForm) => (attempted || touched[key]) ? problems[key] : undefined
   const dirty = JSON.stringify(values) !== JSON.stringify(initial)
@@ -402,7 +407,8 @@ function RequestForm({ days, route, date, previous, sending, setSending, onSent 
           <FieldLabel className={panel.label}>加班日期{star}</FieldLabel>
           <Choice label="加班日期" items={dates.map((value) => ({ value, label: dayLabel(value) }))} value={values.date} className={styles.date}
             placeholder={dates.length ? "請選擇日期" : "目前沒有已生效的班表"} onChange={chooseDate} />
-          {day && <p className={styles.shift}>{overtimeShiftLabel(day)}</p>}
+          {day ? <p className={styles.shift}>{overtimeShiftLabel(day)}</p>
+            : before && <p className={styles.shift}>接 {dayLabel(before.date)}{overtimeShiftLabel(before)}</p>}
           <Problem text={shown("date")} />
         </Field>
         <div className={shared.field}>
