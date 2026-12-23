@@ -14,7 +14,8 @@ from test_employee_maintenance import department, employee, isolated_db, sign_in
 from test_feature_access import connection
 from test_leave_requests import taken, today
 from test_my_attendance import PAST, TAIPEI, Ward, at, judge_breaks_from, minute_now, when
-from test_punch_corrections import Org, correction, review, stamp, steps
+from test_my_attendance import attendance
+from test_punch_corrections import Org, correction, decide, ids, review, stamp, steps
 
 DAY = timedelta(days=1)
 
@@ -739,3 +740,194 @@ def test_my_overtime_requests_follows_the_sign_in(org):
     first = mine(login, action="overtimeSubmit", **fields)["caseId"]
     assert mine(login, action="overtimeWithdraw", caseId=first) == {"caseId": first, "effective": False}
     assert mine(login, action="overtimeSubmit", **fields)["caseId"] != first
+
+
+def approve(conn, org, case):
+    assert decide(conn, org.head, case, "approve", 1)["effective"] is False
+    assert decide(conn, org.chief, case, "approve", 2, hospital_action="notify") == {"caseId": case, "effective": True}
+
+
+def fixes(conn, actor, day):
+    return correction(conn, actor, "corrections", month=day.strftime("%Y-%m"))
+
+
+def fix(conn, actor, case, **fields):
+    """A 補打卡 for an overtime case, with inAt and outAt as moments."""
+    fields = {key: stamp(value) if key in ("inAt", "outAt") else value for key, value in fields.items()}
+    return correction(conn, actor, "correctionSubmit", overtimeCaseId=str(case), **{"reason": "忘記打卡", **fields})
+
+
+def day_off(org, *punches, person=None, hours=(9, 12), day=None):
+    """Approved overtime on a day off two days ago, with punches as (hour, minute)."""
+    person, day = person or org.staff, day or today() - 2 * DAY
+    for hour, minute in punches:
+        org.ward.punch(person, at(day, hour, minute))
+    return day, overtime(org.conn, person, at(day, hours[0]), at(day, hours[1]))
+
+
+def test_correct_a_missing_end(org):
+    conn, person = org.conn, org.staff
+    day, case = day_off(org, (8, 50))
+    listed = fixes(conn, person, day)["overtime"]
+    assert [(item["caseId"], item["date"], when(item["startsAt"]), when(item["endsAt"]), item["result"]["state"],
+             item["result"]["apply"]) for item in listed] == [
+        (str(case), day.isoformat(), at(day, 9), at(day, 12), "missing", ["out"])]
+    sent = fix(conn, person, case, outAt=at(day, 12, 5), reason=" 忘了 ")["caseId"]
+    waiting = fixes(conn, person, day)
+    assert waiting["overtime"][0]["result"]["pending"] == {"out": sent}
+    assert [(item["caseId"], item["overtimeCaseId"], item["date"], item["status"], item["assignee"], item["inAt"],
+             when(item["outAt"])) for item in waiting["overtimeApplications"]] == [
+        (sent, str(case), day.isoformat(), "submitted", org.name(org.head), None, at(day, 12, 5))]
+
+    seen = correction(conn, person, "correctionCase", caseId=sent)
+    asked = seen["correction"]
+    assert (seen["type"], seen["canWithdraw"], asked["date"], asked["overtime"]["caseId"], asked["overtime"]["minutes"],
+            asked["result"]["state"], asked["reason"]) == (
+        "overtime_correction", True, day.isoformat(), str(case), 180, "missing", "忘了")
+    assert [when(punch["at"]) for punch in asked["punches"]] == [at(day, 8, 50)]
+    approve(conn, org, sent)
+    assert result_of(conn, person, case)["minutes"] == 180
+    assert fixes(conn, person, day)["overtime"] == []
+    # What the case was sent with stays as it was.
+    assert correction(conn, org.head, "correctionCase", caseId=sent)["correction"]["result"]["state"] == "missing"
+
+
+def test_leaving_early_can_be_corrected(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 2 * DAY
+    ward.day_shift(person, day)
+    for hour, minute in ((7, 55), (18, 47)):
+        ward.punch(person, at(day, hour, minute))
+    case = overtime(conn, person, at(day, 17), at(day, 19))
+    assert [item["result"]["apply"] for item in fixes(conn, person, day)["overtime"]] == [["out"]]
+    approve(conn, org, fix(conn, person, case, outAt=at(day, 19))["caseId"])
+    assert result_of(conn, person, case)["minutes"] == 120
+
+
+def test_correction_refuses(org):
+    conn, person = org.conn, org.staff
+    day, case = day_off(org)
+
+    def no(message, status=422, target=case, actor=person, **fields):
+        assert fix(conn, actor, target, **fields) == {"status": status, "error": message}
+
+    good = {"outAt": at(day, 12)}
+    no("請選擇要補打卡的上班或下班。")
+    for reason in ("", "　", "忘" * 201):
+        no("請填寫原因，最多 200 字。", **good, reason=reason)
+    no("上班時間要在加班開始前 2 小時到加班結束之間。", inAt=at(day, 6, 59))
+    no("上班時間要在加班開始前 2 小時到加班結束之間。", inAt=at(day, 12))
+    no("下班時間要在加班開始後到加班結束後 4 小時之間。", outAt=at(day, 16, 1))
+    no("下班時間要在加班開始後到加班結束後 4 小時之間。", outAt=at(day, 9))
+    no("上班時間要早於下班時間。", inAt=at(day, 11), outAt=at(day, 10))
+    no("找不到這件加班申請。", 404, actor=org.other, **good)
+    no("找不到這件加班申請。", 404, target=999999999, **good)
+    no("找不到可重新送出的退回案件。", previousCaseId="12345", **good)
+    assert correction(conn, person, "correctionSubmit", overtimeCaseId="x", outAt=stamp(at(day, 12)), reason="忘了") == {
+        "status": 404, "error": "找不到這件加班申請。"}
+    assert correction(conn, person, "correctionSubmit", overtimeCaseId=str(case), outAt="12:00", reason="忘了") == {
+        "status": 422, "error": "請檢查補打卡時間。"}
+
+    waiting = overtime(conn, person, at(day, 14), at(day, 15), status="submitted")
+    no("加班核准後才能補打卡。", target=waiting, outAt=at(day, 15))
+    now = five(minute_now())
+    just = overtime(conn, org.other, now - timedelta(hours=1), now - timedelta(minutes=5))
+    no("加班完成打卡比對後才能補打卡。", actor=org.other, target=just, outAt=now - timedelta(minutes=5))
+    late = overtime(conn, org.head, now - timedelta(hours=3), now - timedelta(hours=1))
+    no("補打卡時間不能晚於現在。", actor=org.head, target=late, outAt=now + timedelta(minutes=10))
+    unknown = org.ward.person(account=False)
+    no("未設定打卡帳號，無法認列加班。", actor=unknown, target=overtime(conn, unknown, at(day, 9), at(day, 12)), **good)
+    old = overtime(conn, person, at(PAST, 9), at(PAST, 12))
+    no("只能申請本月與上個月的補打卡。", target=old, outAt=at(PAST, 12))
+
+    assert fix(conn, person, case, **good)["caseId"]
+    no("這一端已有簽核中的申請。", 409, **good)
+    other = fix(conn, person, case, inAt=at(day, 9))["caseId"]
+    approve(conn, org, other)
+    no("這一端已核准補打卡，不能再申請。", inAt=at(day, 9))
+    fine_day, fine = day_off(org, (8, 50), (12, 5), person=org.chief)
+    no("這一端沒有需要補打卡的問題。", actor=org.chief, target=fine, outAt=at(fine_day, 12))
+
+
+def test_correction_leaves_attendance_alone(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 2 * DAY
+    ward.day_shift(person, day)
+    ward.punch(person, at(day, 7, 55))
+    case = overtime(conn, person, at(day, 17), at(day, 19))
+    before = attendance(conn, person, day - DAY, day + DAY)
+    approve(conn, org, fix(conn, person, case, outAt=at(day, 19))["caseId"])
+    assert result_of(conn, person, case)["minutes"] == 120
+    assert attendance(conn, person, day - DAY, day + DAY) == before
+
+
+def approvals(conn, actor, kind):
+    return conn.execute("SELECT hr.approval_case_request(%s, %s, NULL)",
+                        (actor, Jsonb({"action": "approvalInbox", "type": kind}))).fetchone()[0]
+
+
+def approval_case(conn, actor, case):
+    return conn.execute("SELECT hr.approval_case_request(%s, %s, NULL)",
+                        (actor, Jsonb({"action": "approvalCase", "caseId": case}))).fetchone()[0]
+
+
+def test_overtime_inbox(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    ahead = today() + 2 * DAY
+    ward.day_shift(person, ahead)
+    asked = submit(conn, person, at(ahead, 17), at(ahead, 19))["caseId"]
+    day, done = day_off(org, (8, 50))
+    fixed = fix(conn, person, done, outAt=at(day, 12))["caseId"]
+    ward.day_shift(person, day - DAY)
+    shift = correction(conn, person, "correctionSubmit", date=(day - DAY).isoformat(),
+                       inAt=stamp(at(day - DAY, 7, 58)), reason="忘了")["caseId"]
+
+    assert ids(approvals(conn, org.head, "overtime")["waiting"]) == [asked]
+    listed = approvals(conn, org.head, "punch_correction")["waiting"]
+    assert ids(listed) == [fixed, shift]
+    assert set(listed[0]) == {"caseId", "applicant", "employeeNo", "unit", "date", "overtime", "inAt", "outAt",
+                              "submittedAt", "closedAt", "status", "blockReason"}
+    assert (listed[0]["date"], when(listed[0]["overtime"]["startsAt"]), when(listed[0]["overtime"]["endsAt"]),
+            when(listed[0]["outAt"])) == (day.isoformat(), at(day, 9), at(day, 12), at(day, 12))
+    assert "overtime" not in listed[1]
+    assert approvals(conn, org.chief, "overtime")["waiting"] == []
+
+    assert approval_case(conn, org.head, asked)["overtime"]["reason"] == "月底盤點"
+    assert approval_case(conn, org.head, fixed)["correction"]["overtime"]["caseId"] == str(done)
+    assert approval_case(conn, org.other, asked) == {"status": 404, "error": "找不到這件加班申請。"}
+    assert approval_case(conn, org.other, fixed) == {"status": 404, "error": "找不到這件補打卡申請。"}
+    for case, kind in ((asked, "overtime"), (fixed, "punch_correction")):
+        decide(conn, org.head, case, "approve", 1)
+        mine = approvals(conn, org.head, kind)
+        assert case not in ids(mine["waiting"]) and case in ids(mine["recent"])
+        assert decide(conn, org.chief, case, "approve", 2) == {"status": 422, "error": "請選擇院級知會或簽核。"}
+        decide(conn, org.chief, case, "approve", 2, hospital_action="notify")
+        assert ids(approvals(conn, org.executive, kind)["notices"]) == [case]
+
+
+def test_return_reject_withdraw(org):
+    conn, person = org.conn, org.staff
+    day, done = day_off(org)
+    ahead = today() + 2 * DAY
+    org.ward.day_shift(person, ahead)
+
+    def send(kind, **fields):
+        if kind == "overtime":
+            return submit(conn, person, at(ahead, 17), at(ahead, 19), **fields)
+        return fix(conn, person, done, inAt=at(day, 9), outAt=at(day, 12), **fields)
+
+    for kind, action in (("overtime", ask), ("correction", correction)):
+        first = send(kind)["caseId"]
+        assert action(conn, person, f"{kind}Withdraw", caseId=first) == {"caseId": first, "effective": False}
+        assert action(conn, org.other, f"{kind}Withdraw", caseId=first)["status"] == 404
+        second = send(kind)["caseId"]
+        assert decide(conn, org.head, second, "return", 1)["status"] == 422
+        assert decide(conn, org.head, second, "return", 1, reason="請補充")["effective"] is False
+        third = send(kind, previousCaseId=second)["caseId"]
+        assert action(conn, person, f"{kind}Case", caseId=third)["previousCaseId"] == second
+        decide(conn, org.head, third, "reject", 1, reason="不需要")
+        assert send(kind)["caseId"]
+        assert [event["action"] for event in action(conn, person, f"{kind}Case", caseId=third)["events"]] == [
+            "submit", "reject"]
+    # Turned down and withdrawn corrections change nothing.
+    assert result_of(conn, person, done)["minutes"] == 0
