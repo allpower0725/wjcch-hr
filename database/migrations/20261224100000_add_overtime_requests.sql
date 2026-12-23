@@ -230,7 +230,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
     WHERE c.overtime_case_id IN (SELECT i.case_id FROM item AS i)
     GROUP BY c.overtime_case_id
   ), matched AS (
-    -- The time of each end: its own correction, then that of the shift it joins, then the punch.
+    -- The time of each end: its own correction, else the outer of the punch and the correction of the shift it joins, which
+    -- may only give the shift's own time.
     SELECT i.*, o.in_at AS own_in, o.out_at AS own_out, o.in_case, o.out_case, f.in_at AS shift_in, f.out_at AS shift_out,
       CASE WHEN u.n = 0 OR u.first_min >= i.stay_end THEN NULL
         WHEN u.n = 1 AND u.first_min > i.stay_start AND u.first_min >= i.middle THEN NULL
@@ -266,8 +267,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
       WHERE r.punched_at >= i.opens_at AND r.punched_at < i.closes_at
     ) AS u
   ), timed AS (
-    SELECT m.*, CASE WHEN m.needs_in THEN coalesce(m.own_in, m.shift_in, m.punch_in) END AS in_at,
-      CASE WHEN m.needs_out THEN coalesce(m.own_out, m.shift_out, m.punch_out) END AS out_at
+    SELECT m.*, CASE WHEN m.needs_in THEN coalesce(m.own_in, least(m.shift_in, m.punch_in)) END AS in_at,
+      CASE WHEN m.needs_out THEN coalesce(m.own_out, greatest(m.shift_out, m.punch_out)) END AS out_at
     FROM matched AS m
   ), stated AS (
     SELECT t.*, CASE WHEN t.is_ahead THEN 'upcoming'
@@ -289,8 +290,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $function$
   )
   SELECT m.case_id, m.work_date, jsonb_build_object('state', m.state,
     'minutes', CASE WHEN m.minutes < 5 THEN 0 ELSE m.minutes END,
-    'inAt', m.in_at, 'inCorrected', m.in_at IS NOT NULL AND coalesce(m.own_in, m.shift_in) IS NOT NULL,
-    'outAt', m.out_at, 'outCorrected', m.out_at IS NOT NULL AND coalesce(m.own_out, m.shift_out) IS NOT NULL,
+    'inAt', m.in_at, 'inCorrected', coalesce(m.in_at = coalesce(m.own_in, m.shift_in), false),
+    'outAt', m.out_at, 'outCorrected', coalesce(m.out_at = coalesce(m.own_out, m.shift_out), false),
     -- Time spent beyond what was approved, from 5 minutes on, at the outer ends of the stretch only.
     'earlyMinutes', CASE WHEN m.state = 'counted' AND m.starts_at = m.stay_start
       AND m.in_at <= m.starts_at - interval '5 minutes' THEN extract(epoch FROM m.starts_at - m.in_at)::integer / 60

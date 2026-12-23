@@ -237,6 +237,34 @@ def test_approved_corrections_come_first(isolated_db):
     assert own["apply"] == []
 
 
+def test_correcting_the_shift_keeps_the_overtime_punched(isolated_db):
+    """A shift takes punches from 2 hours before to 4 hours after it, so one at the far end of overtime leaves it without;
+    correcting the shift to its own time must not take away the overtime that punch proves."""
+    conn = isolated_db
+    ward = Ward(conn)
+    after, before = ward.person(), ward.person()
+    for person, *punches in ((after, (7, 55), (21, 3)), (before, (5, 55), (17, 3))):
+        ward.day_shift(person, PAST)
+        for hour, minute in punches:
+            ward.punch(person, at(PAST, hour, minute))
+    late = overtime(conn, after, at(PAST, 17), at(PAST, 21))
+    early = overtime(conn, before, at(PAST, 6), at(PAST, 8))
+    assert counted(result_of(conn, after, late)) == ("counted", 240, [])
+    assert counted(result_of(conn, before, early)) == ("counted", 120, [])
+    shift_fix(conn, after, PAST, at(PAST, 8), at(PAST, 17), out_at=at(PAST, 17))
+    shift_fix(conn, before, PAST, at(PAST, 8), at(PAST, 17), in_at=at(PAST, 8))
+    late, early = result_of(conn, after, late), result_of(conn, before, early)
+    assert (counted(late), when(late["outAt"]), late["outCorrected"]) == (("counted", 240, []), at(PAST, 21, 3), False)
+    assert (counted(early), when(early["inAt"]), early["inCorrected"]) == (("counted", 120, []), at(PAST, 5, 55), False)
+    # The overtime's own correction still comes before the punch.
+    other = overtime(conn, after, at(PAST - DAY, 17), at(PAST - DAY, 21))
+    ward.day_shift(after, PAST - DAY)
+    ward.punch(after, at(PAST - DAY, 21, 3))
+    overtime_fix(conn, after, other, out_at=at(PAST - DAY, 20))
+    own = result_of(conn, after, other)
+    assert (own["minutes"], own["outCorrected"]) == (180, True)
+
+
 def five(moment):
     """The last full five minutes."""
     return moment - timedelta(minutes=moment.minute % 5)
