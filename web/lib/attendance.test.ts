@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue,
+import { clock, dayActions, dayBadges, dayIssues, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone, hasIssue, overtimeDay,
   correctableOvertime, isRostered, overtimeMinutes,
   initialAttendanceDate, monthEnd, monthLabel, shiftName, shiftPoints, shiftTimes, summarize, validAttendanceMonth, withLongLeaves, type AttendanceDay, type AttendanceOvertime,
   type AttendanceShift, type ShiftBreak } from "./attendance"
@@ -142,13 +142,31 @@ test("overtime is not offered for a past day whose shift was left within 5 minut
   const left = (out: string, more: Partial<AttendanceShift> = {}, today = "2026-12-23", exempt = false, account = true) => dayActions({ date: "2026-12-18",
     shift: work({ segments: [{ start: at("08:00:00"), end: at("12:00:00") }, { start: at("13:00:00"), end: at("17:00:00") }], start: at("08:00:00"), end: at("17:00:00"), ...more }),
     punches: [{ at: at("07:32:54"), role: "in" }, { at: at(out), role: "out" }] }, today, exempt, account).overtime
-  const none = "下班後未滿 5 分鐘，沒有可申請的加班。"
+  const none = "提早上班未滿 30 分鐘、下班後未滿 5 分鐘，沒有可申請的加班。"
   assert.deepEqual(["16:55:59", "16:56:00", "17:03:01", "17:04:59", "17:05:00"].map((out) => left(out)), [null, none, none, none, null])
   // Not on the day itself, for staff who do not punch, or where an approved 補打卡 is later.
   assert.equal(left("17:03:01", {}, "2026-12-18"), null)
   assert.equal(left("17:03:01", {}, "2026-12-23", true), null)
   assert.equal(left("17:03:01", { out: { state: "ok", at: at("19:00:00"), corrected: true } }), null)
   assert.equal(left("17:03:01", {}, "2026-12-26"), "只能補申請 7 天內的加班。")
+})
+
+test("overtime before a shift is offered from 30 minutes on, on the day it began", () => {
+  const target = (date: string, start: string, end: string, into: string, out: string): AttendanceDay => ({ date,
+    shift: work({ segments: [{ start: start + "+08:00", end: end + "+08:00" }], start: start + "+08:00", end: end + "+08:00" }),
+    punches: [{ at: into + "+08:00", role: "in" }, { at: out + "+08:00", role: "out" }] })
+  const overtime = (item: AttendanceDay, today = "2026-12-23") => dayActions(item, today, false, true).overtime
+  const morning = (into: string) => target("2026-12-18", "2026-12-18T08:00:00", "2026-12-18T17:00:00", `2026-12-18T${into}`, "2026-12-18T17:03:00")
+  assert.equal(overtime(morning("07:30:59")), null)
+  assert.equal(overtime(morning("07:31:00")), "提早上班未滿 30 分鐘、下班後未滿 5 分鐘，沒有可申請的加班。")
+  assert.equal(overtimeDay(morning("06:30:00"), "2026-12-23"), "2026-12-18")
+  const night = (out: string) => target("2026-12-18", "2026-12-18T00:00:00", "2026-12-18T08:00:00", "2026-12-17T22:28:00", `2026-12-18T${out}`)
+  assert.equal(overtime(night("08:02:00")), null)
+  assert.equal(overtimeDay(night("08:02:00"), "2026-12-23"), "2026-12-17")
+  assert.equal(overtime(night("08:02:00"), "2026-12-25"), "只能補申請 7 天內的加班。")
+  // With overtime after the shift too, or on the day itself, the form opens on the day of the shift.
+  assert.equal(overtimeDay(night("09:30:00"), "2026-12-23"), "2026-12-18")
+  assert.equal(overtimeDay(night("08:02:00"), "2026-12-18"), "2026-12-18")
 })
 
 test("overtime opens from 7 days back on, on any day of an effective roster but 長假", () => {

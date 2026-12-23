@@ -251,6 +251,7 @@ export function defaultOvertimeStart(days: OvertimeDay[], date: string) {
 }
 
 const step = 5 * 60_000
+const taipeiTime = (at: number) => taipeiStamp(new Date(at).toISOString()).slice(11, 16)
 /** A punch to the minute, as its seconds do not count. */
 const punchMinute = (at: string) => Math.floor(Date.parse(at) / 60_000) * 60_000
 /** The 5 minutes a punch in starts and a punch out completes: 18:45 to 18:49 both give 18:45. */
@@ -259,16 +260,24 @@ const stepOut = (at: string) => Math.floor(punchMinute(at) / step) * step
 
 /**
  * The times the form opens with on a day: from the end of its shift to the last punch after it, or on a day off from its
- * first punch to its last, in full 5 minutes between the punches. An end is empty when no punch gives it.
+ * first punch to its last, in full 5 minutes between the punches; or when that is longer, the overtime before a shift, from
+ * its first punch to its start. An end is empty when no punch gives it.
  */
 export function defaultOvertimeTimes(days: OvertimeDay[], date: string): Pick<OvertimeForm, "start" | "end"> {
-  const punchedOn = (on: string) => days.find((day) => day.date === on)?.punches ?? []
-  const time = (at: number) => taipeiStamp(new Date(at).toISOString()).slice(11, 16)
   const own = days.find((day) => day.date === date)
   if (own?.kind === "off" && own.punches && own.punches.length > 1) {
     const [first, last] = [stepIn(own.punches[0]), stepOut(own.punches.at(-1)!)]
-    if (last > first) return { start: time(first), end: time(last) }
+    if (last > first) return { start: taipeiTime(first), end: taipeiTime(last) }
   }
+  const after = overtimeAfter(days, date)
+  const before = overtimeBefore(days, date)
+  const { startsAt, endsAt } = overtimeEnd(date, after.start || "00:00", after.end || after.start || "00:00")
+  const length = after.end ? Date.parse(endsAt) - Date.parse(startsAt) : 0
+  return before?.whole && before.to - before.from > length ? { start: taipeiTime(before.from), end: taipeiTime(before.to) } : after
+}
+
+/** From the end of the shift that ends on the day to the last punch after it. */
+function overtimeAfter(days: OvertimeDay[], date: string): Pick<OvertimeForm, "start" | "end"> {
   const start = defaultOvertimeStart(days, date)
   if (!start) return { start, end: "" }
   const from = Date.parse(`${date}T${start}:00+08:00`)
@@ -277,9 +286,35 @@ export function defaultOvertimeTimes(days: OvertimeDay[], date: string): Pick<Ov
     const end = days.find((day) => day.date === value && day.kind === "work")?.segments?.at(-1)?.end
     return end !== undefined && Date.parse(end) === from
   })
-  const last = on && punchedOn(on).at(-1)
+  const last = on && days.find((day) => day.date === on)?.punches?.at(-1)
   const to = last ? stepOut(last) : from
-  return { start, end: to > from && to - from < 24 * 60 * 60_000 ? time(to) : "" }
+  return { start, end: to > from && to - from < 24 * 60 * 60_000 ? taipeiTime(to) : "" }
+}
+
+/** Coming in this long before a shift may be overtime; many come in up to half an hour early without any. */
+const earliness = 30 * 60_000
+/** The full 5 minutes from which overtime before a shift can count, when its first punch is 30 minutes or more before it. */
+export function cameEarly(start: string | undefined, first: string | undefined) {
+  return start !== undefined && first !== undefined && Date.parse(start) - punchMinute(first) >= earliness
+    ? new Date(stepIn(first)).toISOString() : undefined
+}
+
+/**
+ * The overtime before a shift that began on the day: the day's own shift, or the next day's when it was punched before
+ * midnight. whole: nothing was punched in between but coming in for the shift
+ * itself, so it ran to the start of the shift.
+ */
+function overtimeBefore(days: OvertimeDay[], date: string) {
+  for (const on of [date, offsetDate(date, 1)]) {
+    const day = days.find((item) => item.date === on && item.kind === "work")
+    const start = day?.segments?.[0]?.start
+    const punches = day?.punches ?? []
+    const from = cameEarly(start, punches[0])
+    if (!start || !from || overtimeDate(from) !== date) continue
+    const to = Date.parse(start)
+    const again = punches.some((at) => punchMinute(at) >= punchMinute(punches[0]) + step && punchMinute(at) <= to - earliness)
+    return { on, from: Date.parse(from), to, first: punches[0], whole: !again && to % step === 0 }
+  }
 }
 
 /**
@@ -296,6 +331,12 @@ export function withPunches(days: OvertimeDay[], months: (Pick<MyAttendance, "mo
   })
 }
 
+/** 次日班打卡 22:28, for overtime before a shift that starts after midnight. */
+function nextShiftNote(days: OvertimeDay[], date: string) {
+  const before = overtimeBefore(days, date)
+  return before && before.on !== date ? `次日班打卡 ${clock(before.first, date)}` : undefined
+}
+
 /** 打卡 07:55–18:47; nothing on a day off without punches. Today is not over, so what is missing is not mentioned. */
 function punchNote({ date, kind, punches }: OvertimeDay, today: string) {
   if (!punches) return
@@ -304,15 +345,16 @@ function punchNote({ date, kind, punches }: OvertimeDay, today: string) {
   return first === last ? `${date < today ? "僅打卡" : "打卡"} ${first}` : `打卡 ${first}–${last}`
 }
 
-export const leftOnTimeText = "下班後未滿 5 分鐘，沒有可申請的加班。"
+export const leftOnTimeText = "提早上班未滿 30 分鐘、下班後未滿 5 分鐘，沒有可申請的加班。"
 /** The last punch is less than 5 minutes from the end of the shift, so no overtime followed it. */
 export const leftOnTime = (end: string | undefined, last: string | undefined) =>
   end !== undefined && last !== undefined && Math.abs(punchMinute(last) - Date.parse(end)) < step
 
-/** A past day whose shift, or the one before it on a day without a roster, was left on time. */
-function endedOnTime(date: string, { today, days }: Pick<OvertimeMonth, "today" | "days">) {
+/** A past day whose shift, or the one before it on a day without a roster, was left on time, without overtime before one. */
+function withoutOvertime(date: string, { today, days }: Pick<OvertimeMonth, "today" | "days">) {
   const shift = [date, offsetDate(date, -1)].map((on) => days.find((day) => day.date === on)).find(Boolean)
   return date < today && shift?.kind === "work" && leftOnTime(shift.segments?.at(-1)?.end, shift.punches?.at(-1))
+    && !overtimeBefore(days, date)
 }
 
 /** The first day overtime can be asked for afterwards: 7 days before today. */
@@ -339,14 +381,14 @@ export function overtimeDates({ today, exempt, days }: Pick<OvertimeMonth, "toda
 
 /**
  * The days the form offers, those before today apart from the rest, each with its shift and its punches so far. A past day
- * whose shift was left on time is not listed.
+ * whose shift was left on time is not listed, unless overtime before a shift began on it.
  */
 export function overtimeDateGroups(month: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
   const { today, days } = month
-  const items = overtimeDates(month).filter((value) => !endedOnTime(value, month)).map((value) => {
+  const items = overtimeDates(month).filter((value) => !withoutOvertime(value, month)).map((value) => {
     const day = days.find((item) => item.date === value)
     return { value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班",
-      note: day && punchNote(day, today) }
+      note: [day && punchNote(day, today), nextShiftNote(days, value)].filter(Boolean).join("、") || undefined }
   })
   return [
     { label: "補申請（近 7 天）", items: items.filter(({ value }) => value < today) },
@@ -368,7 +410,7 @@ export function compensationSplit({ compMinutes, payMinutes }: Pick<OvertimeMont
 
 /** Why overtime cannot be asked for on a day, or undefined when it is one of the days listed. */
 export function overtimeDateProblem(date: string, { today, exempt, days }: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
-  if (overtimeDates({ today, exempt, days }).includes(date)) return endedOnTime(date, { today, days }) ? leftOnTimeText : undefined
+  if (overtimeDates({ today, exempt, days }).includes(date)) return withoutOvertime(date, { today, days }) ? leftOnTimeText : undefined
   if (date < overtimeWindow(today)) return "只能補申請 7 天內的加班。"
   if (exempt && date > today) return "免打卡人員請在加班結束後申請。"
   if (date > overtimeLast(today)) return overtimeLastText

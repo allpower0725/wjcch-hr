@@ -1,6 +1,6 @@
 import { formatLeaveHours, leaveTypeLabels, type LeaveType } from "./leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "./long-leave"
-import { leftOnTime, leftOnTimeText, overtimeLast, overtimeLastText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
+import { cameEarly, leftOnTime, leftOnTimeText, overtimeDate, overtimeLast, overtimeLastText, overtimeWindow, type Compensation, type OvertimeResult } from "./overtime"
 import { offsetDate } from "./roster-calendar"
 
 /** What the database decided about one end of a shift. */
@@ -338,6 +338,16 @@ export function dayPunches({ shift, punches }: AttendanceDay) {
   return [...punches.map((punch) => punch.at), ...corrected].sort((first, second) => Date.parse(first) - Date.parse(second))
 }
 
+const earlyFrom = (day: AttendanceDay) => cameEarly(day.shift?.segments?.[0]?.start, dayPunches(day)[0])
+const pastOnTime = (day: AttendanceDay, today: string) =>
+  day.date < today && day.shift?.kind === "work" && leftOnTime(day.shift.segments?.at(-1)?.end, dayPunches(day).at(-1))
+
+/** The day 加班申請 opens on: the day itself, or the day before when its only overtime began then, before a shift from midnight. */
+export function overtimeDay(day: AttendanceDay, today: string) {
+  const early = pastOnTime(day, today) ? earlyFrom(day) : undefined
+  return early ? overtimeDate(early) : day.date
+}
+
 /** Whether the days of a month come from an effective roster; one without says nothing of any day. */
 export const isRostered = (days: AttendanceDay[]) => days.some(({ shift }) => shift)
 
@@ -359,8 +369,8 @@ function leaveStart(today: string) {
  * late clock-in as soon as it shows, for other problems once the shift, or its part before a break, has closed and synced,
  * and for a day with a correction being approved, where the 補打卡 page shows the case and the other ends; never for a
  * shift on leave throughout. Leave on a work day of an effective roster from 7 days back on. Overtime on any day of one but
- * 長假, from 7 days back to the end of next month, but for a past day whose shift was left on time; staff who need not punch
- * ask for it afterwards. rostered: the month has an effective roster, in which a day left blank is a day off.
+ * 長假, from 7 days back to the end of next month, but for a past day whose shift was neither left late nor come to early;
+ * staff who need not punch ask for it afterwards. rostered: the month has an effective roster, in which a day left blank is a day off.
  */
 export function dayActions(day: AttendanceDay, today: string, exempt: boolean, hasAccount: boolean,
   rostered = isRostered([day])): Record<AttendanceAction, string | null> {
@@ -390,8 +400,8 @@ export function dayActions(day: AttendanceDay, today: string, exempt: boolean, h
       : !rostered ? "這個月的班表尚未生效。"
         : exempt && day.date > today ? "免打卡人員請在加班結束後申請。"
           : day.date > overtimeLast(today) ? overtimeLastText
-            : !exempt && hasAccount && day.date < today && shift?.kind === "work" && leftOnTime(shift.segments?.at(-1)?.end, dayPunches(day).at(-1))
-              ? leftOnTimeText : null
+            : exempt || !hasAccount || !pastOnTime(day, today) ? null
+              : !earlyFrom(day) ? leftOnTimeText : overtimeDay(day, today) < overtimeWindow(today) ? "只能補申請 7 天內的加班。" : null
   return { correction, leave, overtime }
 }
 

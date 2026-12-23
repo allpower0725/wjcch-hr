@@ -127,6 +127,32 @@ test("fills in the full 5 minutes the punches of the day cover", () => {
   assert.deepEqual(defaultOvertimeTimes([night, day("2026-12-22", "off", "休假")], "2026-12-22"), { start: "06:00", end: "08:05" })
 })
 
+test("offers the overtime before a shift from 30 minutes on", () => {
+  const work = (...times: string[]) => punched(day("2026-12-21", "work", "A", [["2026-12-21T08:00", "2026-12-21T12:00"], ["2026-12-21T13:00", "2026-12-21T17:00"]]), ...times.map((time) => `2026-12-21T${time}`))
+  const offered = (days: OvertimeDay[], today = "2026-12-23") => overtimeDateGroups({ today, exempt: false, days }).flatMap((group) => group.items.map((item) => item.value))
+  assert.deepEqual(["07:30:59", "07:31:00"].map((time) => offered([work(time, "17:03:00")]).length), [1, 0])
+  const times = (...punches: string[]) => defaultOvertimeTimes([work(...punches)], "2026-12-21")
+  assert.deepEqual(times("06:32:10", "17:03:00"), { start: "06:35", end: "08:00" })
+  assert.deepEqual(times("06:30:59", "06:31:20", "17:03:00"), { start: "06:30", end: "08:00" })
+  // With overtime on both sides, the longer of the two.
+  assert.deepEqual(times("06:32:10", "17:06:00"), { start: "06:35", end: "08:00" })
+  assert.deepEqual(times("06:32:10", "18:47:00"), { start: "17:00", end: "18:45" })
+  // Punched in once more for the shift itself.
+  assert.deepEqual(times("06:32:10", "07:55:00", "17:03:00"), { start: "06:35", end: "08:00" })
+  // Punched again well before the shift: when that overtime ended is not known, so nothing is filled in for it.
+  assert.deepEqual(times("06:32:10", "07:20:00", "17:03:00"), { start: "17:00", end: "" })
+  assert.deepEqual(offered([work("06:32:10", "07:20:00", "17:03:00")]), ["2026-12-21"])
+})
+
+test("offers the overtime before a shift from midnight on the day it began", () => {
+  const night = (date: string, into: string, out: string) => punched(day(date, "work", "N", [[`${date}T00:00`, `${date}T08:00`]]), into, out)
+  const days = [punched(day("2026-12-17", "off", "休假")), night("2026-12-18", "2026-12-17T22:28:00", "2026-12-18T08:02:00"),
+    night("2026-12-19", "2026-12-18T23:50:00", "2026-12-19T08:02:00")]
+  const [late] = overtimeDateGroups({ today: "2026-12-23", exempt: false, days })
+  assert.deepEqual(late.items.map((item) => [item.value, item.note]), [["2026-12-17", "次日班打卡 22:28"]])
+  assert.deepEqual(defaultOvertimeTimes(days, "2026-12-17"), { start: "22:30", end: "00:00" })
+})
+
 test("fills in both ends on a day off from its own punches", () => {
   const off = day("2026-12-19", "off", "休假")
   const times = (...punches: string[]) => defaultOvertimeTimes([punched(off, ...punches)], "2026-12-19")
@@ -166,7 +192,7 @@ test("leaves out the past days whose shift was left within 5 minutes of its end"
   // A link to a day that is left out says why.
   const problem = (out: string) => overtimeDateProblem("2026-12-21", { today: "2026-12-23", exempt: false,
     days: [punched(work("2026-12-21"), "2026-12-21T07:55:00", `2026-12-21T${out}`)] })
-  assert.equal(problem("16:34:59"), "下班後未滿 5 分鐘，沒有可申請的加班。")
+  assert.equal(problem("16:34:59"), "提早上班未滿 30 分鐘、下班後未滿 5 分鐘，沒有可申請的加班。")
   assert.equal(problem("16:35:00"), undefined)
   // A day without a roster is only there to follow the shift before it.
   const night = (out: string) => punched(day("2026-12-21", "work", "N", [["2026-12-21T22:00", "2026-12-22T06:00"]]), "2026-12-21T21:50:00", `2026-12-22T${out}`)

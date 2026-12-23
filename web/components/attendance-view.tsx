@@ -7,7 +7,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, Timer, X,
   type LucideProps } from "lucide-react"
 import { clock, correctableOvertime, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
-  initialAttendanceDate, isRostered, monthEnd, monthLabel, overtimeMinutes, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
+  initialAttendanceDate, isRostered, monthEnd, monthLabel, overtimeDay, overtimeMinutes, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
   type AttendanceEndpoint, type AttendanceOvertime, type CalendarMark, type MyAttendance, type ShiftLeave } from "../lib/attendance"
 import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
 import { compensationLabels, formatMinutes, resultText } from "../lib/overtime"
@@ -249,7 +249,7 @@ function DayDetails({ ref, day, today, exempt, hasAccount, own, overtime, roster
           {actions.map(({ action, label, icon: Sign, page }) => {
             const correcting = action === "correction" && overtimeCase
             const reason = correcting ? null : blocked[action]
-            const href = correcting ? `${page}?month=${date.slice(0, 7)}&overtime=${overtimeCase}` : `${page}?date=${date}`
+            const href = correcting ? `${page}?month=${date.slice(0, 7)}&overtime=${overtimeCase}` : `${page}?date=${action === "overtime" && !exempt ? overtimeDay(day, today) : date}`
             const content = <><Sign size={18} aria-hidden="true" /><span>{label}</span></>
             return (
               <li key={action}>
