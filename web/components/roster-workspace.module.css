@@ -223,6 +223,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.optionNote {
+  display: block;
+  color: var(--blue-hover);
+  font-weight: 650;
+}
+
 .optionGroup {
   padding: 0.5rem 0.75rem 0.125rem;
   color: var(--blue-hover);

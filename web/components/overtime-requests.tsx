@@ -14,7 +14,7 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { clock, dayLabel, monthLabel } from "../lib/attendance"
 import type { OvertimeAttention } from "../lib/attention-items"
 import {
-  compensationLabels, compensationSplit, defaultOvertimeStart, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateGroups, overtimeDateProblem, overtimeEnd, overtimePeriod,
+  compensationLabels, compensationSplit, defaultOvertimeTimes, formatMinutes, isOvertimeTime, newOvertimeForm, overtimeDate, overtimeDateGroups, overtimeDateProblem, overtimeEnd, overtimePeriod,
   overtimeProblems, overtimeReasonLimit, overtimeShiftLabel, resultText, type Compensation, type OvertimeApplication, type OvertimeCase,
   type OvertimeDay, type OvertimeFailure, type OvertimeForm, type OvertimeMonth, type OvertimePost, type OvertimeQuote, type OvertimeRoute,
 } from "../lib/overtime"
@@ -311,6 +311,7 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
   const day = days.find((item) => item.date === values.date)
   // A day without a roster is offered for overtime that follows the shift of the day before.
   const before = day || !values.date ? undefined : days.find((item) => item.date === offsetDate(values.date!, -1))
+  const note = offered.flatMap((group) => group.items).find((item) => item.value === values.date)?.note
   // A returned request keeps its day, which may no longer be among those a new one can take.
   const kept = previous && initial.date ? [{ value: initial.date, label: dayLabel(initial.date) }] : undefined
   const problems = overtimeProblems(values)
@@ -354,11 +355,12 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
     setError("")
   }
 
-  // A start still as the last day set it follows the shift of the new day.
+  // A time still as the last day set it follows the shift and the punches of the new day.
   function chooseDate(next: string | null) {
     if (!next) return
-    const untouched = values.start === (values.date ? defaultOvertimeStart(days, values.date) : "")
-    change({ date: next, ...(untouched && { start: defaultOvertimeStart(days, next) }) }, "date")
+    const set = values.date ? defaultOvertimeTimes(days, values.date) : { start: "", end: "" }
+    const times = defaultOvertimeTimes(days, next)
+    change({ date: next, ...(values.start === set.start && { start: times.start }), ...(values.end === set.end && { end: times.end }) }, "date")
   }
 
   function chooseTime(field: "start" | "end", value: string) {
@@ -406,7 +408,7 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
           <FieldLabel className={panel.label}>加班日期{star}</FieldLabel>
           <Choice label="加班日期" items={kept} groups={kept ? undefined : offered} value={values.date} className={styles.date}
             placeholder={kept || offered.length ? "請選擇日期" : "目前沒有已生效的班表"} onChange={chooseDate} />
-          {day ? <p className={styles.shift}>{overtimeShiftLabel(day)}</p>
+          {day ? <p className={styles.shift}>{[overtimeShiftLabel(day), note].filter(Boolean).join(" · ")}</p>
             : before && <p className={styles.shift}>接 {dayLabel(before.date)}{overtimeShiftLabel(before)}</p>}
           <Problem text={shown("date")} />
         </Field>

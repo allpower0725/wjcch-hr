@@ -1,4 +1,4 @@
-import { clock, dayLabel, type Tone } from "./attendance"
+import { clock, dayLabel, type MyAttendance, type MyAttendanceResult, type Tone } from "./attendance"
 import { taipeiStamp } from "./leave-request"
 import { trimCorrectionReason, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
@@ -50,7 +50,8 @@ export type OvertimeUsage = {
 
 /** The roster of a day overtime can be asked for. */
 export type OvertimeShift = { kind: "work" | "off"; name: string | null; segments: { start: string; end: string }[] | null }
-export type OvertimeDay = OvertimeShift & { date: string }
+/** punches: the times punched that day, in order; left out where they are not known. */
+export type OvertimeDay = OvertimeShift & { date: string; punches?: string[] }
 
 /** One of the employee's requests in the month, newest first; an approved one has its result. */
 export type OvertimeApplication = {
@@ -249,6 +250,53 @@ export function defaultOvertimeStart(days: OvertimeDay[], date: string) {
   return ""
 }
 
+const step = 5 * 60_000
+/** The 5 minutes nearest to a punch, whose seconds do not count. */
+const nearestStep = (at: string) => Math.round(Math.floor(Date.parse(at) / 60_000) * 60_000 / step) * step
+
+/**
+ * The times the form opens with on a day: from the end of its shift to the last punch after it, or on a day off from its
+ * first punch to its last, each to the nearest 5 minutes. An end is empty when no punch gives it.
+ */
+export function defaultOvertimeTimes(days: OvertimeDay[], date: string): Pick<OvertimeForm, "start" | "end"> {
+  const punchedOn = (on: string) => days.find((day) => day.date === on)?.punches ?? []
+  const time = (at: number) => taipeiStamp(new Date(at).toISOString()).slice(11, 16)
+  const own = days.find((day) => day.date === date)
+  if (own?.kind === "off" && own.punches && own.punches.length > 1) {
+    const [first, last] = [nearestStep(own.punches[0]), nearestStep(own.punches.at(-1)!)]
+    if (last > first) return { start: time(first), end: time(last) }
+  }
+  const start = defaultOvertimeStart(days, date)
+  if (!start) return { start, end: "" }
+  const from = Date.parse(`${date}T${start}:00+08:00`)
+  // The shift that ends then is the day's own or the one before, which keeps the punches after it.
+  const on = [date, offsetDate(date, -1)].find((value) => {
+    const end = days.find((day) => day.date === value && day.kind === "work")?.segments?.at(-1)?.end
+    return end !== undefined && Date.parse(end) === from
+  })
+  const last = on && punchedOn(on).at(-1)
+  const to = last ? nearestStep(last) : from
+  return { start, end: to > from && to - from < 24 * 60 * 60_000 ? time(to) : "" }
+}
+
+/** The days up to today with the punches of the attendance months read; without them for staff who do not punch. */
+export function withPunches(days: OvertimeDay[], months: (Pick<MyAttendance, "month" | "hasAccount" | "exempt" | "days"> | Exclude<MyAttendanceResult, MyAttendance>)[],
+  today: string): OvertimeDay[] {
+  return days.map((day) => {
+    const read = months.find((month) => "days" in month && month.month === day.date.slice(0, 7))
+    if (!read || !("days" in read) || read.exempt || !read.hasAccount || day.date > today) return day
+    return { ...day, punches: read.days.find((item) => item.date === day.date)?.punches.map((punch) => punch.at) ?? [] }
+  })
+}
+
+/** 打卡 07:55–18:47, for a day before today; nothing on a day off without punches. */
+function punchNote({ date, kind, punches }: OvertimeDay) {
+  if (!punches) return
+  const [first, last] = [punches[0], punches.at(-1)].map((at) => at && clock(at, date))
+  if (!first) return kind === "work" ? "沒有打卡" : undefined
+  return first === last ? `僅打卡 ${first}` : `打卡 ${first}–${last}`
+}
+
 /** The first day overtime can be asked for afterwards: 7 days before today. */
 export const overtimeWindow = (today: string) => offsetDate(today, -7)
 
@@ -271,12 +319,13 @@ export function overtimeDates({ today, exempt, days }: Pick<OvertimeMonth, "toda
   })
 }
 
-/** The days the form offers, those before today apart from the rest, each with its shift. */
+/** The days the form offers, those before today apart from the rest and with their punches, each with its shift. */
 export function overtimeDateGroups(month: Pick<OvertimeMonth, "today" | "exempt" | "days">) {
   const { today, days } = month
   const items = overtimeDates(month).map((value) => {
     const day = days.find((item) => item.date === value)
-    return { value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班" }
+    return { value, label: `${dayLabel(value)}${value === today ? "今天" : ""}`, detail: day ? shiftSpan(day) : "接前一天的班",
+      note: day && value < today ? punchNote(day) : undefined }
   })
   return [
     { label: "補申請（近 7 天）", items: items.filter(({ value }) => value < today) },
@@ -321,9 +370,9 @@ export type OvertimeForm = {
 }
 export type OvertimeProblems = Partial<Record<keyof OvertimeForm, string>>
 
-/** The form of a new request: 補休 unless 加班費 is chosen, from the end of the day's shift. */
+/** The form of a new request: 補休 unless 加班費 is chosen, with the times defaultOvertimeTimes gives for the day. */
 export const newOvertimeForm = (days: OvertimeDay[], date?: string): OvertimeForm => ({
-  date: date ?? null, start: date ? defaultOvertimeStart(days, date) : "", end: "", compensation: "comp_leave", reason: "",
+  date: date ?? null, ...(date ? defaultOvertimeTimes(days, date) : { start: "", end: "" }), compensation: "comp_leave", reason: "",
 })
 
 const timeOfDay = /^(?:[01][0-9]|2[0-3]):[0-5][05]$/

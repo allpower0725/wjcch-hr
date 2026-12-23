@@ -100,7 +100,6 @@ export type MyAttendance = {
   /** The employee's approved 長假 in the month. */
   longLeaves?: LongLeave[]
   overtime?: AttendanceOvertime[]
-  /** The first day overtime can be asked for. */
 }
 
 /** The month's days with 長假 marked on those without a work shift, adding the days that had nothing to show. */

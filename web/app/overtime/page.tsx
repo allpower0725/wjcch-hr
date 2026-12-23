@@ -12,10 +12,11 @@ import { NewOvertime, OvertimeCaseActions, OvertimeRequests } from "../../compon
 import { PortalEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { dayLabel, validAttendanceMonth } from "../../lib/attendance"
+import { readMyAttendance } from "../../lib/attendance-db"
 import { readAttentionItems } from "../../lib/attention-items-db"
 import { overtimeFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
-import { overtimeDate, type OvertimeCase, type OvertimeFailure, type OvertimeMonth, type OvertimeRequest, type OvertimeRoute } from "../../lib/overtime"
+import { overtimeDate, overtimeWindow, withPunches, type OvertimeCase, type OvertimeFailure, type OvertimeMonth, type OvertimeRequest, type OvertimeRoute } from "../../lib/overtime"
 import { overtimeRequests } from "../../lib/overtime-db"
 import { correctionStatusLabels, correctionStatusTones } from "../../lib/punch-correction"
 import { approvalCaseId } from "../../lib/roster-approval"
@@ -95,10 +96,15 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   const dateMonth = date?.slice(0, 7)
   const month = dateMonth && (dateMonth < offsetMonth(thisMonth, -12) || dateMonth > offsetMonth(thisMonth, 1)) ? thisMonth
     : dateMonth ?? requestedMonth ?? thisMonth
-  const [data, route, attention] = await Promise.all([
+  // The punches of the days that can still be asked for afterwards, from last month too in its first week. Without them the
+  // form opens as it would for a day to come.
+  const today = taipeiDate()
+  const punchMonths = [...new Set([overtimeWindow(today), today].map((day) => day.slice(0, 7)))]
+  const [data, route, attention, ...punched] = await Promise.all([
     read<OvertimeMonth>(mode, { action: "overtimes", month }),
     read<OvertimeRoute>(mode, { action: "overtimeRoute" }),
     readAttentionItems(mode, "overtime"),
+    ...punchMonths.map((item) => readMyAttendance(mode, item)),
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={overtimeFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
@@ -106,7 +112,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
 
   const key = `${month}-${date ?? ""}`
   return shell("/", "返回工作台", <OvertimeRequests key={key} data={data} attention={attention} date={date} />,
-    <NewOvertime key={key} data={data} route={route} date={date} />)
+    <NewOvertime key={key} data={{ ...data, days: withPunches(data.days, punched, today) }} route={route} date={date} />)
 }
 
 function OvertimeDetail({ detail, data, route }: { detail: OvertimeCase; data?: OvertimeMonth; route: OvertimeRoute | OvertimeFailure }) {

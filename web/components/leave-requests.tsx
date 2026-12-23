@@ -716,11 +716,11 @@ function Moment({ id, label, problem, days, date, dayPlaceholder, times, time, o
   )
 }
 
-type ChoiceItem = { value: string; label: string; detail?: string }
+type ChoiceItem = { value: string; label: string; detail?: string; note?: string }
 
 /**
  * A single choice from a list or from named groups, as a sheet on small touch screens; without choices it explains why in
- * its placeholder. detail: what a choice comes with, beside it in the list.
+ * its placeholder. detail and note: what a choice comes with, beside it in the list, the note on a line of its own.
  */
 export function Choice({ label, items: list = [], groups, value, placeholder, className, required = true, onChange }: {
   label: string
@@ -736,7 +736,7 @@ export function Choice({ label, items: list = [], groups, value, placeholder, cl
   const option = (item: ChoiceItem) => (
     <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
       <span className={panel.value}>{item.label}</span>
-      {item.detail && <span className={panel.optionDetail}>{item.detail}</span>}
+      {item.detail && <span className={panel.optionDetail}>{item.detail}{item.note && <span className={panel.optionNote}>{item.note}</span>}</span>}
       <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
     </SelectItem>
   )
