@@ -190,6 +190,80 @@ def test_split_shift_stays_split(isolated_db):
     assert counted(result_of(conn, person, overtime(conn, person, at(PAST, 12), at(PAST, 14)))) == ("counted", 120, [])
 
 
+def test_overtime_that_fills_a_long_break_joins_the_parts(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST - DAY)
+    ward = Ward(conn)
+
+    def split(asked, punches):
+        person = ward.person()
+        ward.shift(person, PAST, (at(PAST, 8), at(PAST, 12)), (at(PAST, 17), at(PAST, 21)))
+        for hour, minute in punches:
+            ward.punch(person, at(PAST, hour, minute))
+        return person, [overtime(conn, person, at(PAST, *first), at(PAST, *last)) for first, last in asked]
+
+    def seen(person, cases):
+        day = by_date(attendance(conn, person, PAST, PAST))[PAST]
+        return ends(day), len(day["shift"].get("breaks", [])), [counted(result_of(conn, person, case)) for case in cases]
+
+    whole = (("ok", at(PAST, 7, 55), None), ("ok", at(PAST, 21, 2), None))
+    stayed = [(7, 55), (21, 2)]
+    for asked, punches, minutes in (
+        ([((12, 0), (17, 0))], stayed, [300]),
+        ([((12, 0), (17, 0))], [(7, 55), (17, 0), (21, 2)], [300]),
+        ([((12, 0), (17, 0))], [(7, 55), (12, 1), (16, 58), (21, 2)], [300]),
+        # Up to 30 minutes may be left on either side of the overtime and between two pieces of it.
+        ([((12, 30), (17, 0))], stayed, [270]),
+        ([((12, 30), (16, 30))], stayed, [240]),
+        ([((12, 0), (14, 0)), ((14, 30), (17, 0))], stayed, [120, 150]),
+    ):
+        assert seen(*split(asked, punches)) == (whole, 0, [("counted", n, []) for n in minutes])
+
+    # A longer rest is still punched.
+    for asked in ([((12, 35), (17, 0))], [((12, 0), (16, 25))], [((12, 0), (14, 0)), ((14, 35), (17, 0))]):
+        assert seen(*split(asked, stayed))[1] == 1
+    assert seen(*split([], stayed))[1] == 1
+
+    # Leaving early or forgetting an end stays with the shift; the overtime inside it counts as approved.
+    assert seen(*split([((12, 0), (17, 0))], [(21, 2)])) == (
+        (("missing", None, None), whole[1]), 0, [("counted", 300, [])])
+
+
+def test_only_approved_overtime_fills_a_break(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST - DAY)
+    ward = Ward(conn)
+    person = ward.person()
+    ward.shift(person, PAST, (at(PAST, 8), at(PAST, 12)), (at(PAST, 17), at(PAST, 21)))
+    for hour, minute in ((7, 55), (21, 2)):
+        ward.punch(person, at(PAST, hour, minute))
+    before = attendance(conn, person, PAST, PAST)
+    for status in ("submitted", "returned", "withdrawn"):
+        case = overtime(conn, person, at(PAST, 12), at(PAST, 17), status=status)
+        assert attendance(conn, person, PAST, PAST) == before
+        # Its approver sees what it will come to.
+        assert counted(results(conn, person, PAST, extra=case)[case][1]) == ("counted", 300, [])
+    other = ward.person()
+    overtime(conn, other, at(PAST, 12), at(PAST, 17))
+    assert attendance(conn, person, PAST, PAST) == before
+
+
+def test_leave_beside_overtime_that_fills_a_break(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST - DAY)
+    ward = Ward(conn)
+    for leave, punches, first, last in (((17, 21), [(7, 55), (17, 4)], (7, 55), (17, 4)),
+                                        ((8, 12), [(11, 58), (21, 2)], (11, 58), (21, 2))):
+        person = ward.person()
+        ward.shift(person, PAST, (at(PAST, 8), at(PAST, 12)), (at(PAST, 17), at(PAST, 21)))
+        taken(conn, person, at(PAST, leave[0]), at(PAST, leave[1]))
+        for hour, minute in punches:
+            ward.punch(person, at(PAST, hour, minute))
+        case = overtime(conn, person, at(PAST, 12), at(PAST, 17))
+        assert counted(result_of(conn, person, case)) == ("counted", 300, [])
+        assert shifts_of(conn, person, PAST) == [(("ok", at(PAST, *first), None), ("ok", at(PAST, *last), None))]
+
+
 def test_overtime_in_a_short_break_needs_no_punch_of_its_own(isolated_db):
     conn = isolated_db
     ward = Ward(conn)

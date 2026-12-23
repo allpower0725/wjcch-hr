@@ -259,7 +259,7 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 `20261209210000_add_my_attendance` migration 新增兩個唯讀函式，每次查詢時由已生效班表與原始打卡即時計算出勤，不另存結果。函式都是 `STABLE`，PostgreSQL 不允許其中寫入；不新增或修改資料表、欄位、索引、限制條件、檢視表與觸發器，也不新增、回填、修正或刪除資料。之後的補打卡與請假核准後，加入同一個計算。
 
 - `hr.attendance_shifts(integer, date, date)`：一位員工在起迄日（台北日期）內，每個有已生效班表或打卡的日子。判定規則如下：
-  - 每天的班次取最新生效版本的班表日，從第一段開始到最後一段結束。多段之間相隔不到 3 小時不必打卡；相隔 3 小時以上（`hr.shift_breaks`，2026-12-22 起的班次）時，前段下班與後段上班也要判定，列在班次的 `breaks`，相隔期間的打卡以中點歸給較近的一段。
+  - 每天的班次取最新生效版本的班表日，從第一段開始到最後一段結束。多段之間相隔不到 3 小時不必打卡；相隔 3 小時以上（`hr.shift_breaks`，2026-12-22 起的班次）時，前段下班與後段上班也要判定，列在班次的 `breaks`，相隔期間的打卡以中點歸給較近的一段。已核准的加班填滿的休息不判定（`hr.punched_breaks`）。
   - 班次開始前 2 小時到結束後 4 小時內的打卡屬於該班。相鄰兩班的範圍重疊時（相距不到 6 小時），重疊段的打卡歸給結束或開始時間較近的班次，同一筆打卡最多屬於一班。兩台卡機的打卡一起比對，卡機與 `punch_state` 不影響判定。
   - 時間以分鐘比較，不計秒數，容許 0 分鐘。最早一筆是上班卡，晚於開始時間為遲到；最晚一筆是下班卡，早於結束時間為早退。全部打卡都在開始時間或之前時只有上班卡，都在結束時間或之後時只有下班卡。只有一筆且落在班次中間時，早於班次的一半（第一段開始到最後一段結束的中點）為上班卡，其餘為下班卡，另一端判缺卡。其餘打卡列為其他打卡。
   - 班次結束 30 分鐘前仍進行中：下班卡須在結束時間或之後，沒有打卡的一端為尚未打卡。結束 30 分鐘後判定缺卡，之後 4 小時內打的下班卡仍會計入；員工帳號所在的啟用中卡機若在結束 30 分鐘後還沒回報，缺少的一端顯示同步中；沒有打卡帳號時不判定缺卡。
@@ -349,7 +349,18 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('overtime', 'overtime_correction') GROUP BY 1, 2;
 ```
 
-回復順序：確認沒有加班案件後，先切回不含加班的網頁部署，再執行 `database/tools/rollback-data-initialization.sql`（新的初始化函式會清除加班的資料表，不能留著），最後以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+回復順序：確認沒有加班案件後，先切回不含加班的網頁部署，再執行 `database/tools/rollback-data-initialization.sql`（新的初始化函式會清除加班的資料表，不能留著）與 `database/tools/rollback-filled-breaks.sql`（見下節），最後以 `psql -1` 執行 `database/tools/rollback-overtime.sql`：還原 8 個函式與兩個限制條件，刪除新函式、兩張資料表與 journal 列。已有加班或加班補打卡案件，或相關通知紀錄時會停止執行，需先決定如何處理這些紀錄。
+
+### 兩段班中間的加班
+
+`20261224170000_join_shift_parts_around_overtime` migration 讓填滿兩段班之間的加班把前後兩段連成一段出勤。不改資料表，除 journal 列外不寫入資料。
+
+- 新增 `hr.punched_breaks`：從 `hr.shift_breaks` 找出的休息中，留下扣掉已核准加班後仍有一段空檔超過 30 分鐘的，只有這些要打卡。不開放網頁角色執行。門檻要改時以新的 migration 更新這個函式。
+- 取代 `hr.attendance_shifts` 與 `hr.overtime_results`，各改一處，由 `hr.shift_breaks` 改用 `hr.punched_breaks`。中間沒有已核准加班的班次判定不變。
+
+套用順序：須在 `20261224160000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境兩個被取代函式的內容與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁的說明文字。新舊網頁都能使用。
+
+回復：以 `psql -1` 執行 `database/tools/rollback-filled-breaks.sql`，還原兩個函式，刪除 `hr.punched_breaks` 與 journal 列。已填滿的休息會恢復為要打卡，該件加班在補打卡前認列為 0。
 
 ## 資料初始化
 

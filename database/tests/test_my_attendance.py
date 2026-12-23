@@ -391,7 +391,8 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
         FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
         CROSS JOIN pg_roles AS r
         WHERE n.nspname = 'hr' AND r.rolname = ANY(%s)
-          AND p.proname IN ('attendance_month', 'attendance_shifts', 'my_attendance', 'shift_breaks')
+          AND p.proname IN ('attendance_month', 'attendance_shifts', 'my_attendance', 'punched_breaks',
+            'shift_breaks')
         GROUP BY p.proname, p.provolatile, p.prosecdef, p.proowner ORDER BY p.proname
     """, (list(WEB_ROLES),)).fetchall()
     pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
@@ -399,6 +400,7 @@ def test_my_attendance_follows_the_sign_in(isolated_db):
         ("attendance_month", "s", False, "hr", []),
         ("attendance_shifts", "s", False, "hr", []),
         ("my_attendance", "s", True, "hr", ["hr_web_pilot"] if pilot else []),
+        ("punched_breaks", "s", False, "hr", []),
         ("shift_breaks", "i", False, "hr", []),
     ]
 
