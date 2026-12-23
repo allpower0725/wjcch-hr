@@ -10,7 +10,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 import pytest
 
-from test_employee_maintenance import department, employee, isolated_db, sign_in, token_hash
+from test_email_notifications import due
+from test_employee_maintenance import WEB_ROLES, department, employee, isolated_db, make_admin, sign_in, token_hash
 from test_feature_access import connection
 from test_leave_requests import taken, today
 from test_my_attendance import PAST, TAIPEI, Ward, at, judge_breaks_from, minute_now, when
@@ -931,3 +932,184 @@ def test_return_reject_withdraw(org):
             "submit", "reject"]
     # Turned down and withdrawn corrections change nothing.
     assert result_of(conn, person, done)["minutes"] == 0
+
+
+def month_of(conn, person, day):
+    return conn.execute("SELECT hr.attendance_month(%s, %s)", (person, day.replace(day=1))).fetchone()[0]
+
+
+def test_attendance_month_lists_overtime(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() - 2 * DAY
+    ward.day_shift(person, day)
+    for hour, minute in ((7, 55), (18, 47)):
+        ward.punch(person, at(day, hour, minute))
+    before = month_of(conn, person, day)
+    assert (before["overtime"], before["overtimeFrom"]) == ([], (today() - timedelta(days=365)).isoformat())
+    done = overtime(conn, person, at(day, 17), at(day, 19))
+    waiting = submit(conn, person, at(day, 6), at(day, 7), compensation="pay")["caseId"]
+    overtime(conn, person, at(day, 20), at(day, 21), status="rejected")
+    seen = month_of(conn, person, day)
+    first, second = seen["overtime"]
+    assert (first["caseId"], first["status"], first["date"], when(first["startsAt"]), when(first["endsAt"]),
+            first["minutes"], first["compensation"], first["result"]) == (
+        waiting, "submitted", day.isoformat(), at(day, 6), at(day, 7), 60, "pay", None)
+    assert (second["caseId"], second["status"], second["result"]["minutes"]) == (str(done), "approved", 107)
+    assert set(first) == {"caseId", "status", "date", "startsAt", "endsAt", "minutes", "compensation", "result"}
+    # Nothing else about the month changes.
+    assert {**seen, "overtime": []} == before
+    shown = conn.execute("SELECT hr.unit_attendance(%s, %s)", (org.head, Jsonb(
+        {"view": "person", "employeeId": person, "month": day.strftime("%Y-%m")}))).fetchone()[0]
+    assert shown["attendance"]["overtime"] == seen["overtime"]
+
+
+def attention(conn, person, card):
+    listed = conn.execute("SELECT hr.home_attention_items(%s, NULL, NULL, %s)", (person, card)).fetchone()[0][card]
+    counts = conn.execute("SELECT hr.home_attention_counts(%s, NULL, NULL)", (person,)).fetchone()[0]
+    assert counts[card] == len(listed)
+    return listed
+
+
+def test_attention_for_returned_overtime(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() + 2 * DAY
+    ward.day_shift(person, day)
+    sent = submit(conn, person, at(day, 17), at(day, 19))["caseId"]
+    assert attention(conn, person, "overtime") == []
+    review(conn, org.head, int(sent), "return", 1, "請補充內容")
+    [item] = attention(conn, person, "overtime")
+    assert (item["caseId"], when(item["startsAt"]), when(item["endsAt"]), item["minutes"], item["compensation"],
+            item["reason"]) == (sent, at(day, 17), at(day, 19), 120, "comp_leave", "請補充內容")
+    login = sign_in(conn, person)
+    assert conn.execute("SELECT hr.my_attention_items(%s, NULL, 'overtime')", (login,)).fetchone()[0] == {"items": [item]}
+    again = submit(conn, person, at(day, 17), at(day, 18), previousCaseId=sent)["caseId"]
+    assert attention(conn, person, "overtime") == []
+    review(conn, org.head, int(again), "return", 1, "再補充")
+    assert [item["caseId"] for item in attention(conn, person, "overtime")] == [again]
+    # Asked for anew instead of sent again: nothing is left to do about the returned one.
+    submit(conn, person, at(day, 17), at(day, 18))
+    assert attention(conn, person, "overtime") == []
+    returned(conn, org.other, at(day, 17), at(day, 19), days_ago=31)
+    assert attention(conn, org.other, "overtime") == []
+
+
+def test_attention_for_overtime_without_a_punch(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day, case = day_off(org, (8, 50))
+    [item] = attention(conn, person, "corrections")
+    assert (item["date"], when(item["overtime"]["startsAt"]), when(item["overtime"]["endsAt"]), item["missing"],
+            item["caseId"], item["reason"]) == (day.isoformat(), at(day, 9), at(day, 12), ["out"], None, None)
+    assert "shift" not in item
+    sent = fix(conn, person, case, outAt=at(day, 12))["caseId"]
+    assert attention(conn, person, "corrections") == []
+    review(conn, org.head, int(sent), "return", 1, "請附說明")
+    [item] = attention(conn, person, "corrections")
+    assert (item["missing"], item["caseId"], item["reason"]) == (["out"], sent, "請附說明")
+    fix(conn, person, case, outAt=at(day, 12), previousCaseId=sent)
+    assert attention(conn, person, "corrections") == []
+
+    # Leaving early is no missing punch, but a returned correction of it still waits; shifts and overtime go by date.
+    other, early = org.other, day - DAY
+    _, left = day_off(org, (8, 50), (11, 30), person=other, day=early)
+    assert attention(conn, other, "corrections") == []
+    sent = fix(conn, other, left, outAt=at(early, 12))["caseId"]
+    review(conn, org.head, int(sent), "return", 1, "請附說明")
+    ward.day_shift(other, day)
+    ward.punch(other, at(day, 7, 55))
+    assert [(item["date"], "overtime" in item, item["missing"], item["caseId"])
+            for item in attention(conn, other, "corrections")] == [
+        (day.isoformat(), False, ["out"], None), (early.isoformat(), True, [], sent)]
+
+
+def test_emails(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    ahead = today() + 2 * DAY
+    ward.day_shift(person, ahead)
+    asked = submit(conn, person, at(ahead, 17), at(ahead, 21), compensation="pay")["caseId"]
+    day, done = day_off(org)
+    fixed = fix(conn, person, done, inAt=at(day, 9), outAt=at(day, 12))["caseId"]
+    managers = org.head, org.chief, org.executive
+    found = {kind: (key, recipient, item) for key, recipient, kind, _, item in due(conn, *managers)}
+    assert set(found) == {"overtime", "overtime_correction"}
+    key, recipient, item = found["overtime"]
+    assert (key, recipient, item["path"], item["applicant"]) == (
+        f"case:{asked}:1", org.head, f"/approvals?type=overtime&case={asked}", org.name(person))
+    details = item["details"]
+    assert (details["workDate"], when(details["startsAt"]), when(details["endsAt"]), details["minutes"],
+            details["compensation"], details["late"], details["overDay"]) == (
+        ahead.isoformat(), at(ahead, 17), at(ahead, 21), 240, "pay", False, False)
+    assert "reason" not in details and "applicant" not in details
+    key, recipient, item = found["overtime_correction"]
+    assert (key, recipient, item["path"]) == (f"case:{fixed}:1", org.head, f"/approvals?type=corrections&case={fixed}")
+    assert set(item["details"]) == {"date", "overtime", "inAt", "outAt"}
+    decide(conn, org.head, asked, "approve", 1)
+    assert [(key, recipient) for key, recipient, kind, _, _ in due(conn, *managers) if kind == "overtime"] == [
+        (f"case:{asked}:2", org.chief)]
+
+
+def test_identity_switch(org):
+    conn, ward, person = org.conn, org.ward, org.staff
+    day = today() + 2 * DAY
+    ward.day_shift(person, day)
+    admin_login = sign_in(conn, make_admin(conn))
+
+    def switch(token, action, login=admin_login, **fields):
+        return conn.execute("SELECT hr.admin_identity_switch_request(%s, %s, %s, NULL, false)",
+                            (login, token, Jsonb({"action": action, **fields}))).fetchone()[0]
+
+    token = token_hash()
+    key = switch(token, "start", employeeId=person)["switchId"]
+    month = day.strftime("%Y-%m")
+    fields = {"startsAt": stamp(at(day, 17)), "endsAt": stamp(at(day, 18)), "compensation": "pay", "reason": "支援"}
+    assert switch(token, "overtimes", month=month) == listing(conn, person, day)
+    assert switch(token, "overtimeRoute") == ask(conn, person, "overtimeRoute")
+    assert switch(token, "overtimeQuote", **fields) == quote(conn, person, at(day, 17), at(day, 18))
+    assert switch(token, "homeAttentionItems", card="overtime") == {"items": []}
+    assert switch(token, "overtimeSubmit", switchId="999999999", **fields)["status"] == 409
+    first = switch(token, "overtimeSubmit", switchId=key, **fields)["caseId"]
+    assert switch(token, "overtimeWithdraw", switchId=key, caseId=first) == {"caseId": first, "effective": False}
+    case = switch(token, "overtimeSubmit", switchId=key, **fields)["caseId"]
+    assert switch(token, "overtimeCase", caseId=case)["canWithdraw"] is True
+    past, done = day_off(org)
+    fixed = switch(token, "correctionSubmit", switchId=key, overtimeCaseId=str(done), outAt=stamp(at(past, 12)),
+                   reason="忘了")["caseId"]
+    assert switch(token, "correctionCase", caseId=fixed)["type"] == "overtime_correction"
+
+    head_token = token_hash()
+    head_key = switch(head_token, "start", employeeId=org.head)["switchId"]
+    assert ids(switch(head_token, "approvalInbox", type="overtime")["waiting"]) == [case]
+    assert switch(head_token, "approvalReview", switchId=head_key, caseId=case, decision="approve", position=1)[
+        "effective"] is False
+    assert conn.execute("SELECT switch_id FROM hr.approval_case WHERE case_id = ANY(%s) ORDER BY case_id",
+                        ([int(case), int(fixed)],)).fetchall() == [(int(key),), (int(key),)]
+    assert conn.execute("SELECT action, switch_id FROM hr.approval_case_event WHERE case_id = %s ORDER BY event_id",
+                        (int(case),)).fetchall() == [("submit", int(key)), ("approve", int(head_key))]
+    plain = sign_in(conn, org.other)
+    assert switch(token_hash(), "overtimeSubmit", login=plain, **fields)["status"] == 403
+
+
+def test_overtime_objects_are_private(isolated_db):
+    conn = isolated_db
+    pilot = conn.execute("SELECT count(*) FROM pg_roles WHERE rolname = 'hr_web_pilot'").fetchone()[0] == 1
+    functions = conn.execute("""
+        SELECT p.proname, p.prosecdef, pg_get_userbyid(p.proowner),
+          coalesce(array_agg(r.rolname::text ORDER BY r.rolname)
+            FILTER (WHERE has_function_privilege(r.rolname, p.oid, 'EXECUTE')), '{}'::text[])
+        FROM pg_proc AS p CROSS JOIN pg_roles AS r
+        WHERE p.pronamespace = 'hr'::regnamespace AND p.proname ~ 'overtime' AND r.rolname = ANY(%s)
+        GROUP BY p.proname, p.prosecdef, p.proowner ORDER BY p.proname
+    """, (list(WEB_ROLES),)).fetchall()
+    entry = "my_overtime_requests"
+    names = [entry, "overtime_card", "overtime_correction_card", "overtime_correction_detail",
+             "overtime_correction_request", "overtime_detail", "overtime_quote", "overtime_request_request",
+             "overtime_results", "overtime_start_date", "overtime_usage", "overtime_work_date"]
+    assert functions == [(name, name == entry, "hr", ["hr_web_pilot"] if pilot and name == entry else [])
+                         for name in names]
+    assert conn.execute("""
+        SELECT c.relname, c.relrowsecurity, pg_get_userbyid(c.relowner),
+          coalesce(array_agg(r.rolname::text ORDER BY r.rolname)
+            FILTER (WHERE has_table_privilege(r.rolname, c.oid, 'SELECT,INSERT,UPDATE,DELETE')), '{}'::text[])
+        FROM pg_class AS c CROSS JOIN pg_roles AS r
+        WHERE c.oid IN ('hr.overtime_request'::regclass, 'hr.overtime_correction'::regclass) AND r.rolname = ANY(%s)
+        GROUP BY c.relname, c.relrowsecurity, c.relowner ORDER BY c.relname
+    """, (list(WEB_ROLES),)).fetchall() == [("overtime_correction", True, "hr", []), ("overtime_request", True, "hr", [])]

@@ -12,7 +12,7 @@ from test_punch_corrections import Days, Org, last_month_day, review, split_day,
 import test_profile_changes as profile
 from test_shift_swaps import covers, swap_submit, today, whole
 
-PERSONAL = {"corrections", "leave", "roster"}
+PERSONAL = {"corrections", "leave", "overtime", "roster"}
 LISTED = PERSONAL | {"profile", "calendar"}
 
 
