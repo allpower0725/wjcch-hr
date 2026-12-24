@@ -4,6 +4,9 @@ import {
 } from "./unit-sheet"
 
 export type SheetCell = { employeeId: number; date: string }
+/** The code 自動排班 gave each cell. */
+export type FilledCells = ReadonlyMap<string, string>
+export const cellKey = ({ employeeId, date }: SheetCell) => `${employeeId}/${date}`
 
 /** The sheet as it was read, the changes made to it since, and those kept on the server. */
 export type SheetWork = {
@@ -13,13 +16,16 @@ export type SheetWork = {
   saved: SheetEdits
   revision: number
   rows: ReadonlyMap<number, SheetRow>
-  past: SheetEdits[]
+  past: { edits: SheetEdits; filled?: FilledCells }[]
+  /** What 自動排班 put in last, by cell; until it runs on this page, what is known of earlier runs. */
+  filled?: FilledCells
   /** The gesture the last step came from, so that one stroke across a row is undone at once. */
   stroke: number
 }
 
 export type SheetStep =
   | { type: "put"; cells: SheetCell[]; entry: RosterEntry | null; stroke: number; exact?: boolean }
+  | { type: "fill"; cells: (SheetCell & { entry: RosterEntry | null })[]; filled: FilledCells; known?: FilledCells }
   | { type: "undo" }
   | { type: "saved"; edits: SheetEdits; revision: number }
 
@@ -54,11 +60,16 @@ export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
       if (!cells.length) return work
       const edits = withEdits(work.edits, work.base, cells)
       return { ...work, edits, rows: applied(work, edits), stroke: step.stroke,
-        past: step.stroke === work.stroke ? work.past : [...work.past.slice(1 - history), work.edits] }
+        past: step.stroke === work.stroke ? work.past : [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled }] }
+    }
+    case "fill": {
+      const edits = withEdits(work.edits, work.base, step.cells)
+      return { ...work, edits, rows: applied(work, edits), filled: step.filled, stroke: 0,
+        past: [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled ?? step.known }] }
     }
     case "undo": {
-      const edits = work.past.at(-1)
-      return edits ? { ...work, edits, rows: applied(work, edits), past: work.past.slice(0, -1), stroke: 0 } : work
+      const last = work.past.at(-1)
+      return last ? { ...work, ...last, rows: applied(work, last.edits), past: work.past.slice(0, -1), stroke: 0 } : work
     }
     case "saved": return { ...work, saved: step.edits, revision: step.revision }
   }

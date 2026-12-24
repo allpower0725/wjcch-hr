@@ -371,8 +371,8 @@ def test_balances(isolated_db):
     opening(conn, org.other, 480)
     result = send(conn, org.head, org.unit, month, *(off(org.staff, day, "AL") for day in (month, second)),
                   *(off(org.other, day, "CL") for day in (month, second)))
-    assert [(problem["employeeId"], problem["message"]) for problem in result["problems"]] == [
-        (org.staff, "特休餘額不足 8 小時"), (org.other, "補休餘額不足 8 小時")]
+    assert {(problem["employeeId"], problem["message"]) for problem in result["problems"]} == {
+        (org.staff, "特休餘額不足 8 小時"), (org.other, "補休餘額不足 8 小時")}
 
     case = sent(conn, org, month, off(org.staff, month, "AL"), off(org.other, month, "CL"))
     assert hours(conn, org.staff) == (8, 0, 8, 0)

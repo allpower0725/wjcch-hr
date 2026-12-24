@@ -10,6 +10,8 @@ import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { CircleCheck, Eraser, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
+import { shortageText, type AutoSetting } from "../lib/auto-roster"
+import { filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
 import { monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
@@ -17,13 +19,14 @@ import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, editTotals, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText,
+  blankDates, differences, editTotals, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { openSheet, sheetReducer, type SheetCell } from "../lib/unit-sheet-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { PeriodNav } from "./period-nav"
 import { ShiftChip, shiftTimes, typeTone } from "./shift-chip"
+import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
 import { cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
@@ -37,7 +40,7 @@ gsap.registerPlugin(useGSAP)
 
 /** keep: changes to hold on to over a new reading; notice: what to say once it is there. */
 type Reading = { keep?: SheetEdits; notice?: string }
-type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; version: number }
+type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; auto: boolean; version: number }
 /** Answers a request to close: true when the window stays open, to ask first or to let go of a picked card. */
 type Guard = RefObject<(() => boolean) | null>
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -97,7 +100,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         { signal: controller.signal })
       const result = await response.json().catch(() => null)
       if (!response.ok || !result?.sheet) throw new Error(result?.error || "暫時無法讀取全單位班表，請稍後再試。")
-      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, ...reading, version: (before?.version ?? 0) + 1 }))
+      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, auto: result.auto === true, ...reading, version: (before?.version ?? 0) + 1 }))
       setRereading(false)
     } catch (problem) {
       if (controller.signal.aborted) return
@@ -206,6 +209,10 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     sheet.people[0] && { employeeId: sheet.people[0].employeeId, date: today.startsWith(month) ? today : `${month}-01` })
   const [editing, setEditing] = useState<SheetCell>()
   const [sending, setSending] = useState(false)
+  const [arranging, setArranging] = useState(false)
+  const [daysOff, setDaysOff] = useState<ReadonlyMap<number, number>>(new Map())
+  /** The runs of 自動排班, each with the edits there were before it. */
+  const [runs, setRuns] = useState<{ before: SheetEdits; count: number; setting: AutoSetting; holidays: ReadonlySet<string> }[]>([])
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState("")
   const [refused, setRefused] = useState<{ problems: SheetProblem[]; rows: ReadonlyMap<number, SheetRow> }>()
@@ -216,6 +223,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const ghost = useRef<HTMLDivElement>(null)
   const line = useRef<HTMLDivElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
+  const autoButton = useRef<HTMLButtonElement>(null)
   const stroke = useRef(0)
   /** The sheet with every step so far, which one stroke needs before the page is drawn again. */
   const latest = useRef(work)
@@ -241,6 +249,18 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
     return kept
   }, [refused, work.rows])
+  // Taken back with 復原, a run has nothing left to tell.
+  const ran = runs.filter((run) => work.past.some((step) => step.edits === run.before)).at(-1)
+  const short = useMemo(() => ran && sheetShortages(sheet, work.rows, ran.setting, ran.holidays), [ran, sheet, work.rows])
+  const shortDays = useMemo(() => {
+    const days = new Map<string, string>()
+    for (const item of short ?? []) staffingSpans.forEach((span, index) => {
+      if (item.start >= span.end || item.end <= span.start) return
+      const key = `${index}/${item.date}`
+      days.set(key, [days.get(key), shortageText(item)].filter(Boolean).join("、"))
+    })
+    return days
+  }, [short])
   const blanks = people.reduce((total, person) =>
     total + blankDates(work.rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const cards = shifts.filter((shift) => shift.selectable)
@@ -278,7 +298,11 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     popped.current = []
     if (!cells.length || calm()) return
     const placed = cells.map((cell) => cellNode(cell)?.firstElementChild).filter((node) => node instanceof HTMLElement)
-    if (placed.length) gsap.fromTo(placed, { scale: 0.7 }, { scale: 1, duration: 0.28, ease: "back.out(2.2)", overwrite: true, clearProps: "scale,transform" })
+    if (!placed.length) return
+    // A whole month comes in day by day.
+    const day = (_: number, node: HTMLElement) => Number(node.closest<HTMLElement>("[data-cell]")?.dataset.cell?.slice(8)) * 0.018
+    gsap.fromTo(placed, { scale: 0.7 }, { scale: 1, duration: 0.28, ease: "back.out(2.2)", stagger: placed.length > 31 ? day : 0,
+      overwrite: true, clearProps: "scale,transform" })
   }, { scope: root, dependencies: [work.rows] })
 
   const tell = (text: string, done = false) => setToast((before) => ({ text, done, key: (before?.key ?? 0) + 1 }))
@@ -323,6 +347,19 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     popped.current = [...popped.current, ...free]
     dispatch({ ...step, cells: free })
     if (free.length === 1) setSpoken(`${nameOf(free[0].employeeId)} ${rosterDateLabel(free[0].date)}，${cellSummary(entry ?? undefined, shifts)}`)
+  }
+
+  /** Puts a draft of 自動排班 on the sheet, as one step to undo. */
+  function fill({ filled, cleared, known, setting, holidays }: AutoResult) {
+    const cells = new Map([...cleared.map((cell) => ({ ...cell, entry: work.base.get(cell.employeeId)?.get(cell.date) ?? null as RosterEntry | null })),
+      ...filled.map(({ employeeId, date, code }) => ({ employeeId, date, entry: filledEntry(code, shifts) ?? null }))]
+      .map((cell) => [`${cell.employeeId}/${cell.date}`, cell]))
+    popped.current = [...cells.values()]
+    setRuns([...runs, { before: work.edits, count: filled.length, setting, holidays: new Set(holidays) }])
+    dispatch({ type: "fill", cells: [...cells.values()], filled: filledCells(filled), known })
+    setArranging(false)
+    setPicked(undefined)
+    setSpoken(`已自動排入 ${filled.length} 格，尚未儲存`)
   }
 
   function use(cell: SheetCell) {
@@ -629,7 +666,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
 
   return (
     <div className={styles.board} ref={root} data-picked={picked ? "" : undefined} inert={rereading} aria-busy={rereading} onKeyDown={(event) => {
-      if (event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !editing && !sending) {
+      if (event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !editing && !sending && !arranging) {
         event.preventDefault()
         undo()
       }
@@ -640,8 +677,10 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         <div className={styles.actions}>
           <Button className={buttons.basic} data-tone="neutral" disabled={!work.past.length} focusableWhenDisabled onClick={undo}>
             <Undo2 size={18} aria-hidden="true" /><span>復原</span></Button>
-          <button type="button" className={`${buttons.basic} ${styles.later}`} data-tone="neutral" aria-disabled="true"
-            onClick={() => tell("自動排班尚未開放。")}><WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></button>
+          {loaded.auto ? <Button ref={autoButton} className={buttons.basic} data-tone="neutral" onClick={() => setArranging(true)}>
+            <WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></Button>
+            : <button type="button" className={`${buttons.basic} ${styles.later}`} data-tone="neutral" aria-disabled="true"
+              onClick={() => tell("自動排班尚未開放。")}><WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></button>}
           <Button className={buttons.basic} data-tone="primary" disabled={!unsaved || saving} focusableWhenDisabled onClick={() => void save()}>
             <Save size={18} aria-hidden="true" /><span>{saving ? "儲存中…" : unsaved ? `儲存（${unsaved}）` : "儲存"}</span></Button>
           <Button ref={sendButton} className={`${buttons.basic} ${styles.send}`} data-tone="primary" data-fill=""
@@ -650,12 +689,16 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </div>
         {closeButton}
       </header>
-      <div className={styles.state} data-alert={version.alert || changed.length > 0 || conflict !== "" || undefined}>
+      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || conflict !== "" || undefined}>
         <Info size={18} aria-hidden="true" />
         <span className={styles.who}>{sheet.unit.name}・{people.length} 人・未排 {blanks} 格</span>
-        <strong>{version.title}</strong>
-        {version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
-        {changed.length > 0 && <span>{sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 {changed.length} 人 {changedDays} 天<span className={styles.more}>，送出後才會送簽</span></span>}
+        {ran && short ? <>
+          <strong>已自動排入 {ran.count} 格</strong>
+          <span>{short.length ? `人力不足 ${short.length} 處：${short.slice(0, 3).map(shortageText).join("、")}${short.length > 3 ? "…" : ""}` : "各時段人力都足夠"}</span>
+          {unsaved > 0 && work.past.at(-1)?.edits === ran.before && <span>尚未儲存，可按「復原」取消</span>}
+        </> : <strong>{version.title}</strong>}
+        {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
+        {!ran && changed.length > 0 && <span>{sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 {changed.length} 人 {changedDays} 天<span className={styles.more}>，送出後才會送簽</span></span>}
         {conflict && <span className={styles.conflict} role="alert">{conflict}
           <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></span>}
       </div>
@@ -669,7 +712,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} active={active} viewerId={viewerId} wide={wide} />
+          problems={problems} calendar={calendar} counts={counts} short={shortDays} active={active} viewerId={viewerId} wide={wide} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />
@@ -682,6 +725,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
           put([editing], entry, true)
           setEditing(undefined)
         }} />}
+      {arranging && <SheetAutoDialog work={work} people={people} identity={identity} daysOff={daysOff}
+        changeDaysOff={(id, days) => setDaysOff((before) => new Map(before).set(id, days))}
+        finalFocus={() => autoButton.current} apply={fill} close={() => setArranging(false)} reload={() => reload({ keep: work.edits })} />}
       {sending && <SheetSendDialog sheet={sheet} rows={work.rows} changed={changed} senderName={people.find((person) => person.employeeId === viewerId)?.name}
         finalFocus={() => sendButton.current} send={send} close={() => setSending(false)} reload={() => reload({ keep: work.edits })} />}
     </div>

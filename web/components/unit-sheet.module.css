@@ -487,6 +487,12 @@
   font-weight: 500;
 }
 
+.grid tfoot [data-short] {
+  background: #f9d9d6;
+  color: #a43d41;
+  font-weight: 700;
+}
+
 .line,
 .ghost {
   position: fixed;

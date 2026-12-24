@@ -7,8 +7,8 @@ import {
 const none = () => Object.fromEntries(initializationTables.map((table) => [table, 0])) as InitializationCounts
 
 test("each table is counted once", () => {
-  assert.equal(initializationTables.length, 27)
-  assert.equal(new Set(initializationTables).size, 27)
+  assert.equal(initializationTables.length, 28)
+  assert.equal(new Set(initializationTables).size, 28)
 })
 
 test("counts name every table and nothing else", () => {

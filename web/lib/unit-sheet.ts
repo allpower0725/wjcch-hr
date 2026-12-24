@@ -1,9 +1,10 @@
+import { onDuty } from "./auto-roster"
 import { taipeiStamp } from "./leave-request"
 import { longLeaveOn, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus, HospitalRecipient } from "./roster-approval"
 import {
   concurrentStaffing, dayMinutes, monthDates, offsetDate, presetSegments, rosterMonthHours, rosterShiftFor, segmentRanges,
-  shortRosterDate, workWindow, type MinuteRange,
+  shortRosterDate, type MinuteRange,
 } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
 import type { RosterUnit } from "./roster-db"
@@ -250,18 +251,22 @@ export const staffingSpans = [
   { label: "大夜", hours: "00–08", start: 0, end: 8 * 60 },
 ] as const
 
-/** The fewest people on at once within each span of each day. */
+/** The fewest people on at once within each span of each day. A break under three hours, as at noon, leaves nobody out. */
 export function staffing(rows: ReadonlyMap<number, SheetRow>, month: string, before: RosterDay[], longLeaves: LongLeave[] | null) {
   const people = [...rows].map(([employeeId, row]) => {
-    const days = new Map<string, RosterDay>()
+    const days = new Map<string, MinuteRange[]>()
     for (const [date, entry] of row) {
-      if (entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, employeeId, date)) days.set(date, { ...entry, date, employeeId })
+      if (entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, employeeId, date)) days.set(date, onDuty(segmentRanges(entry.segments)))
     }
-    for (const day of before) if (day.employeeId === employeeId) days.set(day.date, day)
+    for (const day of before) if (day.employeeId === employeeId) days.set(day.date, onDuty(segmentRanges(day.segments)))
     return days
   })
+  const within = (days: ReadonlyMap<string, MinuteRange[]>, date: string, start: number, end: number) => [
+    ...days.get(date) ?? [],
+    ...(days.get(offsetDate(date, -1)) ?? []).map((part) => ({ start: part.start - dayMinutes, end: part.end - dayMinutes })),
+  ].map((part) => ({ start: Math.max(start, part.start), end: Math.min(end, part.end) })).filter((part) => part.start < part.end)
   return staffingSpans.map(({ start, end }) => monthDates(month).map((date) =>
-    Math.min(...concurrentStaffing(people.map((days) => workWindow(days, date, start, end)), start, end).map((span) => span.count))))
+    Math.min(...concurrentStaffing(people.map((days) => within(days, date, start, end)), start, end).map((span) => span.count))))
 }
 
 /** The days nobody planned, 長假 aside. */

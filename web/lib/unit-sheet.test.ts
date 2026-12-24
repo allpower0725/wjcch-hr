@@ -129,8 +129,11 @@ test("特休 and 補休 take a day only while one is left, 特休 only once it i
 test("staffing is the fewest people on at once, with the night shift that began the day before", () => {
   const rows = sheetRows([day(1, "01", D), day(2, "01", A), day(1, "02", N)])
   const [daytime, , night] = staffing(rows, month, [], null)
-  assert.deepEqual(daytime.slice(0, 2), [1, 0])
+  assert.deepEqual(daytime.slice(0, 2), [2, 0])
   assert.deepEqual(night.slice(0, 3), [0, 0, 1])
+  // The hour off at noon leaves the day shift as it is; a break of three hours does not.
+  assert.equal(staffing(sheetRows([day(1, "03", A)]), month, [], null)[0][2], 1)
+  assert.equal(staffing(sheetRows([day(1, "03", shift(9, "S", "work", [480, 720], [900, 1200]))]), month, [], null)[0][2], 0)
   const before = [{ ...day(1, "01", N), date: "2027-02-28" }]
   assert.equal(staffing(rows, month, before, null)[2][0], 1)
 })

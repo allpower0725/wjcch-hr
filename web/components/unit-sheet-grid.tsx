@@ -29,7 +29,7 @@ export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftT
 }
 
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, active, viewerId, wide }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, short, active, viewerId, wide }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -40,6 +40,8 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   problems: ReadonlyMap<number, SheetProblem[]>
   calendar: SheetCalendar | null
   counts: number[][]
+  /** What 自動排班 found short, by the place of the span and the date. */
+  short: ReadonlyMap<string, string>
   active: SheetCell | undefined
   viewerId: number
   /** The longest code a cell has to hold, in characters. */
@@ -71,8 +73,12 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
       <tfoot>{staffingSpans.map((span, index) => (
         <tr key={span.label}>
           <th scope="row" className={styles.name}>{span.label}<span className={styles.hours}> {span.hours}</span></th>
-          {counts[index].map((count, day) => <td key={day} data-zero={count === 0 || undefined}
-            title={`${rosterDateLabel(dates[day])} ${span.label}最少 ${count} 人`}>{count}</td>)}
+          {counts[index].map((count, day) => {
+            const lack = short.get(`${index}/${dates[day]}`)
+            return <td key={day} data-zero={count === 0 || undefined} data-short={lack ? "" : undefined}
+              title={`${rosterDateLabel(dates[day])} ${span.label}最少 ${count} 人${lack ? `，${lack}` : ""}`}>
+              {count}{lack && <span className="sr-only">，人力不足</span>}</td>
+          })}
           <td colSpan={4} />
         </tr>
       ))}</tfoot>

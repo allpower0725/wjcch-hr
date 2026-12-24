@@ -1,3 +1,5 @@
+import type { AutoSetting } from "./auto-roster"
+import type { AutoRun } from "./auto-roster-plan"
 import type { LongLeave } from "./long-leave"
 import type { AnnualPlan, CompPlan } from "./roster-days-off"
 import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
@@ -106,6 +108,9 @@ export type ApprovalRequest = ApprovalPost
   | { action: "reviewInbox" }
   | { action: "state"; unitId: number; month: string }
   | { action: "unitSheet"; unitId: number; month: string }
+  | { action: "autoRead"; unitId: number; month: string; history?: true }
+  | { action: "autoSetting"; unitId: number; month: string; revision: number; setting: AutoSetting }
+  | { action: "autoRun"; unitId: number; month: string; run: AutoRun }
   | { action: "queue"; month?: string }
   | { action: "detail"; caseId: string }
 /** stale and problems come with 全單位排班: the sheet changed since it was opened, or cells keep it from being sent. */
