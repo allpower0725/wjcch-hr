@@ -80,6 +80,10 @@ export const unitAttendanceFeature = {
   slug: "unit-attendance", title: "單位出勤", description: "查看所轄同仁每天的出勤", icon: "chart", group: "management",
 } as const
 
+export const monthlyReportFeature = {
+  slug: "monthly-report", title: "月報與月結", description: "查看與匯出同仁每月的班別統計", icon: "report", group: "management",
+} as const
+
 export const features = [
   attendanceFeature,
   correctionFeature,
@@ -94,13 +98,14 @@ export const features = [
 
 export type Feature = (typeof features)[number] | typeof calendarFeature | typeof orgChartFeature | typeof rosterApprovalFeature | typeof identitySwitchFeature | typeof dataInitializationFeature
   | typeof shiftTypeSettingsFeature | typeof lineBindingFeature | typeof featureAccessFeature | typeof employeeMaintenanceFeature
-  | typeof punchRosterFeature | typeof emailLogFeature
+  | typeof punchRosterFeature | typeof emailLogFeature | typeof monthlyReportFeature
 
 export function featureForPath(path: string) {
   if (path === "/calendar") return calendarFeature
   if (path === "/org-chart") return orgChartFeature
   if (path === "/approvals" || path === "/roster/approvals") return rosterApprovalFeature
   if (path === "/employees") return employeeMaintenanceFeature
+  if (path === "/monthly-report") return monthlyReportFeature
   if (path === "/admin/identity") return identitySwitchFeature
   if (path === "/admin/data-initialization") return dataInitializationFeature
   if (path === "/admin/shift-types") return shiftTypeSettingsFeature

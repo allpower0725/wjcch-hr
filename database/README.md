@@ -290,6 +290,17 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 資料庫測試在 `database/tests/test_unit_attendance.py`，使用合成資料。部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含單位出勤的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-unit-attendance.sql`：還原身分切換函式與限制條件，刪除三個新函式、功能設定與 journal 列。該功能已有個別指定紀錄（含已移除的）時會停止執行，需先決定如何處理這些紀錄。
 
+## 月報與月結
+
+`20261230090000_add_monthly_report` migration 提供每月班別統計。只新增一筆功能設定與兩個唯讀函式，不新增資料表、欄位、索引、限制條件、檢視表或觸發器，也不修改既有資料。計算規則見[開發需求](../docs/development-requirements.md#36-每月報表與異常管理)。
+
+- `hr.access_feature`：新增功能 `monthly_report`，預設開放院級與系統管理者，可個別指定。
+- `hr.monthly_report(員工, 要求)`：`access` 回傳能否使用；`shifts` 依 `month` 與選填的 `unitId` 回傳各單位同仁的班別、時段與日期，以及休假、特休、補休、請假與未排的日期。沒有使用權回傳 403，單位不存在回傳 404，月份不合法或超出範圍回傳 400。月份範圍為有已生效班表的月份與本月。
+- `hr.my_monthly_report(登入雜湊, 要求)`：`SECURITY DEFINER`，依實際登入判斷，未登入回傳 401。
+- 權限：兩個新函式撤銷 PUBLIC 與各服務角色的權限，再只授予 `hr_web_pilot` `hr.my_monthly_report` 的 EXECUTE。
+
+資料庫測試在 `database/tests/test_monthly_report.py`，使用合成資料。部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含月報與月結的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-monthly-report.sql`。該功能已有個別指定紀錄（含已移除的）時會停止執行，需先決定如何處理這些紀錄。
+
 ## 補打卡
 
 `20261210220000_add_punch_corrections` migration 新增共用簽核案件與補打卡，不修改既有資料表的結構與資料，也不寫入任何資料。

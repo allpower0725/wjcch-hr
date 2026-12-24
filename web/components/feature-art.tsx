@@ -23,7 +23,7 @@ type Tone = "sky" | "mint" | "butter" | "blush"
 const tones: Record<string, Tone> = {
   profile: "blush", attendance: "sky", corrections: "sky", leave: "mint", overtime: "sky", roster: "mint",
   calendar: "butter", "org-chart": "butter",
-  approvals: "mint", "unit-attendance": "sky", employees: "blush", "admin/identity": "blush",
+  approvals: "mint", "unit-attendance": "sky", "monthly-report": "mint", employees: "blush", "admin/identity": "blush",
   "admin/data-initialization": "sky", "admin/shift-types": "mint", "admin/line-bindings": "butter",
   "admin/feature-access": "butter", "admin/punch-roster": "sky", "admin/email-log": "butter",
 }

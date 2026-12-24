@@ -278,4 +278,5 @@ def test_only_the_web_may_call_the_entry(isolated_db):
         ("hospital_calendar", ["executive", "department", "admin"], True),
         ("org_chart_export", ["executive", "department", "admin"], True),
         ("unit_attendance", ["unit", "department", "executive", "admin"], True),
+        ("monthly_report", ["executive", "admin"], True),
     ]
