@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button"
-import { CalendarDays, ClipboardCheck, Send } from "lucide-react"
+import { CalendarDays, ClipboardCheck, Send, Table2 } from "lucide-react"
 import type { Tone } from "../lib/attendance"
 import {
   approvalActionLabels, approvalRoleLabel, approvalStatusLabels, reviewUnitStatusLabels, rosterCaseUnits, rosterInboxHref,
@@ -19,7 +19,10 @@ const statusTones: Record<string, Tone> = {
 const at = (value: string, text: string) => <><time dateTime={value}>{timestamp.format(new Date(value))}</time> {text}</>
 const caseTitle = (card: Pick<InboxCase, "sourceUnits" | "unit" | "month">) =>
   `${rosterCaseUnits(card)} · ${rosterMonthLabel(card.month)}班表`
-const statusBadge = (status: string): ApprovalBadge => ({ label: approvalStatusLabels[status] ?? status, tone: statusTones[status] })
+/** A case that a newer one of the unit took the place of asks nothing of anyone any more. */
+const statusBadge = (card: InboxCase): ApprovalBadge => card.replaced
+  ? { label: approvalStatusLabels.superseded, tone: "neutral" }
+  : { label: approvalStatusLabels[card.status] ?? card.status, tone: statusTones[card.status] }
 const version = (card: InboxCase) => `第 ${card.version} 版 · 送出者 ${card.submittedBy}`
 
 function waitingItem(item: InboxItem): ApprovalListItem {
@@ -54,7 +57,7 @@ export function RosterApprovals({ inbox }: { inbox: ReviewInbox }) {
       href: rosterInboxHref(card),
       Icon: ClipboardCheck,
       title: caseTitle(card),
-      badges: [{ label: "院級知會", tone: "notice" }, statusBadge(card.status)],
+      badges: [{ label: "院級知會", tone: "notice" }, statusBadge(card)],
       meta: [version(card), at(card.at, "知會")],
     }))} />
     <ApprovalCardList id="roster-recent" title="最近處理" empty="最近 30 天沒有處理過的班表。" items={inbox.recent.map((card) => ({
@@ -62,7 +65,7 @@ export function RosterApprovals({ inbox }: { inbox: ReviewInbox }) {
       href: rosterInboxHref(card),
       Icon: ClipboardCheck,
       title: caseTitle(card),
-      badges: [statusBadge(card.status)],
+      badges: [statusBadge(card)],
       meta: [version(card), at(card.at, card.lastAction ? `我${approvalActionLabels[card.lastAction]}` : "處理")],
       warning: card.status === "submitted" ? card.blockReason : null,
     }))} />
@@ -83,12 +86,16 @@ export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; mo
       <p className={styles.meta}>{stage?.canSubmit && stage.batchSize ? `本批 ${stage.batchSize} 人 · ` : ""}
         已交件 {received}/{due} 人{due < people.length && ` · 整月長假 ${people.length - due} 人`}</p>
       {stage?.reason && <p className={styles.warning}>{stage.reason}</p>}
-      {stage && (stage.canSubmit || stage.caseId) && <div className={styles.actions}>
+      {stage?.canSubmit && stage.replaces && <p className={styles.meta}>送出後，簽核中的前一份會失效，改由這一份重新簽核。</p>}
+      {stage && <div className={styles.actions}>
         {stage.canSubmit && <ApprovalAction
           request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined,
             approveOnSubmit: stage.canApproveOnSubmit ? true : undefined }}
           needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
           subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} outlined />}
+        <Button className={styles.action}
+          render={<PortalLink href={`/roster?${new URLSearchParams({ unit: String(unit.id), month, sheet: "1" })}`} />}>
+          <Table2 size={18} aria-hidden="true" />全單位排班</Button>
         {stage.caseId && <Button className={styles.action}
           render={<PortalLink href={`/approvals?case=${stage.caseId}`} />}>查看簽核紀錄</Button>}
       </div>}
@@ -111,7 +118,7 @@ export function RosterCaseSummary({ detail }: { detail: ReviewCase }) {
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
       <div className={styles.heading}>
         <h2 className={styles.title} id="approval-case-title">{units} · {rosterMonthLabel(detail.month)}班表</h2>
-        <span className={panel.count}>{approvalStatusLabels[detail.status]}</span>
+        <span className={panel.count}>{approvalStatusLabels[detail.replaced ? "superseded" : detail.status]}</span>
       </div>
       <p className={styles.meta}>第 {detail.version} 版 · {at(detail.submittedAt, "送出")}</p>
       {detail.notice && <p className={styles.meta}>院級知會</p>}

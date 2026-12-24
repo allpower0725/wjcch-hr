@@ -33,10 +33,12 @@ const actionIcons: Partial<Record<ApprovalPost["action"], typeof Send>> = {
   memberWithdraw: Undo2,
 }
 
-const actionDescription: Record<ApprovalPost["action"], string> = {
+type ConfirmedPost = Exclude<ApprovalPost, { action: "unitSave" | "unitSend" | "unitOrder" }>
+
+const actionDescription: Record<ConfirmedPost["action"], string> = {
   memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
   memberWithdraw: "取回後可以繼續編輯此人的班表。",
-  aggregate: "本批會納入可送出的個人班表，並送到下一關。",
+  aggregate: "會把同仁送出的班表併成整張單位班表，送到下一關。",
   returnMember: "退回後，這位人員的班表可再次編輯及送出。",
   withdraw: "取回後會保留送出紀錄，並將本批班表移回草稿。",
   approve: "確認班表內容後核准本關。",
@@ -59,9 +61,38 @@ const hospitalActions: { value: HospitalAction; label: string; recipientLabel: s
   { value: "notify", label: "院級知會", recipientLabel: "知會對象", description: "完成必要簽核後生效" },
 ]
 
+/** How 院級 takes part, for whoever sends a roster on to them. */
+export function HospitalActionField({ value, recipient, disabled, change }: {
+  value: HospitalAction | null
+  recipient?: HospitalRecipient | null
+  disabled?: boolean
+  change(value: HospitalAction | null): void
+}) {
+  const id = useId()
+  return (
+    <Field>
+      <FieldLabel className={panel.label}>院級動作<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
+      <RadioGroup className={styles.radioGroup} name="hospitalAction" value={value}
+        onValueChange={(next) => change(isHospitalAction(next) ? next : null)} required disabled={disabled}>
+        {hospitalActions.map((option) => <label className={styles.radioOption} key={option.value}>
+          <Radio value={option.value} aria-label={option.label} aria-describedby={`${id}-${option.value}`}>
+            <RadioIndicator />
+          </Radio>
+          <span>{option.label}<span id={`${id}-${option.value}`}>
+            <span className={styles.optionRecipient}>{recipient
+              ? `${option.recipientLabel} ${recipient.employee} · ${recipient.title || "院級主管"}`
+              : recipient === null ? "院級承接人待分派" : "暫時無法取得院級承接人"}</span>
+            <span className={styles.optionDescription}>{option.description}</span>
+          </span></span>
+        </label>)}
+      </RadioGroup>
+    </Field>
+  )
+}
+
 export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, outlined, prominent,
   endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
-  request: ApprovalPost | CaseReview
+  request: ConfirmedPost | CaseReview
   disabled?: boolean
   needsHospitalAction?: boolean
   hospitalRecipient?: HospitalRecipient | null
@@ -162,26 +193,8 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
         <DialogDescription>{description ?? (approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action])}</DialogDescription>
         <form method="post" action={endpoint} onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
-          {chooseHospitalAction && <Field>
-            <FieldLabel className={panel.label}>院級動作<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
-            <RadioGroup className={styles.radioGroup} name="hospitalAction" value={hospitalAction}
-              onValueChange={(value) => {
-                setHospitalAction(isHospitalAction(value) ? value : null)
-                setError("")
-              }} required disabled={pending}>
-              {hospitalActions.map((option) => <label className={styles.radioOption} key={option.value}>
-                <Radio value={option.value} aria-label={option.label} aria-describedby={`${titleId}-${option.value}`}>
-                  <RadioIndicator />
-                </Radio>
-                <span>{option.label}<span id={`${titleId}-${option.value}`}>
-                  <span className={styles.optionRecipient}>{hospitalRecipient
-                    ? `${option.recipientLabel} ${hospitalRecipient.employee} · ${hospitalRecipient.title || "院級主管"}`
-                    : hospitalRecipient === null ? "院級承接人待分派" : "暫時無法取得院級承接人"}</span>
-                  <span className={styles.optionDescription}>{option.description}</span>
-                </span></span>
-              </label>)}
-            </RadioGroup>
-          </Field>}
+          {chooseHospitalAction && <HospitalActionField value={hospitalAction} recipient={hospitalRecipient} disabled={pending}
+            change={(value) => { setHospitalAction(value); setError("") }} />}
           {(reasonRequired || action === "approve" || approveOnSubmit) && <Field>
             <FieldLabel className={panel.label}>{reasonRequired ? <>處理原因<span className="required-mark" aria-hidden="true">*</span></> : "簽核意見"}</FieldLabel>
             <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}

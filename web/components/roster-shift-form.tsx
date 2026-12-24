@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useId, useRef, useState, type FormEvent } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { Button } from "@ui-sdk/react/button"
@@ -8,25 +8,23 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox"
 import { DialogClose } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
-import { Textarea } from "@ui-sdk/react/textarea"
 import {
-  ArrowRight, BriefcaseBusiness, Check, CircleAlert, Clock, Info, NotebookPen, Plus, RotateCcw, Save, Sun, Trash2, X,
+  ArrowRight, BriefcaseBusiness, Check, CircleAlert, Save, Sun, X,
 } from "lucide-react"
 import { formatLeaveDuration, formatLeaveHours } from "../lib/leave-request"
 import {
-  durationLabel, presetSegments, rangeLabel, rosterAllowanceNote, rosterEntrySummary, rosterHours, rosterShiftChoices,
-  segmentGap, segmentRanges,
+  durationLabel, presetSegments, rangeLabel, rosterEntrySummary, rosterHours, rosterShiftChoices,
 } from "../lib/roster-calendar"
-import { isLeaveDayOff, leavePlanProblem, plainDayOff, wholeDays, type LeaveDayOff, type LeaveRoom } from "../lib/roster-days-off"
-import { rosterNoteLimit, rosterSegmentIssue, type RosterEntry, type RosterSegment, type RosterShiftType } from "../lib/roster-draft"
-import { TimeFields } from "./shift-segment-fields"
+import { isLeaveDayOff, isPlainDayOff, leavePlanProblem, wholeDays, type LeaveDayOff, type LeaveRoom } from "../lib/roster-days-off"
+import { rosterSegmentIssue, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { ShiftNoteField } from "./shift-note-field"
+import { keyedSegments, plainSegments, ShiftTimesSection, Tip } from "./shift-times-section"
 import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 import dialog from "./shift-dialog.module.css"
 
 gsap.registerPlugin(useGSAP)
 
-const blankSegment: RosterSegment = { start: "", end: "", startNextDay: false, endNextDay: false }
 const areas = [
   { kind: "off", title: "預排假", list: "休假種類", Icon: Sun },
   { kind: "work", title: "預排班", list: "班別種類", Icon: BriefcaseBusiness },
@@ -72,7 +70,6 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const fields = useRef<HTMLDivElement>(null)
   const shownArea = useRef(area)
   const errorId = useId()
-  const timeErrorId = useId()
   const missingId = useId()
   const listId = useId()
   const choices = rosterShiftChoices(shifts, initial)
@@ -83,11 +80,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const leaveIssue = selected && isLeaveDayOff(selected.code) && quota?.set ? leavePlanProblem(selected.code, quota, quota.dates) : undefined
   const timeIssue = selected?.kind === "work" ? rosterSegmentIssue(segments) : undefined
   const highlighted = validationAttempt ? timeIssue : undefined
-  const firstInvalid = highlighted?.invalid.size ? Math.min(...highlighted.invalid) : undefined
   const timeConflict = error.startsWith("時段與 ")
   const timeError = highlighted?.message ?? (timeConflict ? error : undefined)
-  const totals = selected?.kind === "work" && !timeIssue
-    ? rosterHours(segmentRanges(segments)) : undefined
 
   useGSAP(() => {
     const body = fields.current
@@ -152,9 +146,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     updateForm()
     setMissing("")
     setValidationAttempt(0)
-    const defaults = presetSegments(shift)
-    setSegments((defaults.length || shift.kind === "off" ? defaults : [blankSegment])
-      .map((segment, key) => ({ key, ...segment })))
+    setSegments(shift.kind === "off" ? [] : keyedSegments(presetSegments(shift)))
   }
 
   /** 特休假 and 補休假 cannot be chosen without 8 hours free; dates that hold it already keep it. */
@@ -167,7 +159,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     if (shift.kind === "work") {
       return shift.defaults.length ? `${shift.defaults.map(rangeLabel).join("、")}（${durationLabel(rosterHours(shift.defaults).work).replaceAll(" ", "\u00a0")}）` : ""
     }
-    if (shift.code === plainDayOff) {
+    if (isPlainDayOff(shift.code)) {
       return `${daysOff.allowed === undefined ? "" : `本月可休 ${daysOff.allowed} 天・`}已排 ${daysOff.planned} 天`
     }
     const quota = quotaOf(shift)
@@ -175,11 +167,6 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     if (!quota.set) return "尚未設定"
     const days = wholeDays(quota.minutes)
     return `可用 ${(shift.code === "CL" ? formatLeaveDuration : formatLeaveHours)(quota.minutes)}${days ? `（${days} 天）` : ""}`
-  }
-
-  function changeSegment(key: number, value: Partial<RosterSegment>) {
-    updateForm()
-    setSegments((items) => items.map((item) => item.key === key ? { ...item, ...value } : item))
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -200,11 +187,10 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
       setValidationAttempt((attempt) => attempt + 1)
       return
     }
-    const values = segments.map(({ start, end, startNextDay, endNextDay }) => ({ start, end, startNextDay, endNextDay }))
     const details = { code: selected.code, shiftId: selected.id, note: note.trim() || null }
     const entry: RosterEntry = selected.kind === "off"
       ? { ...details, kind: "off", segments: [] }
-      : { ...details, kind: "work", segments: values }
+      : { ...details, kind: "work", segments: plainSegments(segments) }
     const submitter = (event.nativeEvent as SubmitEvent).submitter
     setError("")
     const problem = await save(entry, submitter?.getAttribute("value") === "next", overwrite)
@@ -214,9 +200,6 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     }
   }
 
-  const timingButtonClass = batch ? `${styles.timingAction} ${buttons.basic}` : styles.timingAction
-  const timingAlert = timeError && <p id={timeErrorId} className={styles.timeError}
-    role="alert" tabIndex={-1} data-time-error><CircleAlert size={18} aria-hidden="true" />{timeError}</p>
   const missingAlert = missing && <p id={missingId} className={styles.timeError} role="alert">
     <CircleAlert size={18} aria-hidden="true" />{missing}</p>
 
@@ -281,73 +264,11 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
         </>}
         {selected?.note && <Tip>{selected.note}</Tip>}
         {selected?.kind === "work" && (
-          <>
-            <div className={dialog.metrics}>
-              <div>
-                <span>工作時數</span>
-                <output aria-label="工作時數">{totals ? durationLabel(totals.work) : "—"}</output>
-              </div>
-              <div>
-                <span>加給時數</span>
-                <output aria-label="加給時數">{totals ? durationLabel(totals.allowance) : "—"}</output>
-              </div>
-              <p>{rosterAllowanceNote}</p>
-            </div>
-            <section className={dialog.panel} data-kind="work" data-time-invalid={timeConflict || undefined}
-              aria-labelledby={`${listId}-timing`}>
-              <div className={dialog.panelTitle}>
-                <h3 id={`${listId}-timing`}>排定時段</h3>
-                {selected.defaults.length > 0 && <Button type="button" className={timingButtonClass}
-                  data-tone={batch ? "neutral" : undefined} onClick={() => applyDefaults(selected)}>
-                  {batch && <RotateCcw size={17} aria-hidden="true" />}<span>套用班別預設</span>
-                </Button>}
-              </div>
-              <div className={dialog.panelBody}>
-                <p className={styles.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位。</p>
-                {firstInvalid === undefined && timingAlert}
-                {segments.map((segment, index) => {
-                  const invalid = highlighted?.invalid.has(index)
-                  const description = invalid ? timeErrorId : undefined
-                  const gap = timeIssue ? undefined : segmentGap(segments, index)
-                  return (
-                    <Fragment key={segment.key}>
-                      {index === firstInvalid && timingAlert}
-                      {gap && <p className={dialog.gap} data-punch={gap.punch || undefined}>{gap.text}</p>}
-                      <fieldset className={`${styles.segment} ${dialog.segment}`} data-time-invalid={invalid || undefined}
-                        aria-describedby={description}>
-                        <legend>第 {index + 1} 段</legend>
-                        <TimeFields kind="start" index={index} date={date} segment={segment}
-                          issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                        <TimeFields kind="end" index={index} date={date} segment={segment}
-                          issueId={description} change={(value) => changeSegment(segment.key, value)} />
-                        {segments.length > 1 && <Button type="button" className={timingButtonClass} data-tone={batch ? "danger" : undefined} onClick={() => {
-                          updateForm()
-                          setSegments((items) => items.filter((item) => item.key !== segment.key))
-                        }}>{batch && <Trash2 size={17} aria-hidden="true" />}<span>移除第 {index + 1} 段</span></Button>}
-                      </fieldset>
-                    </Fragment>
-                  )
-                })}
-                <Tip tone="notice" id={`${listId}-gap`}>若新增時段的開始時間跟上一時段的結束時間相隔 3 小時以上，就必須打卡</Tip>
-                <Button type="button" className={`${styles.timingAction} ${dialog.add}`} aria-describedby={`${listId}-gap`} onClick={() => {
-                  updateForm()
-                  setSegments((items) => [...items, { key: items[items.length - 1].key + 1, ...blankSegment }])
-                }}><Plus size={18} aria-hidden="true" />新增時段</Button>
-              </div>
-            </section>
-          </>
+          <ShiftTimesSection segments={segments} date={date} valid={!timeIssue} error={timeError} invalid={highlighted?.invalid}
+            conflict={timeConflict} outlined={batch} change={(next) => { updateForm(); setSegments(next) }}
+            applyDefaults={selected.defaults.length > 0 ? () => applyDefaults(selected) : undefined} />
         )}
-        {!clearOnly && (
-          <Field className={dialog.note}>
-            <div className={dialog.noteTitle}>
-              <NotebookPen size={20} aria-hidden="true" /><FieldLabel>備註</FieldLabel>
-              <span aria-hidden="true">{Array.from(note).length}/{rosterNoteLimit}</span>
-            </div>
-            <Textarea className={`${styles.note} ${dialog.noteText}`} name="note" value={note} rows={2} autoResize
-              maxLength={rosterNoteLimit} placeholder={`選填，例如支援其他單位、指定區域，最多 ${rosterNoteLimit} 字`}
-              onChange={(event) => { updateForm(); setNote(event.target.value) }} />
-          </Field>
-        )}
+        {!clearOnly && <ShiftNoteField note={note} change={(next) => { updateForm(); setNote(next) }} />}
         {batch && <Field className={styles.nextDay}>
           <Checkbox name="overwrite" checked={overwrite}
             onCheckedChange={(checked) => {
@@ -377,10 +298,4 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
       </div>
     </form>
   )
-}
-
-/** What a part of the form asks people to know before they fill it in; amber where it asks something of them. */
-function Tip({ id, tone, children }: { id?: string; tone?: "notice"; children: ReactNode }) {
-  const Icon = tone ? Clock : Info
-  return <p id={id} className={dialog.tip} data-tone={tone}><Icon size={20} aria-hidden="true" /><span>{children}</span></p>
 }

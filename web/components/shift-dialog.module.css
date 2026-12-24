@@ -415,3 +415,20 @@
     outline-offset: -2px;
   }
 }
+
+/* The buttons of a day in 全單位排班: clearing it stands apart from the two that close the dialog. */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.footer > button:first-child {
+  margin-inline-end: auto;
+}
+
+@container shift-dialog (max-width: 24rem) {
+  .footer > button {
+    flex: 1 1 8rem;
+  }
+}

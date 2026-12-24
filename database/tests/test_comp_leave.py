@@ -326,7 +326,7 @@ def test_the_day_off_choices(isolated_db):
     org = Org(conn)
     offered = [(shift["code"], shift["name"]) for shift in check(conn, "hr.roster_shift_options(%s)", org.unit)
                if shift["kind"] == "off" and shift["selectable"]]
-    assert offered == [("R", "一般休假"), ("AL", "特休假"), ("CL", "補休假")]
+    assert offered == [("R", "一般休假"), ("RQ", "預約休"), ("AL", "特休假"), ("CL", "補休假")]
 
 
 # --- 員工資料維護 -----------------------------------------------------------------------------------------------------

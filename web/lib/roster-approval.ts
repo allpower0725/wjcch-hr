@@ -2,9 +2,14 @@ import type { LongLeave } from "./long-leave"
 import type { AnnualPlan, CompPlan } from "./roster-days-off"
 import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
 import type { RosterPerson, RosterUnit } from "./roster-db"
+import { parseSheetChanges, type SheetChange, type SheetProblem } from "./unit-sheet"
 
 export type ApprovalState = {
   members?: Record<number, ApprovalMemberState>
+  /** Whether the viewer sends this unit's roster, and so may open 全單位排班. */
+  canArrange?: boolean
+  /** The unit's people in the order its sender keeps. */
+  order?: number[] | null
 }
 
 /** leave: approved 長假 covers the whole month, so there is no roster to send. */
@@ -39,6 +44,8 @@ export type ApprovalCard = {
   canWithdraw: boolean
   notice: boolean
   blockReason: string | null
+  /** The sender sent a newer roster, so this one is no longer approved. */
+  replaced?: boolean
 }
 
 export type ApprovalDetail = ApprovalCard & {
@@ -87,6 +94,10 @@ export type ApprovalPost =
   | { action: "returnMember"; submissionId: string; reason: string }
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
+  | { action: "unitSave"; unitId: number; month: string; revision: number; changes: SheetChange[]; keys: Record<string, string> }
+  | { action: "unitSend"; unitId: number; month: string; baseKey: string; changes: SheetChange[]; hospitalAction?: HospitalAction;
+      approveOnSubmit?: true; reason?: string }
+  | { action: "unitOrder"; unitId: number; month: string; employeeIds: number[] }
 export type ApprovalRequest = ApprovalPost
   | { action: "reviewAccess" }
   | { action: "reviewUnits"; month: string }
@@ -94,9 +105,11 @@ export type ApprovalRequest = ApprovalPost
   | { action: "reviewCase"; caseId: string }
   | { action: "reviewInbox" }
   | { action: "state"; unitId: number; month: string }
+  | { action: "unitSheet"; unitId: number; month: string }
   | { action: "queue"; month?: string }
   | { action: "detail"; caseId: string }
-export type ApprovalFailure = { error: string; status: number }
+/** stale and problems come with 全單位排班: the sheet changed since it was opened, or cells keep it from being sent. */
+export type ApprovalFailure = { error: string; status: number; stale?: boolean; problems?: SheetProblem[] }
 
 export type ReviewUnitStatus = Exclude<ApprovalMemberStatus, "leave"> | "ready" | "awaitingUnit"
 export type ReviewUnit = RosterUnit & { status?: ReviewUnitStatus; received?: number; total?: number; batchSize?: number }
@@ -148,13 +161,21 @@ export type ReviewMonth = {
     needsHospitalAction: boolean
     hospitalRecipient?: HospitalRecipient | null
     reason: string | null
+    /** Sending stops the approval of the case before. */
+    replaces?: boolean
   } | null
+  /** The days a unit's case changes in the roster in force. */
+  changes?: { employeeId: number; date: string; before: RosterDay | null; after: RosterDay | null }[]
 }
 
 const integer = (value: unknown, min: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2147483647
 export const approvalCaseId = (value: unknown): value is string =>
   typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n
+
+const contentKey = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{32}$/.test(value)
+const contentKeys = (value: unknown): value is Record<string, string> => value !== null && typeof value === "object" &&
+  !Array.isArray(value) && Object.entries(value).every(([id, key]) => /^[1-9][0-9]{0,9}$/.test(id) && contentKey(key))
 
 export const isHospitalAction = (value: unknown): value is HospitalAction => value === "approve" || value === "notify"
 
@@ -177,7 +198,7 @@ export const rosterCaseUnits = (card: Pick<InboxCase, "sourceUnits" | "unit">) =
 export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return
   const { action, scope, unitId, employeeId, month, revision, caseId, submissionId, position, reason, hospitalAction,
-    batchKey, approveOnSubmit } =
+    batchKey, approveOnSubmit, changes, keys, baseKey, employeeIds } =
     value as Record<string, unknown>
   if (action === "memberSubmit" && integer(unitId, 1) && integer(employeeId, 1) &&
       validRosterMonth(month) && integer(revision, 0)) {
@@ -193,6 +214,27 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
       return { action, scope, unitId, month, batchKey, approveOnSubmit, reason: reason?.trim() }
     }
     return { action, scope, unitId, month, batchKey, hospitalAction }
+  }
+  if (action === "unitSave" || action === "unitSend" || action === "unitOrder") {
+    if (!integer(unitId, 1) || !validRosterMonth(month)) return
+    if (action === "unitOrder") {
+      return Array.isArray(employeeIds) && employeeIds.length > 0 && employeeIds.length <= 1000 &&
+        employeeIds.every((id): id is number => integer(id, 1)) && new Set(employeeIds).size === employeeIds.length
+        ? { action, unitId, month, employeeIds } : undefined
+    }
+    const cells = parseSheetChanges(changes, month)
+    if (!cells) return
+    if (action === "unitSave") {
+      return integer(revision, 0) && contentKeys(keys) ? { action, unitId, month, revision, changes: cells, keys } : undefined
+    }
+    if (!contentKey(baseKey)) return
+    if (approveOnSubmit !== undefined) {
+      return approveOnSubmit === true && hospitalAction === undefined &&
+        (reason === undefined || (typeof reason === "string" && Array.from(reason).length <= 500))
+        ? { action, unitId, month, baseKey, changes: cells, approveOnSubmit, reason: reason?.trim() } : undefined
+    }
+    return hospitalAction === undefined || isHospitalAction(hospitalAction)
+      ? { action, unitId, month, baseKey, changes: cells, hospitalAction } : undefined
   }
   if (action === "returnMember" && approvalCaseId(submissionId) &&
       typeof reason === "string" && reason.trim() && Array.from(reason).length <= 500) {
@@ -211,14 +253,15 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
 
 export const approvalStatusLabels: Record<string, string> = {
   draft: "草稿", submitted: "簽核中", effective: "已生效", withdrawn: "已取回", returned: "已退回",
-  rejected: "已駁回", superseded: "已替換", waiting: "待處理", approved: "已核准", notified: "已知會",
+  rejected: "已駁回", superseded: "已由新版取代", waiting: "待處理", approved: "已核准", notified: "已知會",
   current: "處理中", pending: "待處理", aggregated: "已彙整", ready: "可送出", skipped: "已略過", confirmed: "已同意",
   declined: "不同意",
 }
 export const approvalActionLabels: Record<string, string> = {
   submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會",
-  reopen: "重開上層關卡", confirm: "同意", decline: "不同意",
+  reopen: "重開上層關卡", replace: "已由新版取代", confirm: "同意", decline: "不同意",
   memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出單位班表", returnMember: "退回",
+  unitSave: "儲存", unitSend: "送出簽核", unitOrder: "調整順序",
 }
 
 export const reviewUnitStatusLabels: Record<ReviewUnitStatus, string> = {

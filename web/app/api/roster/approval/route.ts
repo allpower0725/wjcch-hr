@@ -20,9 +20,9 @@ export async function POST(request: NextRequest) {
   try {
     const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
     if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
-    const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean }>(mode, operation, undefined, scope.switchId)
+    const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean; revision?: number; saved?: true }>(mode, operation, undefined, scope.switchId)
     return "error" in result
-      ? NextResponse.json({ error: result.error }, { status: result.status })
+      ? NextResponse.json({ error: result.error, stale: result.stale, problems: result.problems }, { status: result.status })
       : NextResponse.json(result)
   } catch {
     return NextResponse.json({ error: "暫時無法處理班表簽核，請稍後再試。" }, { status: 503 })

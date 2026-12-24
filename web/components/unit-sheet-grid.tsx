@@ -1,0 +1,139 @@
+import { memo, type CSSProperties } from "react"
+import { GripVertical } from "lucide-react"
+import { dateWeekday, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
+import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
+import { longLeaveLabel, longLeaveOn, type LongLeave } from "../lib/long-leave"
+import { shiftBadge } from "../lib/roster-view"
+import {
+  adjustedTimes, hourNumber, personTotals, sameEntry, staffingSpans, type SheetCalendar, type SheetPerson, type SheetProblem, type SheetRow,
+} from "../lib/unit-sheet"
+import type { SheetCell } from "../lib/unit-sheet-state"
+import { entryTone } from "./shift-chip"
+import chips from "./shift-chip.module.css"
+import styles from "./unit-sheet.module.css"
+
+const badges = {
+  none: { text: "未送", title: "還沒送出班表" },
+  returned: { text: "退回", title: "已請本人調整" },
+  updated: { text: "更新", title: "您儲存後，這位同仁的班表已更新，請核對" },
+  swapped: { text: "調班", title: "送出後有調班或代班核准，請核對" },
+}
+const badgeOf = (person: SheetPerson) => person.notice ? badges[person.notice]
+  : person.source !== "none" || person.status === "leave" ? undefined : person.status === "returned" ? badges.returned : badges.none
+
+/** What a cell reads aloud: 林佳穎 3/3（三），D 班，時段 08–12、13:30–17:30. */
+export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
+  if (!entry) return "未排"
+  const times = adjustedTimes(entry, shifts)
+  return `${rosterShiftFor(entry, shifts)?.name ?? entry.code}${times ? `，時段 ${times.map(shortRange).join("、")}` : ""}${entry.note ? `，備註 ${entry.note}` : ""}`
+}
+
+/** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, active, viewerId, wide }: {
+  people: SheetPerson[]
+  rows: ReadonlyMap<number, SheetRow>
+  /** What a changed cell differs from. */
+  reference: ReadonlyMap<number, SheetRow>
+  month: string
+  shifts: RosterShiftType[]
+  longLeaves: LongLeave[] | null
+  problems: ReadonlyMap<number, SheetProblem[]>
+  calendar: SheetCalendar | null
+  counts: number[][]
+  active: SheetCell | undefined
+  viewerId: number
+  /** The longest code a cell has to hold, in characters. */
+  wide: number
+}) {
+  const dates = monthDates(month)
+  const holidays = new Map(calendar?.holidays.map((holiday) => [holiday.date, holiday.title]))
+  const kind = (date: string) => holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined
+  return (
+    <table className={styles.grid} role="grid" aria-rowcount={people.length + 4} aria-colcount={dates.length + 5}
+      style={{ "--days": dates.length, "--code": wide } as CSSProperties}>
+      <caption className="sr-only">全單位班表，方向鍵移動，Enter 排入選取的班別或微調時段，Delete 清除</caption>
+      <colgroup><col className={styles.nameColumn} />{dates.map((date) => <col key={date} />)}<col className={styles.sumColumn} span={4} /></colgroup>
+      <thead><tr>
+        <th scope="col" className={styles.name}>人員</th>
+        {dates.map((date) => <th scope="col" key={date} data-day={kind(date)} data-date={date} title={holidays.get(date)}>
+          {Number(date.slice(8))}<span>{weekdayName(date)}</span>{holidays.has(date) && <span className="sr-only">{holidays.get(date)}</span>}</th>)}
+        <th scope="col" className={styles.sum}>休假<span>天</span></th>
+        <th scope="col" className={styles.sum}>工時<span>小時</span></th>
+        <th scope="col" className={styles.sum}>特休<span>小時</span></th>
+        <th scope="col" className={styles.sum}>補休<span>小時</span></th>
+      </tr></thead>
+      <tbody>{people.map((person, index) => (
+        <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
+          reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
+          problems={problems.get(person.employeeId)} own={person.employeeId === viewerId}
+          activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
+      ))}</tbody>
+      <tfoot>{staffingSpans.map((span, index) => (
+        <tr key={span.label}>
+          <th scope="row" className={styles.name}>{span.label}<span className={styles.hours}> {span.hours}</span></th>
+          {counts[index].map((count, day) => <td key={day} data-zero={count === 0 || undefined}
+            title={`${rosterDateLabel(dates[day])} ${span.label}最少 ${count} 人`}>{count}</td>)}
+          <td colSpan={4} />
+        </tr>
+      ))}</tfoot>
+    </table>
+  )
+}
+
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, own, activeDate }: {
+  person: SheetPerson
+  place: number
+  row: SheetRow
+  reference: SheetRow | undefined
+  month: string
+  shifts: RosterShiftType[]
+  longLeaves: LongLeave[] | null
+  calendar: SheetCalendar | null
+  problems: SheetProblem[] | undefined
+  own: boolean
+  activeDate: string | undefined
+}) {
+  const totals = personTotals(person, row, month, longLeaves)
+  const badge = badgeOf(person)
+  const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
+  const personProblem = problems?.find((problem) => problem.date === null)
+  const balance = (minutes: number | undefined, label: string) => (
+    <td className={styles.sum} data-short={minutes !== undefined && minutes < 0 || undefined}
+      title={minutes === undefined ? `${label}未設定` : minutes < 0 ? `${label}不足` : undefined}>
+      {minutes === undefined ? <span className={styles.unset}>未設定</span> : hourNumber(minutes)}</td>
+  )
+  return (
+    <tr data-person={person.employeeId} data-problem={personProblem ? "" : undefined}>
+      <th scope="row" className={styles.name}>
+        <div>
+          <button type="button" className={styles.handle} data-handle={person.employeeId}
+            aria-label={`調整${person.name}的順序，目前第 ${place} 位，上下方向鍵移動`}><GripVertical size={18} aria-hidden="true" /></button>
+          <span className={styles.person} data-own={own || undefined}>{person.name}</span>
+          {badge && <span className={styles.badge} title={person.returnReason ? `${badge.title}：${person.returnReason}` : badge.title}>{badge.text}</span>}
+        </div>
+      </th>
+      {monthDates(month).map((date) => {
+        const entry = row.get(date)
+        const away = longLeaveOn(longLeaves ?? undefined, person.employeeId, date)
+        const changed = !sameEntry(entry, reference?.get(date))
+        const problem = problems?.find((item) => item.date === date)
+        const summary = `${away ? `${longLeaveLabel(away)}${entry ? `，已排${cellSummary(entry, shifts)}` : ""}` : cellSummary(entry, shifts)}${
+          changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}`
+        return (
+          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message}
+            data-day={holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined}
+            data-problem={problem ? "" : undefined} aria-label={`${person.name} ${rosterDateLabel(date)}，${summary}`}>
+            {entry ? <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={changed || undefined}
+              data-adjusted={adjustedTimes(entry, shifts) ? "" : undefined} data-noted={entry.note ? "" : undefined}>{shiftBadge(entry, false)}</span>
+              : away ? <span className={`${chips.chip} ${styles.shift}`} data-tone="away" data-changed={changed || undefined}>假</span>
+                : changed ? <span className={styles.cleared} /> : null}
+          </td>
+        )
+      })}
+      <td className={styles.sum}>{totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}</td>
+      <td className={styles.sum}>{hourNumber(totals.workMinutes)}</td>
+      {balance(totals.annual, "特休")}
+      {balance(totals.comp, "補休")}
+    </tr>
+  )
+})

@@ -235,29 +235,21 @@ def test_personal_rosters_are_told_when_the_unit_is_sent_and_in_force(org):
     assert updates(conn, manager, "roster") == [] and counts(conn, manager)["approvals"] == 0
 
 
-def test_returned_rosters_are_told_to_the_manager_and_wait_on_the_members(org):
+def test_returned_rosters_are_told_to_the_manager_alone(org):
     conn, _, unit, _, acting, manager, first, second, _ = org
     sent_by_both(conn, unit, first, second)
     case = int(aggregate(conn, manager, unit)["caseId"])
     step = request(conn, acting, "reviewCase", caseId=case)["position"]
     assert "error" not in request(conn, acting, "return", caseId=case, position=step, reason="請核對")
     assert told(conn, manager, "roster") == [("roster_unit", "returned", None, None, "請核對")]
-    # On the member's card the returned roster waits already, unless its month is no longer listed there.
-    waiting = [item for item in items(conn, first, "roster") if item.get("status") == "returned"]
-    assert len(waiting) + len(updates(conn, first, "roster")) == 1
-    [row] = news(conn, first)
-    assert (row[4]["details"]["state"], "reason" in row[4]["details"]) == ("returned", False)
-
-    # Sent again, neither hears of the one before.
-    revision = conn.execute("""
-        SELECT revision FROM hr.roster_version WHERE department_id = %s AND month_start = %s AND status = 'draft'
-    """, (unit, MONTH)).fetchone()[0]
-    for person in (first, second):
-        sent = submit_person(conn, person, unit, person, revision)
-        assert "submissionId" in sent, sent
+    # It is back with the manager, not with the members.
+    assert [item for item in items(conn, first, "roster") if item.get("status") == "returned"] == []
     assert updates(conn, first, "roster") == []
+
+    # Sent again as it was, nobody hears of the one before.
     aggregate(conn, manager, unit)
     assert updates(conn, manager, "roster") == []
+    assert updates(conn, first, "roster") == []
 
 
 # --- The page was opened ------------------------------------------------------------------------------------------------

@@ -1,0 +1,174 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { parseApprovalPost } from "./roster-approval"
+import type { RosterDay, RosterEntry, RosterShiftType } from "./roster-draft"
+import {
+  adjustedTimes, blankDates, dateRuns, differences, fromChanges, inOrder, moved, parseSheetChanges, personTotals, sameEntry, sendProblem,
+  sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText, withEdits, type SheetPerson, type UnitSheet,
+} from "./unit-sheet"
+import { openSheet, sheetReducer } from "./unit-sheet-state"
+
+const shift = (id: number, code: string, kind: "work" | "off", ...defaults: [number, number][]) => ({
+  id, code, name: `${code} 班`, kind, selectable: true, defaults: defaults.map(([start, end]) => ({ start, end })),
+}) as unknown as RosterShiftType
+const D = shift(1, "D", "work", [480, 960])
+const A = shift(2, "A", "work", [480, 720], [780, 1020])
+const N = shift(3, "N", "work", [1440, 1920])
+const R = shift(4, "R", "off")
+const AL = shift(5, "AL", "off")
+const CL = shift(6, "CL", "off")
+const shifts = [D, A, N, R, AL, CL]
+const month = "2027-03"
+const day = (employeeId: number, date: string, type: RosterShiftType): RosterDay => ({ employeeId, date: `${month}-${date}`, ...shiftEntry(type) }) as RosterDay
+const person = (employeeId: number, more: Partial<SheetPerson> = {}): SheetPerson => ({
+  employeeId, employeeNo: `T${employeeId}`, name: `合成${employeeId}`, source: "member", key: "k", status: "submitted",
+  annualLeave: { set: true, openMinutes: 960 }, compLeave: { set: false, openMinutes: 480 }, ...more,
+})
+const sheet = (more: Partial<UnitSheet> = {}): UnitSheet => ({
+  unit: { id: 1, name: "合成單位" } as UnitSheet["unit"], month, baseKey: "b", people: [person(1), person(2)],
+  days: [day(1, "01", D), day(1, "02", R), day(2, "01", A)], previous: [], before: [], leaveDays: [], longLeaves: null, shifts, plan: null,
+  version: null, effective: false, route: [],
+  stage: { replaces: false, hospitalSender: false, needsHospitalAction: false, routeReason: null }, ...more,
+})
+const later = (entry: RosterEntry): RosterEntry => ({ ...entry, segments: entry.segments.map((segment) => ({ ...segment, start: "08:30" })) }) as RosterEntry
+
+test("an edit back to what the sheet starts from is no edit", () => {
+  const base = sheetRows(sheet().days)
+  const cell = { employeeId: 1, date: "2027-03-01" }
+  const edits = withEdits(new Map(), base, [{ ...cell, entry: shiftEntry(R) }])
+  assert.equal(edits.get(1)?.size, 1)
+  assert.equal(withEdits(edits, base, [{ ...cell, entry: shiftEntry(D) }]).size, 0)
+  assert.equal(withEdits(new Map(), base, [{ employeeId: 2, date: "2027-03-09", entry: null }]).size, 0)
+})
+
+test("times set for the day show as adjusted, the shift's own do not", () => {
+  assert.equal(adjustedTimes(shiftEntry(A), shifts), undefined)
+  assert.equal(adjustedTimes(shiftEntry(N), shifts), undefined)
+  assert.equal(adjustedTimes(shiftEntry(R), shifts), undefined)
+  assert.deepEqual(adjustedTimes(later(shiftEntry(D)), shifts), [{ start: 510, end: 960 }])
+})
+
+test("changes come back from the server as the edits they were", () => {
+  const base = sheetRows(sheet().days)
+  const edits = withEdits(new Map(), base, [
+    { employeeId: 1, date: "2027-03-01", entry: { ...later(shiftEntry(D)), note: "晚到" } as RosterEntry },
+    { employeeId: 1, date: "2027-03-02", entry: null },
+    { employeeId: 2, date: "2027-03-05", entry: shiftEntry(N) },
+  ])
+  const changes = toChanges(edits)
+  assert.deepEqual(changes.map((change) => [change.employeeId, change.date.slice(8), change.kind, change.starts, change.ends]),
+    [[1, "01", "work", [510], [960]], [1, "02", null, [], []], [2, "05", "work", [1440], [1920]]])
+  assert.deepEqual(parseSheetChanges(changes, month), changes)
+  assert.equal(unsavedCount(fromChanges(changes, sheet(), base), edits), 0)
+  assert.equal(unsavedCount(edits, new Map()), 3)
+  // Someone who left the unit since keeps no changes.
+  assert.equal(fromChanges(changes, { people: [person(1)] }, base).size, 1)
+})
+
+test("changes a page could not have made are refused", () => {
+  const good = { employeeId: 1, date: "2027-03-01", kind: "work", code: "D", note: null, starts: [480], ends: [960] }
+  assert.ok(parseSheetChanges([good], month))
+  for (const bad of [{ ...good, date: "2027-04-01" }, { ...good, starts: [], ends: [] }, { ...good, starts: [960], ends: [480] },
+    { ...good, kind: null }, { ...good, kind: "off" }, { ...good, employeeId: "1" }]) assert.equal(parseSheetChanges([bad], month), undefined)
+  assert.equal(parseSheetChanges([good, good], month), undefined)
+  assert.equal(parseSheetChanges("no", month), undefined)
+})
+
+test("the same card again keeps the day's own times; another shift brings its own", () => {
+  const cell = { employeeId: 1, date: "2027-03-01" }
+  let work = openSheet(sheet())
+  work = sheetReducer(work, { type: "put", cells: [cell], entry: later(shiftEntry(D)), stroke: 1, exact: true })
+  assert.equal(work.past.length, 1)
+  assert.equal(sheetReducer(work, { type: "put", cells: [cell], entry: shiftEntry(D), stroke: 2 }), work)
+  work = sheetReducer(work, { type: "put", cells: [cell], entry: shiftEntry(N), stroke: 3 })
+  assert.ok(sameEntry(work.rows.get(1)?.get(cell.date), shiftEntry(N)))
+})
+
+test("one stroke is undone at once and leaves other people's rows alone", () => {
+  let work = openSheet(sheet())
+  const other = work.rows.get(2)
+  for (const date of ["2027-03-04", "2027-03-05"]) {
+    work = sheetReducer(work, { type: "put", cells: [{ employeeId: 1, date }], entry: shiftEntry(R), stroke: 7 })
+  }
+  assert.equal(work.rows.get(1)?.size, 4)
+  assert.equal(work.rows.get(2), other)
+  work = sheetReducer(work, { type: "undo" })
+  assert.equal(work.rows.get(1)?.size, 2)
+  assert.equal(work.edits.size, 0)
+})
+
+test("saving keeps the way back, and a new reading keeps what is on screen", () => {
+  let work = openSheet(sheet())
+  work = sheetReducer(work, { type: "put", cells: [{ employeeId: 2, date: "2027-03-08" }], entry: shiftEntry(D), stroke: 1 })
+  work = sheetReducer(work, { type: "saved", edits: work.edits, revision: 1 })
+  assert.equal(unsavedCount(work.edits, work.saved), 0)
+  assert.equal(unsavedCount(sheetReducer(work, { type: "undo" }).edits, work.saved), 1)
+  // Person 2 has sent the same shift for that day meanwhile, so it is no change any more.
+  const again = openSheet(sheet({ days: [day(2, "08", D)] }), work.edits)
+  assert.equal(again.edits.size, 0)
+})
+
+test("休假 leaves 特休 and 補休 out, and those two are counted down apart", () => {
+  const row = sheetRows([day(1, "01", D), day(1, "02", R), day(1, "03", AL), day(1, "04", CL), day(1, "05", CL)]).get(1)!
+  assert.deepEqual(personTotals(person(1), row, month, null), { off: 1, workMinutes: 480, annual: 480, comp: -480 })
+  assert.equal(personTotals(person(1, { annualLeave: { set: false } }), row, month, null).annual, undefined)
+})
+
+test("staffing is the fewest people on at once, with the night shift that began the day before", () => {
+  const rows = sheetRows([day(1, "01", D), day(2, "01", A), day(1, "02", N)])
+  const [daytime, , night] = staffing(rows, month, [], null)
+  assert.deepEqual(daytime.slice(0, 2), [1, 0])
+  assert.deepEqual(night.slice(0, 3), [0, 0, 1])
+  const before = [{ ...day(1, "01", N), date: "2027-02-28" }]
+  assert.equal(staffing(rows, month, before, null)[2][0], 1)
+})
+
+test("blank days leave 長假 out and read as runs", () => {
+  const row = sheetRows([day(1, "04", D)]).get(1)!
+  const blank = blankDates(row, 1, month, null)
+  assert.equal(blank.length, 30)
+  assert.equal(dateRuns(blank), "3/1–3/3、3/5–3/31")
+  assert.equal(dateRuns(["2027-03-02"]), "3/2")
+})
+
+test("differences follow the sheet's order and skip people without any", () => {
+  const before = sheetRows(sheet().days)
+  const after = new Map(before).set(2, new Map([["2027-03-01", shiftEntry(R)]]))
+  const found = differences(sheet().people, before, after, month)
+  assert.deepEqual(found.map((item) => [item.person.employeeId, item.days.length]), [[2, 1]])
+})
+
+test("the same roster is not sent twice", () => {
+  const settled = [person(1, { source: "effective" }), person(2, { source: "effective" })]
+  const rows = openSheet(sheet()).rows
+  assert.equal(sendProblem(sheet(), new Map(), rows), undefined)
+  assert.match(sendProblem(sheet({ people: settled, effective: true }), new Map(), rows)!, /不需要送出/)
+  assert.match(sendProblem(sheet({ days: [] }), new Map(), new Map())!, /至少一筆/)
+  const edits = withEdits(new Map(), sheetRows(sheet().days), [{ employeeId: 1, date: "2027-03-09", entry: shiftEntry(D) }])
+  assert.equal(sendProblem(sheet({ people: settled, effective: true }), edits, rows), undefined)
+})
+
+test("the line under the title tells which roster is shown", () => {
+  assert.deepEqual(versionText(sheet({ people: [person(1), person(2, { source: "none" }), person(3, { status: "leave", source: "none" })] })),
+    { title: "同仁送出的班表", details: ["1／2 人已送出"] })
+  const version = { caseId: "1", status: "submitted", sent: 2, submittedAt: "2027-03-01T01:30:00Z", submittedBy: "甲", waitingFor: "乙", returned: null }
+  assert.deepEqual(versionText(sheet({ version, people: [person(1, { source: "case" })] })), { title: "第 2 次送出，乙簽核中", details: ["3/1 09:30 送出"] })
+})
+
+test("the unit's own order puts newcomers last", () => {
+  assert.deepEqual(inOrder([person(1), person(2), person(3)], [3, 1]).map((item) => item.employeeId), [3, 1, 2])
+  assert.deepEqual(moved([1, 2, 3], 0, 2), [2, 3, 1])
+  assert.deepEqual(moved([1, 2, 3], 2, 0), [3, 1, 2])
+})
+
+test("requests of 全單位排班 are read strictly", () => {
+  const key = "0123456789abcdef0123456789abcdef"
+  const send = { action: "unitSend", unitId: 1, month, baseKey: key, changes: [] }
+  assert.ok(parseApprovalPost(send))
+  assert.ok(parseApprovalPost({ ...send, hospitalAction: "notify" }))
+  assert.equal(parseApprovalPost({ ...send, baseKey: "x" }), undefined)
+  assert.ok(parseApprovalPost({ action: "unitSave", unitId: 1, month, revision: 0, changes: [], keys: { 1: key } }))
+  assert.equal(parseApprovalPost({ action: "unitSave", unitId: 1, month, revision: -1, changes: [], keys: {} }), undefined)
+  assert.ok(parseApprovalPost({ action: "unitOrder", unitId: 1, month, employeeIds: [2, 1] }))
+  assert.equal(parseApprovalPost({ action: "unitOrder", unitId: 1, month, employeeIds: [2, 2] }), undefined)
+})

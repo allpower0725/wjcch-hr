@@ -134,7 +134,9 @@ def test_unit_submissions_follow_independent_route(org, hospital_action):
     assert child_case["steps"][1]["status"] == "approved"
     assert child_case["steps"][-1]["employee"] == "Test vice president"
     assert not any(card["caseId"] == lower for card in request(conn, acting, "queue", month="2026-12")["cards"])
-    versions = "SELECT status FROM hr.roster_version WHERE department_id IN (%s, %s) AND month_start = %s ORDER BY department_id"
+    # The draft people worked in stays, emptied, for whoever has not sent.
+    versions = """SELECT status FROM hr.roster_version AS v WHERE department_id IN (%s, %s) AND month_start = %s
+      AND EXISTS (SELECT 1 FROM hr.roster_day AS d WHERE d.version_id = v.version_id) ORDER BY department_id"""
     if hospital_action == "approve":
         assert conn.execute(versions, (pediatrics, rehab, MONTH)).fetchall() == [("submitted",)]
         case = request(conn, hospital, "detail", caseId=lower)
@@ -198,12 +200,15 @@ def test_batches_keep_drafts_and_merge_only_after_approval(org):
     second_case = send(overview()["stage"]["batchKey"])["caseId"]
     assert request(conn, reviewer, "return", caseId=second_case, position=2, reason="請核對")["caseId"] == second_case
     assert member(conn, first, unit, first)["status"] == "effective"
-    assert member(conn, second, unit, second)["status"] == "returned"
+    # The unit's roster is back with the sender; its people need not send theirs again.
+    assert member(conn, second, unit, second)["status"] == "submitted"
+    assert not member(conn, second, unit, second)["canWithdraw"]
     assert effective_people() == [(first, 2)]
     revision, days = draft()
     assert {day["employeeId"] for day in days} == {first, second, reviewer}
-    assert submit_person(conn, second, unit, second, revision)["submissionId"]
-    final_case = send(overview()["stage"]["batchKey"])["caseId"]
+    returned = overview()["stage"]
+    assert returned["status"] == "returned" and returned["canSubmit"]
+    final_case = send(returned["batchKey"])["caseId"]
     assert not request(conn, reviewer, "approve", caseId=final_case, position=2, hospitalAction="approve")["effective"]
     assert request(conn, hospital, "approve", caseId=final_case, position=3)["effective"]
     assert effective_people() == [(first, 2), (second, 0)]
@@ -212,11 +217,11 @@ def test_batches_keep_drafts_and_merge_only_after_approval(org):
         LEFT JOIN hr.roster_shift_segment AS s USING(roster_day_id)
         WHERE v.department_id=%s AND d.employee_id=%s AND d.shift_code='A'""", (unit, first)).fetchone() == (1, 0)
     assert not overview()["stage"]["canSubmit"]
-    assert member(conn, first, unit, first)["steps"][-1]["status"] == "notified"
+    assert member(conn, first, unit, first)["steps"][-1]["status"] == "approved"
     assert member(conn, reviewer, unit, reviewer)["canEdit"]
     assert overview(hospital, first_case)["people"][0]["employeeId"] == first
-    assert overview(hospital, final_case)["people"][0]["employeeId"] == second
-    assert len(overview(hospital, final_case)["people"]) == 1
+    # Each case is the whole unit's roster.
+    assert {person["employeeId"] for person in overview(hospital, final_case)["people"]} == {first, second}
 
 
 def test_new_tables_require_server_entry_points(org):
@@ -348,7 +353,9 @@ def test_changed_assignment_cannot_capture_the_same_submission_twice(org):
     conn.execute("""UPDATE hr.department_manager SET end_date = (statement_timestamp() AT TIME ZONE 'Asia/Taipei')::date - 1
         WHERE department_id = %s AND employee_id = %s""", (pediatrics, manager))
     assert aggregate(conn, acting, pediatrics, "notify")["status"] == 409
-    assert conn.execute("SELECT count(*) FROM hr.roster_approval_case_member WHERE submission_id = ANY(%s::bigint[])", (submissions,)).fetchone() == (3,)
+    assert conn.execute("SELECT DISTINCT status FROM hr.roster_member_submission WHERE submission_id = ANY(%s::bigint[])", (submissions,)).fetchall() == [("replaced",)]
+    assert conn.execute("""SELECT count(*), count(DISTINCT m.employee_id) FROM hr.roster_approval_case_member AS link
+        JOIN hr.roster_member_submission AS m USING(submission_id) WHERE m.department_id = %s""", (pediatrics,)).fetchone() == (3, 3)
 
 
 def test_root_cannot_return_a_submission_from_an_unassigned_hierarchy(org):
@@ -380,10 +387,14 @@ def test_hospital_return_reopens_only_the_selected_unit(org):
     assert request(conn, hospital, "queue", month="2027-01")["cards"] == []
     assert request(conn, hospital, "return", caseId=lower, position=3, reason="Please review the unit")["caseId"] == lower
     assert request(conn, manager, "detail", caseId=lower)["steps"][-1]["status"] == "returned"
+    assert not member(conn, first, pediatrics, first)["canEdit"]
+    sent = next(person for person in request(conn, manager, "reviewMonth", unitId=pediatrics, month="2026-12")["people"]
+                if person["employeeId"] == first)
+    assert request(conn, manager, "returnMember", submissionId=sent["returnSubmissionId"], reason="Please correct")["submissionId"]
     assert member(conn, first, pediatrics, first)["canEdit"]
     assert member(conn, first, pediatrics, first)["status"] == "returned"
     assert member(conn, employee, sibling, employee)["status"] == "effective"
-    assert member(conn, employee, sibling, employee)["submissionId"] == sibling_submission
+    assert member(conn, employee, sibling, employee)["submissionId"] != sibling_submission
 
 
 def test_review_lists_source_units_and_rejects_administrator_only_access(org):

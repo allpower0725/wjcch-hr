@@ -25,7 +25,7 @@ KEPT = {
     "employee_line_binding", "employment_type", "home_feature_seen", "home_layout", "job_duty", "job_title",
     "license_type", "line_binding_event", "line_binding_window", "line_login_session", "profile_change",
     "punch_device", "punch_device_user", "raw_punch", "roster_shift_type", "roster_shift_type_segment",
-    "roster_shift_type_version", "system_admin_grant",
+    "roster_shift_type_version", "roster_unit_order", "system_admin_grant",
 }
 
 
@@ -52,7 +52,7 @@ def test_roster_initialization_is_scoped_and_allows_new_submissions(org):
     case = aggregate(conn, manager, unit)["caseId"]
 
     preview = initialize(conn, admin_login)["counts"]
-    assert len(preview) == 26 and preview["roster_shift_segment"] >= 2
+    assert len(preview) == 27 and preview["roster_shift_segment"] >= 2
     assert preview["roster_approval_case_member"] >= 1
     assert initialize(conn, employee_login, preview)["status"] == 403
     stale = initialize(conn, admin_login, {**preview, "roster_version": 0})
@@ -154,6 +154,7 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
         assert count >= 1 or name in {
             "roster_member_submission", "roster_member_submission_event", "roster_approval_case",
             "roster_approval_case_member", "roster_approval_step", "roster_approval_event", "roster_approval_dependency",
+            "roster_unit_plan",
             "roster_shift_segment",
         }, name
     # What stays in a table cleared only in part is not counted.

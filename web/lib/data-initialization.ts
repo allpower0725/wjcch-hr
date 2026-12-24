@@ -6,6 +6,7 @@ export const initializationGroups = [
       roster_version: "班表版本",
       roster_day: "每日班表",
       roster_shift_segment: "每日班次時段",
+      roster_unit_plan: "全單位排班的編輯",
       roster_member_submission: "個人送件",
       roster_member_submission_event: "個人送件歷程",
       roster_approval_case: "單位簽核案件",

@@ -8,9 +8,9 @@ const off = (date: string, code = "AL", employeeId = 1): RosterDay =>
   ({ employeeId, date, code, note: null, kind: "off", segments: [] })
 const base = { code: "AL" as const, availableMinutes: 960, employeeId: 1, month: "2027-01", today: "2026-12-22", away: () => false }
 
-test("plannedDaysOff counts only the person's 一般休假 of the month", () => {
-  const days = [off("2027-01-02", "R"), off("2027-01-03", "R"), off("2027-01-04"), off("2027-01-05", "R", 2), off("2027-02-01", "R")]
-  assert.equal(plannedDaysOff(days, 1, "2027-01"), 2)
+test("plannedDaysOff counts only the person's 一般休假 and 預約休 of the month", () => {
+  const days = [off("2027-01-02", "R"), off("2027-01-03", "R"), off("2027-01-04"), off("2027-01-05", "R", 2), off("2027-02-01", "R"), off("2027-01-06", "RQ")]
+  assert.equal(plannedDaysOff(days, 1, "2027-01"), 3)
 })
 
 test("the hours free for a date follow what was saved since the page loaded", () => {

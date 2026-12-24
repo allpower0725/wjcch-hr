@@ -40,6 +40,15 @@
   --action-active: #f6dfe3;
 }
 
+/* The one step a row of buttons is about: filled, so it stands out from the ones beside it. */
+:is(a, button).basic[data-tone="primary"][data-fill] {
+  --action-color: var(--white);
+  --action-hover: var(--blue-hover);
+  --action-active: #224a75;
+
+  background: var(--blue);
+}
+
 :is(a, button).basic[data-tone] > svg { flex: none; }
 :is(a, button).basic[data-tone] > span { min-inline-size: 0; }
 

@@ -6,6 +6,7 @@ import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-appr
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { longLeaveOn, workedDays } from "../lib/long-leave"
 import { ApprovalAction } from "./roster-approval-actions"
+import { RosterChanges } from "./roster-changes"
 import { RosterDateDetails, RosterTimeTrack } from "./roster-overview"
 import panel from "./roster-workspace.module.css"
 import calendar from "./roster-draft.module.css"
@@ -22,10 +23,21 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
   const { people, unit, longLeaves } = overview
   const grouped = useMemo(() => groupRosterDays(overview.days), [overview.days])
   const worked = useMemo(() => workedDays(grouped, longLeaves), [grouped, longLeaves])
+  // What this case changes in the roster in force, for whoever approves it.
+  const changed = useMemo(() => people.flatMap((person) => {
+    const days = (overview.changes ?? []).filter((change) => change.employeeId === person.employeeId)
+      .map(({ date, before, after }) => ({ date, before: before ?? undefined, after: after ?? undefined }))
+    return days.length ? [{ person, days }] : []
+  }), [people, overview.changes])
+  const changedOn = (day: string) => changed.filter((item) => item.days.some((change) => change.date === day)).length
   const byPerson = useMemo(() => new Map(people.map((person) => [person.employeeId, person])), [people])
 
   return (
       <div className={styles.reviewOverview}>
+        {changed.length > 0 && <section className={`${panel.panel} ${styles.stack} ${styles.reviewChanges}`} aria-labelledby="review-changes-title">
+          <h2 className={styles.title} id="review-changes-title">和生效中班表不同（{changed.length} 人 {overview.changes?.length} 天）</h2>
+          <RosterChanges changes={changed} shifts={overview.shifts} />
+        </section>}
         <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="review-month-title">
           <h2 className={styles.title} id="review-month-title">{unit.name}每日班表</h2>
           <Calendar mode="single" month={month} today={today} value={date} locale="zh-TW" weekdayFormat="narrow"
@@ -39,10 +51,11 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
                 const count = people.filter(filled).length
                 // Someone on 長假 has nothing to fill in that day.
                 const due = people.filter((person) => filled(person) || !longLeaveOn(longLeaves, person.employeeId, cell.date)).length
+                const moved = changedOn(cell.date)
                 const lanes = people.map((person) => workWindow(worked.get(person.employeeId), cell.date, 0, dayMinutes))
                   .filter((slots) => slots.length)
                 return <CalendarDay value={cell.date} className={calendar.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                  aria-label={`${rosterDateLabel(cell.date)}，${count}/${due} 人已填`}>
+                  aria-label={`${rosterDateLabel(cell.date)}，${count}/${due} 人已填${moved ? `，${moved} 人異動` : ""}`} data-changed={moved > 0 || undefined}>
                   <span className={calendar.dayContent}>
                     <span className={calendar.dateNumber}>{Number(cell.date.slice(8))}</span>
                     <span className={`${calendar.dayCount} ${styles.reviewDayCount}`} data-filled={count > 0}>

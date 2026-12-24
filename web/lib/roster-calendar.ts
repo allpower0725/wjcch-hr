@@ -61,6 +61,14 @@ export function rangeLabel({ start, end }: MinuteRange) {
   return `${first}–${last}`
 }
 
+const shortTime = (minutes: number) => {
+  const time = minutes === dayMinutes ? "24" : clockTime(minutes)
+  return time.endsWith(":00") ? time.slice(0, 2) : time
+}
+
+/** Times where little fits: 08–16, 08:30–17, 20–08. */
+export const shortRange = ({ start, end }: MinuteRange) => `${shortTime(start)}–${shortTime(end)}`
+
 export function segmentRanges(segments: RosterSegment[]): MinuteRange[] {
   return segments.map((part) => ({
     start: rosterMinutes(part.start, part.startNextDay),
@@ -68,7 +76,7 @@ export function segmentRanges(segments: RosterSegment[]): MinuteRange[] {
   })).sort((first, second) => first.start - second.start)
 }
 
-export function presetSegments(shift: RosterShiftType): RosterSegment[] {
+export function presetSegments(shift: Pick<RosterShiftType, "defaults">): RosterSegment[] {
   return shift.defaults.map(({ start, end }) => ({
     start: clockTime(start),
     end: clockTime(end),

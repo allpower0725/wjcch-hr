@@ -4,7 +4,7 @@ import test from "node:test"
 import { workWindow, groupRosterDays } from "./roster-calendar"
 import type { RosterDay } from "./roster-draft"
 import {
-  initialRosterView, mergeUnitDays, openingPerson, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge,
+  initialRosterView, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge, shiftTone,
   workingCount,
 } from "./roster-view"
 
@@ -35,19 +35,20 @@ test("a view the address asks for wins over the roster's status", () => {
   assert.equal(initialRosterView("month", "effective"), "month")
 })
 
-test("the roster opens on the person asked for, then the viewer, then the first one listed", () => {
-  const people = [{ employeeId: 1 }, { employeeId: 2 }, { employeeId: 3 }]
-  assert.equal(openingPerson(people, 2, 3), 3)
-  assert.equal(openingPerson(people, 2, 9), 2)
-  assert.equal(openingPerson(people, 2), 2)
-  assert.equal(openingPerson(people, 9), 1)
-  assert.equal(openingPerson([], 9), undefined)
+test("shifts take their colour from when they start, days off from what they are", () => {
+  const tone = (...times: [number, number][]) => shiftTone("work", "D", times.map(([start, end]) => ({ start: start * 60, end: end * 60 })))
+  assert.deepEqual([tone([8, 16]), tone([8, 12], [13, 17]), tone([13, 17]), tone([8, 20])], ["day", "day", "day", "day"])
+  assert.deepEqual([tone([16, 24]), tone([13, 21])], ["evening", "evening"])
+  assert.deepEqual([tone([0, 8]), tone([20, 32])], ["night", "night"])
+  assert.deepEqual(["R", "OFF", "RQ", "AL", "CL"].map((code) => shiftTone("off", code, [])), ["off", "off", "requested", "annual", "comp"])
 })
 
 test("shiftBadge names the day's shift, and offers a blank day only when it can be filled in", () => {
   assert.equal(shiftBadge(day(1, "2026-12-01"), true), "D")
   assert.equal(shiftBadge({ code: "R" }, false), "休")
   assert.equal(shiftBadge({ code: "AL" }, false), "特")
+  assert.equal(shiftBadge({ code: "RQ" }, false), "預")
+  assert.equal(shiftBadge({ code: "CL" }, false), "補")
   assert.equal(shiftBadge(undefined, true), "＋")
   assert.equal(shiftBadge(undefined, false), "")
 })

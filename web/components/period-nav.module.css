@@ -1,0 +1,186 @@
+.frame {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: clip;
+  border: 1px solid #8ba2ba;
+  border-radius: 0.75rem;
+  background: var(--white);
+}
+
+/* The dates keep one line until enlarged text leaves them no room; 月／週 then moves under them. */
+.steps {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+  min-inline-size: 0;
+}
+
+.frame .arrow,
+.frame .label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  min-block-size: 3rem;
+  block-size: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--blue-hover);
+  font: inherit;
+}
+
+.frame .label {
+  gap: 0.5rem;
+  padding: 0.125rem 0.75rem;
+  border-inline: 1px solid var(--line);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+.label svg {
+  flex: none;
+}
+
+.period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 0.5rem;
+  min-inline-size: 0;
+}
+
+.period > span {
+  color: var(--muted);
+}
+
+.frame :is(.arrow, .label):hover:not(:disabled, [aria-disabled="true"]),
+.label[data-open] {
+  background: var(--blue-pale);
+}
+
+.frame :is(.arrow, .label):active:not(:disabled, [aria-disabled="true"]) {
+  background: #dceafa;
+}
+
+.frame :is(.arrow, .label):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.frame :is(.arrow, .label):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.6;
+}
+
+.views {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: repeat(2, minmax(3rem, 1fr));
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.1875rem;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+  background: #f0f6fd;
+}
+
+.views [data-slot="segmented-control-item"] {
+  min-inline-size: 0;
+  min-block-size: 3rem;
+  block-size: auto;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 650;
+}
+
+.views [data-checked] {
+  background: var(--white);
+  color: var(--blue-hover);
+  box-shadow: 0 1px 3px #17355324;
+}
+
+.picker.picker {
+  inline-size: min(20rem, calc(100vw - 1.5rem));
+  padding: 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--white);
+  box-shadow: 0 14px 36px #18365226;
+  color: var(--ink);
+}
+
+.year {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  margin-block-end: 0.375rem;
+  text-align: center;
+}
+
+.year h2 {
+  font-size: 1.125rem;
+}
+
+.months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.picker button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 0;
+  min-block-size: 3rem;
+  block-size: auto;
+  padding: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  background: none;
+  color: var(--blue-hover);
+  font: inherit;
+  font-weight: 650;
+}
+
+.picker button:hover:not(:disabled) {
+  background: var(--blue-pale);
+}
+
+.months [data-today] {
+  border-color: var(--blue);
+}
+
+.months [aria-current] {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.months [aria-current]:hover:hover {
+  background: var(--blue-hover);
+}
+
+.picker button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.picker button:disabled {
+  opacity: 0.6;
+}
+
+@media (forced-colors: active) {
+  .views [data-checked],
+  .months [aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

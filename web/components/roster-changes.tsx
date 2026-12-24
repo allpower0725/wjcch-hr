@@ -1,0 +1,40 @@
+import { ArrowRight } from "lucide-react"
+import { rosterDateLabel, shortRange } from "../lib/roster-calendar"
+import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
+import { shiftBadge } from "../lib/roster-view"
+import { adjustedTimes, type SheetDifference } from "../lib/unit-sheet"
+import { entryTone, ShiftChip } from "./shift-chip"
+import styles from "./roster-changes.module.css"
+
+const daysShown = 6
+
+/** The days a unit's roster changes, person by person, each from what it was to what it becomes. */
+export function RosterChanges({ changes, shifts }: {
+  changes: { person: Pick<SheetDifference["person"], "employeeId" | "name">; days: SheetDifference["days"] }[]
+  shifts: RosterShiftType[]
+}) {
+  const day = ({ date, before, after }: SheetDifference["days"][number]) => <li key={date}>
+    <span className={styles.date}>{rosterDateLabel(date)}</span>
+    <Side entry={before} shifts={shifts} /><ArrowRight size={16} role="img" aria-label="改為" /><Side entry={after} shifts={shifts} />
+  </li>
+  return (
+    <ul className={styles.changes}>{changes.map(({ person, days }) => <li key={person.employeeId}>
+      <strong>{person.name}</strong>
+      <div>
+        <ul>{days.slice(0, daysShown).map(day)}</ul>
+        {days.length > daysShown && <details><summary>另有 {days.length - daysShown} 天</summary><ul>{days.slice(daysShown).map(day)}</ul></details>}
+      </div>
+    </li>)}</ul>
+  )
+}
+
+/** One side of a changed day, with its times where the code alone does not tell them. */
+function Side({ entry, shifts }: { entry: RosterEntry | null | undefined; shifts: RosterShiftType[] }) {
+  if (!entry) return <span className={styles.muted}>未排</span>
+  const times = adjustedTimes(entry, shifts)
+  return <>
+    <ShiftChip tone={entryTone(entry)}>{shiftBadge(entry, false)}</ShiftChip>
+    {times && <span className={styles.muted}>{times.map(shortRange).join("、")}</span>}
+    {entry.note && <span className={styles.muted}>{entry.note}</span>}
+  </>
+}

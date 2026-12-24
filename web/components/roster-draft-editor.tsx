@@ -6,12 +6,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescripti
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { Field, FieldLabel } from "@ui-sdk/react/field"
-import { Input } from "@ui-sdk/react/input"
-import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { ArrowLeftRight, ArrowRight, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Eraser, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowRight, CalendarClock, CalendarDays, CalendarPlus, Eraser, Pencil, Plus, Trash2, X } from "lucide-react"
 import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
@@ -19,12 +14,13 @@ import { rosterFeature } from "../lib/features"
 import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
-  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
-  weekdayName, workWindow, type RosterView,
+  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetDate, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
+  weekDates, weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-off"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
+import { inOrder } from "../lib/unit-sheet"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { ProgressUpdates } from "./approval-progress"
 import { AttentionItem, AttentionList } from "./attention-items"
@@ -32,8 +28,10 @@ import { FeatureHeader } from "./feature-header"
 import { LoadingFeedback, PortalLink } from "./loading-state"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
-import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek, RosterWeekNav } from "./roster-overview"
+import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
+import { PeriodNav } from "./period-nav"
+import { UnitSheet } from "./unit-sheet"
 import { ShiftForm, type LeaveChoice } from "./roster-shift-form"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
@@ -44,7 +42,7 @@ type BatchMode = "add" | "delete"
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 
 export function RosterDraftEditor({ unit, units, month, today, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, initialPerson, readsUnit, unitView, daysOffAllowed, attention }: {
+  initialView, initialDate, opensSheet, readsUnit, unitView, daysOffAllowed, attention }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -56,7 +54,8 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   approvalError?: string
   initialView: RosterView
   initialDate: string
-  initialPerson?: number
+  /** Whether the page opens 全單位排班 at once, as links from 主管簽核 do. */
+  opensSheet?: boolean
   /** Whether colleagues come from the read-only unit view, for people who edit only themselves. */
   readsUnit: boolean
   unitView?: RosterUnitView
@@ -68,11 +67,8 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const router = useRouter()
   const rosterIdentity = useRosterIdentity()
   const [monthPending, startMonthNavigation] = useTransition()
-  const [employeeId, setEmployeeId] = useState(initialPerson)
   const [view, setView] = useState<RosterView>(initialView)
   const [activeDate, setActiveDate] = useState(initialDate)
-  const [monthInput, setMonthInput] = useState(month)
-  const [monthIssue, setMonthIssue] = useState("")
   const [batch, setBatch] = useState<BatchMode | null>(null)
   // Picking the dates of a batch needs the month; the week comes back once the batch ends.
   const [resumeWeek, setResumeWeek] = useState(false)
@@ -88,14 +84,16 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const [arrivals, setArrivals] = useState(0)
   const [dismissMessage, setDismissMessage] = useState("")
   const [status, setStatus] = useState("")
-  const employee = people.find((person) => person.employeeId === employeeId)
+  // Everyone plans their own days here; the rest of the unit is planned in 全單位排班.
+  const employee = people.find((person) => person.employeeId === viewerId)
   const memberApproval = employee && approval?.members?.[employee.employeeId]
   const saving = writeMessage !== undefined
   const grouped = useMemo(() => groupRosterDays(current.days), [current.days])
   const editableIds = useMemo(() => people.map((person) => person.employeeId), [people])
   // The calendar always shows the whole unit with the viewer first; colleagues the viewer cannot edit come from the
   // read-only unit view, and own days keep notes and the latest saves.
-  const overviewPeople = useMemo(() => ownFirst(unitView?.people ?? people, viewerId), [unitView, people, viewerId])
+  const overviewPeople = useMemo(() => ownFirst(inOrder(unitView?.people ?? people, approval?.order), viewerId),
+    [unitView, people, viewerId, approval?.order])
   const viewerShown = overviewPeople.some((person) => person.employeeId === viewerId)
   const overviewGrouped = useMemo(() => groupRosterDays(mergeUnitDays(current.days, unitView?.days, editableIds)),
     [current.days, unitView, editableIds])
@@ -105,16 +103,18 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const overviewWorked = useMemo(() => workedDays(overviewGrouped, longLeaves), [overviewGrouped, longLeaves])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
   const monthDays = monthDates(month)
-  const canEdit = (id: number) => Boolean(draft && approval?.members?.[id]?.canEdit)
-  const editable = employee !== undefined && canEdit(employee.employeeId)
+  const editable = Boolean(draft && memberApproval?.canEdit)
   const weekly = view === "week"
+  const week = weekDates(activeDate)
   const initialShift = batch ? undefined : personDays?.get(editorDates[0])
   const awayOn = (date: string) => longLeaveOn(longLeaves, employee?.employeeId, date)
   const awayDates = monthDays.filter(awayOn)
   const plannable = monthDays.filter((date) => !awayOn(date))
   const awayFilled = awayDates.filter((date) => personDays?.has(date))
   const awayNames = [...new Set(awayDates.map((date) => longLeaveLabel(awayOn(date)!)))].join("、")
-  const filled = current.days.filter((day) => day.date.startsWith(month + "-") && day.employeeId === employeeId).length
+  const filled = current.days.filter((day) => day.date.startsWith(month + "-") && day.employeeId === viewerId).length
+  const progress = !draft ? "草稿儲存尚未啟用" : employee
+    ? `${employee.name} ${filled}/${monthDays.length} 日已填${batch ? "" : !editable ? "・唯讀" : weekly ? "・可編輯" : "・點日期編輯"}` : undefined
 
   if (sourceDraft !== draft) {
     setSourceDraft(draft)
@@ -136,17 +136,15 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   }
 
   /** Opens another month in the view its own roster calls for; moving on by the week asks to stay on the week. */
-  function loadMonth(date: string, person = employeeId, keepWeek = false) {
+  function loadMonth(date: string, keepWeek = false) {
     const query = new URLSearchParams({ unit: String(unit.id), month: date.slice(0, 7), date })
     if (keepWeek) query.set("view", "week")
-    if (person) query.set("person", String(person))
     startMonthNavigation(() => router.push(`/roster?${query}`, { scroll: false }))
   }
 
-  /** Brings where the shown roster stands and is sent into view, for the person it waits on. */
-  function showApproval(person: number) {
+  /** Brings where the viewer's roster stands and is sent into view. */
+  function showApproval() {
     if (batch) stopBatch()
-    setEmployeeId(person)
     requestAnimationFrame(() => {
       const heading = document.getElementById(rosterApprovalHeading)
       heading?.focus()
@@ -157,7 +155,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   function navigate(date: string) {
     if (monthPending || !validRosterDate(date)) return
     if (date.startsWith(month + "-")) setActiveDate(date)
-    else loadMonth(date, employeeId, weekly)
+    else loadMonth(date, weekly)
   }
 
   function changeView(value: string | null) {
@@ -168,13 +166,8 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   }
 
   function changeMonth(target: string) {
-    if (monthPending) return
-    if (!validRosterMonth(target)) {
-      setMonthIssue("請輸入有效的班表月份，例如 2026-11。")
-      return
-    }
+    if (monthPending || !validRosterMonth(target)) return
     const dates = monthDates(target)
-    setMonthIssue("")
     const date = dates[Math.min(Number(activeDate.slice(8)), dates.length) - 1]
     if (target === month) setActiveDate(date)
     else loadMonth(date)
@@ -193,7 +186,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
       // Pressing the selected date again would clear it; here it opens that day like any other date.
       const date = typeof value === "string" ? value : activeDate
       if (!date.startsWith(month + "-")) return
-      if (employee) editDay(employee.employeeId, date)
+      if (employee) editDay(date)
       else setActiveDate(date)
       return
     }
@@ -202,27 +195,26 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     ) : [])
   }
 
-  /** Shows someone's day as the one being scheduled, and opens it where their roster can still be changed. */
-  function editDay(person: number, date: string) {
+  /** Selects a day, and opens it where the viewer's roster can still be changed. */
+  function editDay(date: string) {
     if (monthPending || batch) return
-    setEmployeeId(person)
     setActiveDate(date)
     setStatus("")
-    if (!canEdit(person)) return
-    if (longLeaveOn(longLeaves, person, date) && !grouped.get(person)?.has(date)) {
+    if (!editable) return
+    if (awayOn(date) && !personDays?.has(date)) {
       setStatus(`${rosterDateLabel(date)}已核准長假，不能排班。`)
     } else openEditor([date])
   }
 
-  /** What pressing someone's cell in the week does. Drafts load a month at a time, so a neighbouring month opens first. */
+  /** What pressing one of the viewer's own cells in the week does. Drafts load a month at a time, so a neighbouring month opens first. */
   function weekCellAction({ employeeId: person }: { employeeId: number }, date: string) {
-    if (!draft || !editableIds.includes(person) || !validRosterDate(date)) return undefined
+    if (!draft || !employee || person !== viewerId || !validRosterDate(date)) return undefined
     if (!date.startsWith(month + "-")) {
-      return { label: `切換到 ${Number(date.slice(5, 7))} 月`, run: () => { if (!monthPending) loadMonth(date, person, true) } }
+      return { label: `切換到 ${Number(date.slice(5, 7))} 月`, run: () => { if (!monthPending) loadMonth(date, true) } }
     }
-    const filledIn = grouped.get(person)?.has(date)
-    if (!canEdit(person) || (longLeaveOn(longLeaves, person, date) && !filledIn)) return undefined
-    return { label: filledIn ? "編輯班次" : "新增班次", run: () => editDay(person, date) }
+    const filledIn = personDays?.has(date)
+    if (!editable || (awayOn(date) && !filledIn)) return undefined
+    return { label: filledIn ? "編輯班次" : "新增班次", run: () => editDay(date) }
   }
 
   async function persist(entry: RosterEntry | null, dates: string[]) {
@@ -294,9 +286,6 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     }
   }
 
-  const monthPrevious = offsetMonth(month, -1)
-  const monthNext = offsetMonth(month, 1)
-
   return (
     <>
       <LoadingFeedback message={writeMessage ?? (monthPending ? "正在載入班表…" : undefined)} />
@@ -309,9 +298,9 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
           const look = <><ArrowRight size={18} aria-hidden="true" /><span>查看</span></>
           const { month: of, unitId } = update.details
           if (of === month && unitId === unit.id) return (
-            <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`} onClick={() => showApproval(viewerId)}>{look}</Button>
+            <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`} onClick={showApproval}>{look}</Button>
           )
-          const query = new URLSearchParams({ month: of, person: String(viewerId) })
+          const query = new URLSearchParams({ month: of })
           if (units.some((option) => option.id === unitId)) query.set("unit", String(unitId))
           return (
             <Button className={buttons.basic} data-tone="neutral" aria-label={`查看${title}`}
@@ -321,7 +310,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
         <AttentionList>
           {attention.waiting.map((item) => {
             const { title, status: label } = rosterAttention(item)
-            const query = new URLSearchParams({ month: item.month, person: String(item.employeeId) })
+            const query = new URLSearchParams({ month: item.month })
             if (units.some((option) => option.id === item.unitId)) query.set("unit", String(item.unitId))
             const here = item.month === month && item.unitId === unit.id
             const go = <><ArrowRight size={18} aria-hidden="true" /><span>前往</span></>
@@ -330,7 +319,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                 badges={[{ label, tone: item.status === "returned" ? "issue" : "notice" }]}
                 action={here
                   ? <Button className={buttons.basic} data-tone="primary" aria-label={`前往${title}`}
-                    onClick={() => showApproval(item.employeeId)}>{go}</Button>
+                    onClick={showApproval}>{go}</Button>
                   : <Button className={buttons.basic} data-tone="primary" aria-label={`前往${title}`}
                     render={<PortalLink href={`/roster?${query}`} />}>{go}</Button>} />
             )
@@ -341,85 +330,35 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
         <div className={styles.unitControl}>
           <RosterUnitSelect units={units} selectedId={unit.id} month={month} date={activeDate} />
         </div>
-        <div className={styles.personControl}>
-          <Select items={people.map((person) => ({ value: String(person.employeeId), label: `${person.name} · ${person.employeeNo}` }))}
-            value={employee ? String(employee.employeeId) : null} presentation="auto" onValueChange={(value) => {
-              if (!value) return
-              setEmployeeId(Number(value))
-              stopBatch()
-              setStatus("")
-            }}>
-            <SelectLabel className={panel.label}>排班人員</SelectLabel>
-            <SelectTrigger className={panel.trigger}>
-              <SelectValue className={panel.triggerValue} /><ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
-            </SelectTrigger>
-            <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
-              {people.map((person) => (
-                <SelectItem key={person.employeeId} value={String(person.employeeId)} className={panel.option}>
-                  <span>{person.name} · {person.employeeNo}</span>
-                  <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {editable && <div className={styles.batchTools}>
+        {(approval?.canArrange || editable) && <div className={styles.batchTools}>
+          {approval?.canArrange && !batch && <UnitSheet unit={unit} month={month} today={today} opens={opensSheet} viewerId={viewerId} />}
+          {editable && <>
           {batch ? <Button className={styles.secondary} onClick={stopBatch}>結束批次{batch === "add" ? "新增" : "刪除"}</Button> : <>
             <BatchGuide kind="add" start={() => startBatch("add")} />
             <BatchGuide kind="delete" start={() => startBatch("delete")} />
+          </>}
           </>}
         </div>}
       </div>
       <div className={styles.surface} data-view={view} aria-busy={monthPending || saving} inert={saving}>
         <section className={panel.panel} aria-label="選擇排班日期">
           <div className={`${styles.toolbar} ${styles.periodToolbar}`}>
-            <Field className={styles.monthField}>
-              <FieldLabel className="sr-only">班表月份</FieldLabel>
-              <div className={styles.monthNav}>
-                <Button className={styles.navButton} aria-label="上個月" disabled={monthPending || !validRosterMonth(monthPrevious)}
-                  focusableWhenDisabled={monthPending}
-                  onClick={() => changeMonth(monthPrevious)}><ChevronLeft size={20} aria-hidden="true" /></Button>
-                <Input className={styles.monthInput} type="month" name="month" min="1000-01" max="9999-12"
-                  value={monthInput} readOnly={monthPending} placeholder="YYYY-MM" aria-invalid={Boolean(monthIssue)}
-                  aria-describedby={monthIssue ? "roster-month-error" : undefined}
-                  onChange={(event) => {
-                    const input = event.currentTarget
-                    setMonthInput(input.value)
-                    if (input.type === "month" && validRosterMonth(input.value)) changeMonth(input.value)
-                  }}
-                  onBlur={(event) => {
-                    const input = event.currentTarget
-                    if ((input.type === "text" && input.value !== month) || !validRosterMonth(input.value)) changeMonth(input.value)
-                  }}
-                  onKeyDown={(event) => { if (event.key === "Enter" && event.currentTarget.type === "text") changeMonth(event.currentTarget.value) }} />
-                <Button className={styles.navButton} aria-label="下個月" disabled={monthPending || !validRosterMonth(monthNext)}
-                  focusableWhenDisabled={monthPending}
-                  onClick={() => changeMonth(monthNext)}><ChevronRight size={20} aria-hidden="true" /></Button>
-              </div>
-            </Field>
-            {weekly && <RosterWeekNav date={activeDate} navigationPending={monthPending} selectDate={navigate} />}
-            <SegmentedControl className={`${styles.switch} ${styles.periodSwitch}`} aria-label="行事曆期間"
-              value={view} onValueChange={changeView}>
-              <SegmentedControlItem value="month">月</SegmentedControlItem>
-              <SegmentedControlItem value="week">週</SegmentedControlItem>
-            </SegmentedControl>
-            <Button className={`${styles.navButton} ${styles.periodToggle}`}
-              aria-label={weekly ? "目前為週檢視，切換為月檢視" : "目前為月檢視，切換為週檢視"}
-              onClick={() => changeView(weekly ? "month" : "week")}>
-              {weekly ? "週" : "月"}<ArrowLeftRight size={14} aria-hidden="true" />
-            </Button>
-            {monthIssue && <p id="roster-month-error" className={`notice error ${styles.monthIssue}`} role="alert">{monthIssue}</p>}
+            <PeriodNav className={styles.period} label="班表期間" month={activeDate.slice(0, 7)} today={today} pending={monthPending}
+              detail={weekly ? `${shortRosterDate(week[0])}–${shortRosterDate(week[6])}` : undefined}
+              previous={weekly ? { label: "上一週", disabled: !validRosterDate(offsetDate(activeDate, -7)), go: () => navigate(offsetDate(activeDate, -7)) }
+                : { label: "上個月", disabled: !validRosterMonth(offsetMonth(month, -1)), go: () => changeMonth(offsetMonth(month, -1)) }}
+              next={weekly ? { label: "下一週", disabled: !validRosterDate(offsetDate(activeDate, 7)), go: () => navigate(offsetDate(activeDate, 7)) }
+                : { label: "下個月", disabled: !validRosterMonth(offsetMonth(month, 1)), go: () => changeMonth(offsetMonth(month, 1)) }}
+              selectMonth={changeMonth} view={view} changeView={changeView} />
+            <p className={styles.personProgress}>{progress}</p>
           </div>
-          <p className={styles.personProgress}>{draft
-            ? `${employee && people.length > 1 ? `${employee.name} ` : ""}${filled}/${monthDays.length} 日已填${batch ? "" : !editable ? " · 唯讀" : weekly ? " · 可編輯" : " · 點日期編輯"}`
-            : "草稿儲存尚未啟用"}</p>
           {awayDates.length > 0 && <p className={styles.awayNote} data-conflict={editable && awayFilled.length > 0 ? "" : undefined}>
             {awayDates.length === monthDays.length ? `整個月都是${awayNames}，不需排班。`
               : `${awayNames}共 ${awayDates.length} 天，不能排班。`}
             {editable && awayFilled.length > 0 && `${awayFilled.map(shortRosterDate).join("、")} 已排班，請清除後再送出。`}</p>}
           {readsUnit && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
           {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-            navigationPending={monthPending} selectDate={navigate} ownId={viewerId} selectedId={employee?.employeeId}
+            navigationPending={monthPending} selectDate={navigate} ownId={viewerId}
             longLeaves={longLeaves} cellAction={weekCellAction} /> : (
             <Calendar key={batch ?? "single"} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={batch ? batchDates : activeDate} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false} deselectable

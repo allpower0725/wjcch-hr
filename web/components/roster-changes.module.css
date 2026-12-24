@@ -1,0 +1,59 @@
+.changes,
+.changes ul {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  padding-block-end: 0.375rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.changes > li:last-child {
+  padding-block-end: 0;
+  border: 0;
+}
+
+.changes > li > strong {
+  flex: 1 0 4.5rem;
+  max-inline-size: 7rem;
+  padding-block: 0.125rem;
+  overflow-wrap: anywhere;
+}
+
+.changes > li > div {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.changes li li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.changes summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 3rem;
+  color: var(--blue-hover);
+  cursor: pointer;
+}
+
+.date {
+  min-inline-size: 5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

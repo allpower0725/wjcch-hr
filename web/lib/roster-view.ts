@@ -1,6 +1,6 @@
 import { longLeaveLabel, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus } from "./roster-approval"
-import { rangeLabel, segmentRanges, type RosterDays, type RosterView } from "./roster-calendar"
+import { dayMinutes, rangeLabel, segmentRanges, type MinuteRange, type RosterDays, type RosterView } from "./roster-calendar"
 import type { RosterPerson } from "./roster-db"
 import type { RosterDay, RosterEntry } from "./roster-draft"
 
@@ -23,18 +23,24 @@ export function initialRosterView(asked: unknown, status: ApprovalMemberStatus |
   return status === "draft" || status === "returned" ? "month" : "week"
 }
 
-/** Whose roster the page opens on: the person asked for, else the viewer, else the first one listed. */
-export function openingPerson(people: { employeeId: number }[], viewerId: number, asked?: number) {
-  const listed = (id: number | undefined) => people.find((person) => person.employeeId === id)
-  return (listed(asked) ?? listed(viewerId) ?? people[0])?.employeeId
-}
-
-const shiftBadges: Record<string, string> = { R: "休", AL: "特", L: "假", OFF: "休", X: "自" }
+const shiftBadges: Record<string, string> = { R: "休", RQ: "預", AL: "特", CL: "補", L: "假", OFF: "休", X: "自" }
 
 /** A shift in one or two characters for a date cell; a blank day shows 「＋」 only where it can be filled in. */
 export function shiftBadge(entry: Pick<RosterEntry, "code"> | undefined, editable: boolean) {
   if (!entry) return editable ? "＋" : ""
   return shiftBadges[entry.code] ?? entry.code
+}
+
+export type ShiftTone = "day" | "evening" | "night" | "off" | "requested" | "annual" | "comp" | "away"
+const offTones: Record<string, ShiftTone> = { RQ: "requested", AL: "annual", CL: "comp", L: "away" }
+
+/** The colour of a shift, by when its first part starts; one over by six in the evening is a day shift. */
+export function shiftTone(kind: RosterEntry["kind"], code: string, times: MinuteRange[]): ShiftTone {
+  if (kind === "off") return offTones[code] ?? "off"
+  if (!times.length) return "day"
+  const start = times[0].start % dayMinutes
+  if (start >= 20 * 60 || start < 6 * 60) return "night"
+  return start >= 12 * 60 && times[times.length - 1].end > 18 * 60 ? "evening" : "day"
 }
 
 /** The viewer first, everyone else in their order, so the viewer's own shifts lead each day's tracks and lists. */
