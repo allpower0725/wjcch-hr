@@ -6,6 +6,7 @@ import type { AutoPreferences } from "./auto-roster-model"
 import { monthStats } from "./hospital-calendar"
 import { longLeaveOn } from "./long-leave"
 import { monthDates, offsetDate, segmentRanges, type MinuteRange } from "./roster-calendar"
+import { isPlainDayOff } from "./roster-days-off"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "./roster-draft"
 import {
   editedRow, fromChanges, parseSheetChanges, sameEntry, sheetRows, shiftEntry, type SheetChange, type SheetEdits, type SheetRow, type UnitSheet,
@@ -144,6 +145,17 @@ export function sheetShortages(sheet: Pick<UnitSheet, "month" | "before" | "long
     }
     return days
   }), setting, sheet.month, holidays)
+}
+
+/** The days off a row holds, 特休 and other leave aside. */
+export const plainDaysOff = (row: SheetRow | undefined) => [...row?.values() ?? []].filter((entry) => entry.kind === "off" && isPlainDayOff(entry.code)).length
+
+/** Who has fewer days off on the sheet than the run was to give them, and by how many. */
+export function daysOffShort(rows: ReadonlyMap<number, SheetRow>, setting: Pick<AutoSetting, "people">, daysOff: Readonly<Record<string, number>>) {
+  return new Map([...rows].flatMap(([id, row]) => {
+    const missing = (daysOff[id] ?? 0) - plainDaysOff(row)
+    return missing > 0 && autoPlans(setting, id) ? [[id, missing] as const] : []
+  }))
 }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)

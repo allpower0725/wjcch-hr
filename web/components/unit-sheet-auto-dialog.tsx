@@ -16,11 +16,10 @@ import {
   type AutoSetting, type AutoSpan,
 } from "../lib/auto-roster"
 import {
-  autoPlans, autoShifts, blanksToFill, filledCells, plannable, refillable, type AutoPost, type AutoView,
+  autoPlans, autoShifts, blanksToFill, filledCells, plainDaysOff, plannable, refillable, type AutoPost, type AutoView,
 } from "../lib/auto-roster-plan"
 import { periodText } from "../lib/period"
 import { dayMinutes, monthDates } from "../lib/roster-calendar"
-import { isPlainDayOff } from "../lib/roster-days-off"
 import type { RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import { editedRow, toChanges, withEdits, type SheetPerson, type SheetRow } from "../lib/unit-sheet"
@@ -41,6 +40,8 @@ export type AutoResult = {
   known: FilledCells
   setting: AutoSetting
   holidays: string[]
+  /** The days off each person was to get. */
+  daysOff: Record<string, number>
 }
 /** The setting as it is typed: a number may be missing. */
 type Draft = { spans: AutoSpan[]; maxRun: number | null; restHours: number | null; people: AutoPerson[] }
@@ -161,9 +162,10 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
 
   function run() {
     if (!view || !plan || view.suggested || dirty || !plan.blanks) return
-    void ask("run", { action: "run", unitId: unit.id, month, revision: view.revision, baseKey: sheet.baseKey,
-      daysOff: Object.fromEntries(people.map((person) => [person.employeeId, daysFor(person.employeeId)])), changes: toChanges(plan.edits) }, (result) => {
-      apply({ filled: (result as { filled: AutoFilled[] }).filled, cleared: plan.cleared, known: plan.known, setting: view.setting, holidays: view.holidays })
+    const wanted = Object.fromEntries(people.map((person) => [person.employeeId, daysFor(person.employeeId)]))
+    void ask("run", { action: "run", unitId: unit.id, month, revision: view.revision, baseKey: sheet.baseKey, daysOff: wanted, changes: toChanges(plan.edits) }, (result) => {
+      apply({ filled: (result as { filled: AutoFilled[] }).filled, cleared: plan.cleared, known: plan.known, setting: view.setting, holidays: view.holidays,
+        daysOff: wanted })
     })
   }
 
@@ -305,8 +307,7 @@ function monthPlan(work: SheetWork, view: AutoView) {
   const days = monthDates(sheet.month).length
   const people = new Map(sheet.people.map(({ employeeId: id }) => {
     const dates = plannable(sheet, view.employment, id).length
-    const off = [...rows.get(id)!.values()].filter((entry) => entry.kind === "off" && isPlainDayOff(entry.code)).length
-    return [id, { dates, off, suggested: suggestedDaysOff(view.daysOff, dates, days) }]
+    return [id, { dates, off: plainDaysOff(rows.get(id)), suggested: suggestedDaysOff(view.daysOff, dates, days) }]
   }))
   return { known, cleared, edits, rows, blanks, people, kept: [...rows.values()].reduce((total, row) => total + row.size, 0) }
 }

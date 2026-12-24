@@ -29,7 +29,7 @@ export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftT
 }
 
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, short, active, viewerId, wide }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, short, offShort, active, viewerId, wide }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -42,6 +42,8 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   counts: number[][]
   /** What 自動排班 found short, by the place of the span and the date. */
   short: ReadonlyMap<string, string>
+  /** The days off 自動排班 left someone without. */
+  offShort: ReadonlyMap<number, number>
   active: SheetCell | undefined
   viewerId: number
   /** The longest code a cell has to hold, in characters. */
@@ -67,7 +69,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
       <tbody>{people.map((person, index) => (
         <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
           reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
-          problems={problems.get(person.employeeId)} own={person.employeeId === viewerId}
+          problems={problems.get(person.employeeId)} offShort={offShort.get(person.employeeId)} own={person.employeeId === viewerId}
           activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
       ))}</tbody>
       <tfoot>{staffingSpans.map((span, index) => (
@@ -86,7 +88,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   )
 }
 
-const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, own, activeDate }: {
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, own, activeDate }: {
   person: SheetPerson
   place: number
   row: SheetRow
@@ -96,6 +98,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   longLeaves: LongLeave[] | null
   calendar: SheetCalendar | null
   problems: SheetProblem[] | undefined
+  offShort: number | undefined
   own: boolean
   activeDate: string | undefined
 }) {
@@ -136,7 +139,8 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
           </td>
         )
       })}
-      <td className={styles.sum}>{totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}</td>
+      <td className={styles.sum} data-short={offShort ? "" : undefined} title={offShort ? `休假少 ${offShort} 天` : undefined}>
+        {totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}{offShort && <span className="sr-only">，少 {offShort} 天</span>}</td>
       <td className={styles.sum}>{hourNumber(totals.workMinutes)}</td>
       {balance(totals.annual, "特休")}
       {balance(totals.comp, "補休")}

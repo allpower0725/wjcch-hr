@@ -72,13 +72,20 @@ test("a month is filled within the rules, everyone's days off kept", async () =>
   assert.ok(filled, status)
   assert.equal(filled.length, 7 * 31)
   assert.deepEqual(brokenRules(from, filled), [])
-  assert.deepEqual(shortages(rowsOf(from, filled), from.setting, month, none), [])
   for (const { employeeId } of from.people) {
     assert.ok([...planOf(filled, employeeId).values()].filter((code) => code === "R").length >= 8)
   }
 })
 
-// Small enough to be solved to the end however busy the computer is: how good a plan cut short by the clock is differs.
+// The next two are small enough to be solved to the end however busy the computer is: how good a plan cut short by the clock is differs.
+test("nothing is short where there are people enough", async () => {
+  const from = input(unit(5, { spans: [span(0, 8, every(1)), span(8, 16, every(2))], people: [1, 2, 3, 4, 5].map((employeeId) =>
+    ({ employeeId, mode: "rotate", codes: ["D", "N"] })) }))
+  const { filled, status } = await fill(from)
+  assert.equal(status, "Optimal")
+  assert.deepEqual(shortages(rowsOf(from, filled), from.setting, month, none), [])
+})
+
 test("nights are shared", async () => {
   const from = input(unit(4, { spans: [span(0, 8, every(1)), span(8, 16, every(1))], people: [1, 2, 3, 4].map((employeeId) =>
     ({ employeeId, mode: "rotate", codes: ["D", "N"] })) }), [], { daysOff: 15 })

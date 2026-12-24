@@ -16,7 +16,7 @@ import { editedRow, fromChanges, sheetRows, withEdits, type UnitSheet } from "..
 export const maxDuration = 60
 
 const refuse = (error: string, status: number, more?: object) => NextResponse.json({ error, ...more }, { status })
-const closed = "這個單位尚未開放自動排班。"
+const closed = "可參考的班表資料不足，自動排班暫時還不能使用。"
 
 /** The unit's month, what is kept for 自動排班, and the holidays; or why there is none. */
 async function readMonth(mode: RosterMode, unitId: number, month: string) {
