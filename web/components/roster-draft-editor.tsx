@@ -14,7 +14,7 @@ import { rosterFeature } from "../lib/features"
 import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
-  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetDate, offsetMonth, rosterDateLabel, rosterEntrySummary, shortRosterDate,
+  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetDate, rosterDateLabel, rosterEntrySummary, shortRosterDate,
   weekDates, weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-off"
@@ -30,7 +30,7 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { RosterApprovalFooter, rosterApprovalHeading } from "./roster-approval-actions"
 import { RosterDateDetails, RosterMonthlyHours, RosterOwnLegend, RosterTimeTrack, RosterWeek } from "./roster-overview"
 import { RosterUnitSelect } from "./roster-unit-select"
-import { PeriodNav } from "./period-nav"
+import { monthOrWeek, PeriodNav } from "./period-nav"
 import { UnitSheet } from "./unit-sheet"
 import { ShiftForm, type LeaveChoice } from "./roster-shift-form"
 import buttons from "./action-button.module.css"
@@ -343,13 +343,13 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
       <div className={styles.surface} data-view={view} aria-busy={monthPending || saving} inert={saving}>
         <section className={panel.panel} aria-label="選擇排班日期">
           <div className={`${styles.toolbar} ${styles.periodToolbar}`}>
-            <PeriodNav className={styles.period} label="班表期間" month={activeDate.slice(0, 7)} today={today} pending={monthPending}
+            <PeriodNav className={styles.period} label="班表期間" value={activeDate.slice(0, 7)} today={today} pending={monthPending}
               detail={weekly ? `${shortRosterDate(week[0])}–${shortRosterDate(week[6])}` : undefined}
               previous={weekly ? { label: "上一週", disabled: !validRosterDate(offsetDate(activeDate, -7)), go: () => navigate(offsetDate(activeDate, -7)) }
-                : { label: "上個月", disabled: !validRosterMonth(offsetMonth(month, -1)), go: () => changeMonth(offsetMonth(month, -1)) }}
+                : undefined}
               next={weekly ? { label: "下一週", disabled: !validRosterDate(offsetDate(activeDate, 7)), go: () => navigate(offsetDate(activeDate, 7)) }
-                : { label: "下個月", disabled: !validRosterMonth(offsetMonth(month, 1)), go: () => changeMonth(offsetMonth(month, 1)) }}
-              selectMonth={changeMonth} view={view} changeView={changeView} />
+                : undefined}
+              select={changeMonth} view={view} views={monthOrWeek} viewLabel="行事曆期間" changeView={changeView} />
             <p className={styles.personProgress}>{progress}</p>
           </div>
           {awayDates.length > 0 && <p className={styles.awayNote} data-conflict={editable && awayFilled.length > 0 ? "" : undefined}>

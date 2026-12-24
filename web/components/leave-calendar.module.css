@@ -26,13 +26,14 @@
   margin: 0;
 }
 
-/* The month field keeps to the end of the row and takes the whole row when there is no room beside the title. */
-.monthField {
+/* The month keeps to the end of the row and takes the whole row when there is no room beside the title. */
+.period {
   margin-inline-start: auto;
 }
 
 @container roster (max-width: 40rem) {
-  .monthField {
+  .period {
+    inline-size: 100%;
     margin-inline-start: 0;
   }
 }

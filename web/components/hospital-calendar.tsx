@@ -6,7 +6,7 @@ import { useId, useRef, useState, type Ref } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu"
-import { Calculator, CalendarHeart, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Megaphone, PartyPopper, Pencil, Plus,
+import { Calculator, CalendarHeart, CalendarPlus, ChevronDown, Megaphone, PartyPopper, Pencil, Plus,
   Trash2 } from "lucide-react"
 import { calendarDateLabel, calendarDayLabel, calendarFirstMonth, calendarLastMonth, calendarSeason, dateRangeLabel,
   dayHasMark, entriesOn, holidayTheme, monthAgenda, monthStats, type AgendaItem, type CalendarEntry, type CalendarHoliday,
@@ -15,11 +15,10 @@ import type { CalendarUpdate } from "../lib/attention-items"
 import { lunarCellText, lunarLabel, solarTerm } from "../lib/lunar"
 import { monthLabel } from "../lib/attendance"
 import { rosterTime } from "../lib/punch-roster"
-import { offsetMonth } from "../lib/roster-calendar"
 import { EmptyDayArt, HolidayIcon, SeasonArt } from "./calendar-art"
 import { CalendarEditor, type EditorView } from "./calendar-editor"
 import { CalendarUpdates } from "./calendar-updates"
-import { PortalLink } from "./loading-state"
+import { PeriodNav } from "./period-nav"
 import buttons from "./action-button.module.css"
 import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
@@ -69,8 +68,6 @@ export function HospitalCalendar({ overview: initial, selectedDate, updates }: {
   const year = Number(month.slice(0, 4))
   const stats = monthStats(month, holidays.map((holiday) => holiday.date))
   const byDate = new Map(holidays.map((holiday) => [holiday.date, holiday]))
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
   const season = calendarSeason(month)
 
   useGSAP(() => {
@@ -121,8 +118,10 @@ export function HospitalCalendar({ overview: initial, selectedDate, updates }: {
     <div ref={root} className={styles.layout}>
       <CalendarUpdates fresh={updates} month={month} onPick={show} />
       <section className={`${panel.panel} ${styles.hero}`} data-season={season} aria-labelledby="calendar-month">
+        <h2 id="calendar-month" className="sr-only">{monthLabel(month)}</h2>
+        <PeriodNav className={styles.period} label="行事曆月份" value={month} today={today} min={calendarFirstMonth}
+          max={calendarLastMonth} href={(target) => `/calendar?month=${target}`} />
         <div className={styles.heroText}>
-          <h2 id="calendar-month" className={styles.month}>{monthLabel(month)}</h2>
           <dl className={styles.stats}>
             <div data-stat><dt>放假</dt><dd><span className={styles.big}>{stats.off}</span> 天</dd></div>
             <div data-stat><dt>工時</dt><dd><span className={styles.big}>{stats.hours}</span> 小時</dd></div>
@@ -132,22 +131,16 @@ export function HospitalCalendar({ overview: initial, selectedDate, updates }: {
         <SeasonArt className={styles.art} season={season} />
       </section>
 
-      <nav className={styles.toolbar} aria-label="月份">
-        <MonthLink month={previous} enabled={previous >= calendarFirstMonth} label="上個月" />
-        <div className={styles.toolbarActions}>
-          <Button className={`${buttons.basic} ${styles.hoursButton}`} data-tone="neutral"
-            onClick={() => openView({ kind: "hours", year })}>
-            <Calculator size={18} aria-hidden="true" /><span>全年工時</span>
+      <div className={styles.toolbar}>
+        <Button className={buttons.basic} data-tone="neutral" onClick={() => openView({ kind: "hours", year })}>
+          <Calculator size={18} aria-hidden="true" /><span>全年工時</span>
+        </Button>
+        {canEdit && (
+          <Button className={buttons.basic} data-tone="primary" onClick={() => openView({ kind: "import" })}>
+            <CalendarPlus size={18} aria-hidden="true" /><span>帶入國定假日</span>
           </Button>
-          {canEdit && (
-            <Button className={`${buttons.basic} ${styles.importButton}`} data-tone="primary"
-              onClick={() => openView({ kind: "import" })}>
-              <CalendarPlus size={18} aria-hidden="true" /><span>帶入國定假日</span>
-            </Button>
-          )}
-        </div>
-        <MonthLink month={next} enabled={next <= calendarLastMonth} label="下個月" />
-      </nav>
+        )}
+      </div>
 
       <div className={styles.board}>
         <section className={`${panel.panel} ${styles.calendarPanel}`} aria-label="全院月曆">
@@ -214,20 +207,6 @@ export function HospitalCalendar({ overview: initial, selectedDate, updates }: {
         }} />
     </div>
   )
-}
-
-function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: "上個月" | "下個月" }) {
-  const previous = label === "上個月"
-  const Icon = previous ? ChevronLeft : ChevronRight
-  const content = <>
-    {previous && <Icon size={20} aria-hidden="true" />}
-    <span className={styles.navText}>{label}</span>
-    {!previous && <Icon size={20} aria-hidden="true" />}
-  </>
-  return enabled
-    ? <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label}
-      render={<PortalLink href={`/calendar?month=${month}`} />}>{content}</Button>
-    : <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label} disabled>{content}</Button>
 }
 
 const addChoices = [

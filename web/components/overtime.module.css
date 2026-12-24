@@ -76,30 +76,6 @@
   opacity: 0.3;
 }
 
-.monthNav {
-  display: flex;
-  align-items: center;
-  border-radius: 0.75rem;
-  background: var(--blue-pale);
-}
-
-.monthNav > :is(a, button) {
-  border-color: transparent;
-  background: transparent;
-}
-
-.monthNav > :is(a, button):hover:not(:disabled) {
-  background: #dceafa;
-}
-
-.month {
-  margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.35;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 .total {
   margin: 0;
   font-weight: 650;
@@ -157,13 +133,9 @@
     max-inline-size: none;
   }
 
-  .monthNav,
+  .period,
   .limit {
     flex: 1 1 100%;
-  }
-
-  .monthNav {
-    justify-content: space-between;
   }
 
   .art {

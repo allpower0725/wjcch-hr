@@ -4,19 +4,14 @@
 }
 
 /* Previous month, the month, next month: the buttons keep their touch size and the month takes the rest. */
-.monthNav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.375rem;
+.period {
+  justify-self: start;
 }
 
-.month {
-  margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.35;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+@container roster (max-width: 28rem) {
+  .period {
+    justify-self: stretch;
+  }
 }
 
 .sectionTitle {

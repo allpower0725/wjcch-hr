@@ -1,31 +1,26 @@
 "use client"
 
-import { Fragment, useEffect, useRef, useState, useTransition } from "react"
+import { Fragment, useRef, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
-import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { Field, FieldLabel } from "@ui-sdk/react/field"
-import { Input } from "@ui-sdk/react/input"
-import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { CalendarMinus, CalendarOff, CalendarX2, ChevronLeft, ChevronRight, ClockAlert, Clock3, UserCheck, UserX,
+import { CalendarMinus, CalendarOff, CalendarX2, ChevronRight, ClockAlert, Clock3, UserCheck, UserX,
   type LucideIcon } from "lucide-react"
 import { clock, dayIssues, dayLabel, daySummary, initialAttendanceDate, monthLabel, onLeaveThroughout, shiftName, shiftPoints,
-  shiftTimes, monthEnd, validAttendanceMonth } from "../lib/attendance"
+  shiftTimes, monthEnd } from "../lib/attendance"
 import { rosterTime } from "../lib/punch-roster"
 import { formatLeaveHours } from "../lib/leave-request"
-import { dateWeekday, offsetDate, offsetMonth } from "../lib/roster-calendar"
-import { validRosterDate } from "../lib/roster-draft"
+import { dateWeekday } from "../lib/roster-calendar"
 import { dayHeadline, dayRange, earliestSync, groupDay, groupMonth, monthCell, rowBadges, unitAttendanceHref,
   type MonthCell, type UnitAttendance, type UnitAttendanceView, type UnitDay, type UnitDayRow,
   type UnitMonth } from "../lib/unit-attendance"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { dayOrMonth, PeriodNav } from "./period-nav"
 import { UnitAttendanceArt } from "./unit-attendance-art"
 import { UnitSelect } from "./unit-select"
 import cards from "./approval-card-list.module.css"
-import draft from "./roster-draft.module.css"
 import maintenance from "./employee-maintenance.module.css"
 import panel from "./roster-workspace.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -46,8 +41,6 @@ export function UnitAttendanceBoard({ data, view, date }: { data: UnitAttendance
   const root = useRef<HTMLDivElement>(null)
   const shown = useRef({ view, date })
   const { min, max } = dayRange(data)
-  const previous = offsetDate(date, -1)
-  const next = offsetDate(date, 1)
   const synced = earliestSync(people)
   const relative = dayHeadline(date, today)
   // Today stays out of the address, so the page opened again tomorrow shows tomorrow.
@@ -103,32 +96,16 @@ export function UnitAttendanceBoard({ data, view, date }: { data: UnitAttendance
       <LoadingFeedback message={navigating ? "載入中，請稍候…" : undefined} />
 
       <section className={`${panel.panel} ${styles.controls}`} aria-label={monthly ? "選擇檢視、單位與月份" : "選擇檢視、單位與日期"}>
-        <SegmentedControl className={`${draft.switch} ${styles.view}`} aria-label="檢視" value={view}
-          onValueChange={(value) => { if (value !== view && (value === "day" || value === "month")) open({ view: value }) }}>
-          <SegmentedControlItem value="day">當日</SegmentedControlItem>
-          <SegmentedControlItem value="month">本月</SegmentedControlItem>
-        </SegmentedControl>
+        <PeriodNav className={styles.period} label="出勤期間" today={today} pending={navigating}
+          {...(monthly ? { unit: "month", value: month, min: firstMonth, max: lastMonth, select: (value) => open({ date: monthDate(value) }) }
+            : { unit: "day", value: date, min, max, select: (value) => open({ date: value }) })}
+          view={view} views={dayOrMonth} viewLabel="檢視"
+          changeView={(value) => { if (value !== view && (value === "day" || value === "month")) open({ view: value }) }} />
         {severalUnits && (
           <div className={styles.unit}>
             <UnitSelect units={units} value={unit} all="全部所轄單位" change={(value) => open({ unit: value })} />
           </div>
         )}
-        <div className={styles.dayNav}>
-          {monthly ? (
-            <>
-              <StepLink href={href({ date: monthDate(offsetMonth(month, -1)) })} enabled={month > firstMonth} label="上個月" />
-              <PeriodInput key="month" type="month" value={month} min={firstMonth} max={lastMonth}
-                change={(value) => open({ date: monthDate(value) })} />
-              <StepLink href={href({ date: monthDate(offsetMonth(month, 1)) })} enabled={month < lastMonth} label="下個月" />
-            </>
-          ) : (
-            <>
-              <StepLink href={href({ date: previous })} enabled={previous >= min} label="前一天" />
-              <PeriodInput key="date" type="date" value={date} min={min} max={max} change={(value) => open({ date: value })} />
-              <StepLink href={href({ date: next })} enabled={next <= max} label="後一天" />
-            </>
-          )}
-        </div>
       </section>
 
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="unit-period">
@@ -294,55 +271,6 @@ function MonthCount({ label, value, unit, issue }: { label: string; value: strin
       <span className={styles.countLabel}>{label} </span>{value}
       {unit === "小時" ? <> <span className={styles.countLabel}>小</span>時</> : <span className={styles.countLabel}> {unit}</span>}
     </td>
-  )
-}
-
-function StepLink({ href, enabled, label }: { href: string; enabled: boolean; label: "前一天" | "後一天" | "上個月" | "下個月" }) {
-  const Icon = label === "前一天" || label === "上個月" ? ChevronLeft : ChevronRight
-  const icon = <Icon size={20} aria-hidden="true" />
-  return enabled
-    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={href} scroll={false} prefetch={false} />}>{icon}</Button>
-    : <Button className={draft.navButton} aria-label={label} disabled>{icon}</Button>
-}
-
-/** Typing passes through other dates on the way, so a day or month opens once the input rests, or at Enter or on leaving it. */
-function PeriodInput({ type, value: current, min, max, change }: {
-  type: "date" | "month"
-  value: string
-  min: string
-  max: string
-  change(value: string): void
-}) {
-  const [value, setValue] = useState(current)
-  const [opened, setOpened] = useState(current)
-  const timer = useRef<number>(undefined)
-  // The input stays in place, and keeps the focus, while another day opens.
-  if (opened !== current) {
-    setOpened(current)
-    setValue(current)
-  }
-  const valid = (next: string) => (type === "date" ? validRosterDate(next) : validAttendanceMonth(next)) && next >= min && next <= max
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  function go(next: string) {
-    window.clearTimeout(timer.current)
-    if (valid(next) && next !== current) change(next)
-  }
-
-  return (
-    <Field className={styles.dayField}>
-      <FieldLabel className="sr-only">{type === "date" ? "日期" : "月份"}</FieldLabel>
-      <Input className={draft.monthInput} type={type} name={type} min={min} max={max} value={value}
-        placeholder={type === "date" ? "YYYY-MM-DD" : "YYYY-MM"}
-        onChange={(event) => {
-          const next = event.currentTarget.value
-          setValue(next)
-          window.clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => go(next), 700)
-        }}
-        onKeyDown={(event) => { if (event.key === "Enter") go(value) }}
-        onBlur={() => { if (valid(value)) go(value); else { window.clearTimeout(timer.current); setValue(current) } }} />
-    </Field>
   )
 }
 

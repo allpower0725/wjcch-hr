@@ -3,10 +3,9 @@
   min-inline-size: 0;
 }
 
-/* The view and the unit share a line, with the period below, until there is room for all three. */
+/* The period with its views, then the unit: one line where both have room. */
 .controls {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem 0.75rem;
 }
@@ -24,41 +23,19 @@
   }
 }
 
-.view {
-  grid-template-columns: repeat(2, minmax(3.25rem, max-content));
+.period {
+  justify-self: start;
 }
 
-.controls > .dayNav {
-  grid-column: 1 / -1;
-}
-
-.dayNav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.dayField {
-  min-inline-size: 0;
-}
-
-.dayField input {
-  text-align: center;
+@container unit-attendance (inline-size < 42rem) {
+  .period {
+    inline-size: 100%;
+  }
 }
 
 @container unit-attendance (inline-size >= 42rem) {
   .controls {
-    grid-template-columns: auto minmax(0, 1fr) minmax(16rem, 20rem);
-  }
-
-  .controls > .dayNav {
-    grid-column: auto;
-  }
-
-  /* No unit to choose. */
-  .view + .dayNav {
-    inline-size: min(100%, 20rem);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 }
 
@@ -495,22 +472,8 @@ section.away {
   overflow-wrap: anywhere;
 }
 
-/* Very large text on a narrow screen: the date takes a line of its own, and the picture makes way for the words. */
+/* Very large text on a narrow screen: the picture makes way for the words. */
 @container unit-attendance (inline-size < 14rem) {
-  .controls {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dayNav {
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-  }
-
-  .dayField {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
-
   .art {
     display: none;
   }

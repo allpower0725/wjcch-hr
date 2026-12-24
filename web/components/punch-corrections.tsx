@@ -10,7 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { TimeInput } from "@ui-sdk/react/time-input"
-import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Timer, Undo2, X } from "lucide-react"
+import { Check, CircleAlert, ClipboardList, Eye, FilePen, Fingerprint, Send, Timer, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import {
   clock, dayLabel, monthLabel, pointSide, shiftName, shiftPoints, shiftTimes, type AttendanceShift, type ShiftPoint,
@@ -25,10 +25,10 @@ import {
 } from "../lib/punch-correction"
 import { formatMinutes, overtimeDate, overtimePeriod, overtimeTimes } from "../lib/overtime"
 import type { ApprovalStep } from "../lib/roster-approval"
-import { offsetMonth } from "../lib/roster-calendar"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { PeriodNav } from "./period-nav"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -96,8 +96,6 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
   const applications = [...data.applications, ...(data.overtimeApplications ?? [])]
     .sort((first, second) => second.submittedAt.localeCompare(first.submittedAt))
   const pending = applications.filter((item) => item.status === "submitted").length
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
   const refresh = () => startRefresh(() => router.refresh())
 
   useGSAP(() => {
@@ -119,8 +117,10 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
     <div ref={root} className={styles.layout}>
       <LoadingFeedback message={refreshing ? "正在更新補打卡…" : undefined} />
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="corrections-month">
+        <h2 id="corrections-month" className="sr-only">{monthLabel(month)}</h2>
+        <PeriodNav className={styles.period} label="補打卡月份" value={month} today={data.today} min={firstMonth} max={lastMonth}
+          waiting={waitingBefore} href={(target) => `/corrections?month=${target}`} />
         <div className={styles.heroText}>
-          <h2 id="corrections-month" className={styles.month}>{monthLabel(month)}</h2>
           <dl className={styles.stats}>
             <div data-stat><dt>需補打卡</dt><dd><span className={styles.big}>{listed.length}</span> 筆</dd></div>
             <div data-stat><dt>簽核中</dt><dd><span className={styles.big}>{pending}</span> 件</dd></div>
@@ -129,11 +129,6 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
         </div>
         <CorrectionArt className={styles.art} />
       </section>
-
-      <nav className={styles.toolbar} aria-label="月份">
-        <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" waiting={waitingBefore} />
-        <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
-      </nav>
 
       {missingDate && <p className="notice info">{dayLabel(missingDate)}沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
       {missingOvertime && <p className="notice info">這件加班沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
@@ -211,27 +206,6 @@ function ApplicationItem({ item }: { item: CorrectionApplication | OvertimeCorre
       </div>
     </li>
   )
-}
-
-function MonthLink({ month, enabled, label, waiting = 0 }: {
-  month: string
-  enabled: boolean
-  label: "上個月" | "下個月"
-  waiting?: number
-}) {
-  const back = label === "上個月"
-  const Icon = back ? ChevronLeft : ChevronRight
-  const content = <>
-    {back && <Icon size={20} aria-hidden="true" />}
-    <span className={styles.navText}>{label}</span>
-    {waiting > 0 && <span className={styles.navCount}>{waiting}</span>}
-    {!back && <Icon size={20} aria-hidden="true" />}
-  </>
-  return enabled
-    ? <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral"
-      aria-label={waiting > 0 ? `${label} ${waiting} 件待處理` : label}
-      render={<PortalLink href={`/corrections?month=${month}`} />}>{content}</Button>
-    : <Button className={`${buttons.basic} ${styles.navButton}`} data-tone="neutral" aria-label={label} disabled>{content}</Button>
 }
 
 function Empty({ text }: { text: string }) {

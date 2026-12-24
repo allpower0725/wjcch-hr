@@ -4,7 +4,7 @@ import { Fragment, useId, useRef, useState, type ComponentType, type Ref } from 
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { CalendarMinus, Check, ChevronLeft, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, Timer, X,
+import { CalendarMinus, Check, ChevronRight, Circle, ClockAlert, Fingerprint, RefreshCw, Timer, X,
   type LucideProps } from "lucide-react"
 import { clock, correctableOvertime, dayActions, dayBadges, dayLabel, dayMarks, daySummary, endpointLabel, endpointTone,
   initialAttendanceDate, isRostered, monthEnd, monthLabel, overtimeDay, overtimeMinutes, shiftName, shiftPoints, shiftTimes, summarize, withLongLeaves, type AttendanceAction, type AttendanceDay,
@@ -12,8 +12,9 @@ import { clock, correctableOvertime, dayActions, dayBadges, dayLabel, dayMarks, 
 import { formatLeaveHours, leaveTypeLabels } from "../lib/leave-request"
 import { compensationLabels, formatMinutes, resultText } from "../lib/overtime"
 import { rosterTime } from "../lib/punch-roster"
-import { dateWeekday, offsetMonth } from "../lib/roster-calendar"
+import { dateWeekday } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
+import { PeriodNav } from "./period-nav"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import maintenance from "./employee-maintenance.module.css"
@@ -60,8 +61,6 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
   const byDate = new Map(days.map((day) => [day.date, day]))
   const counts = summarize(days)
   const overtime = <div><dt>加班</dt><dd>{formatMinutes(overtimeMinutes(attendance.overtime))}</dd></div>
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
   const details = useRef<HTMLElement>(null)
   const pointer = useRef(false)
 
@@ -79,11 +78,9 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
   return (
     <div className={shared.layout}>
       <section className={`${panel.panel} ${styles.summary}`} aria-labelledby="attendance-month">
-        <div className={styles.monthNav}>
-          <MonthLink href={monthHref + previous} enabled={previous >= firstMonth} label="上個月" />
-          <h2 id="attendance-month" className={styles.month}>{monthLabel(month)}</h2>
-          <MonthLink href={monthHref + next} enabled={next <= lastMonth} label="下個月" />
-        </div>
+        <h2 id="attendance-month" className="sr-only">{monthLabel(month)}</h2>
+        <PeriodNav className={styles.period} label="出勤月份" value={month} today={today} min={firstMonth} max={lastMonth}
+          href={(target) => monthHref + target} />
         {exempt ? <>
           <p className={styles.note}>{whom}不需打卡，這裡只列出班表與打卡時間，不判定遲到、早退或缺卡。</p>
           <dl className={styles.stats}>{overtime}</dl>
@@ -182,14 +179,6 @@ function DayMarks({ day, exempt }: { day?: AttendanceDay; exempt: boolean }) {
       })}
     </span>
   )
-}
-
-function MonthLink({ href, enabled, label }: { href: string; enabled: boolean; label: string }) {
-  const Icon = label === "上個月" ? ChevronLeft : ChevronRight
-  const icon = <Icon size={20} aria-hidden="true" />
-  return enabled
-    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={href} />}>{icon}</Button>
-    : <Button className={draft.navButton} aria-label={label} disabled>{icon}</Button>
 }
 
 function Count({ label, value }: { label: string; value: number }) {

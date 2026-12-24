@@ -6,8 +6,7 @@ import { DateInput } from "@ui-sdk/react/date-input"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
-import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { CalendarPlus, Check, ChevronDown, CircleAlert, Save, Trash2, X } from "lucide-react"
+import { CalendarPlus, Check, CircleAlert, Save, Trash2, X } from "lucide-react"
 import { calendarDateLabel, calendarFirstYear, calendarLastYear, dateRangeLabel, holidayFieldErrors, holidayTheme,
   holidayTitleLimit, isCalendarField, trimText, yearStats, type CalendarEntry, type CalendarError, type CalendarHoliday,
   type CalendarOverview, type CalendarRequest, type CalendarResult, type EntryInput } from "../lib/hospital-calendar"
@@ -15,6 +14,7 @@ import { nationalHolidays } from "../lib/national-holidays"
 import { HolidayIcon } from "./calendar-art"
 import { AnnouncementForm, EventForm, type AnnouncementValues, type EventValues } from "./calendar-entry-form"
 import { LoadingFeedback } from "./loading-state"
+import { PeriodNav } from "./period-nav"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -373,10 +373,6 @@ function ImportForm({ overview, saving, submit }: {
   const existing = preview.status === "ready" ? new Map(preview.holidays.map((item) => [item.date, item.title])) : undefined
   const items = nationalHolidays(year)
   const added = existing ? items.filter((item) => !existing.has(item.date)).length : 0
-  const years = Array.from({ length: calendarLastYear - calendarFirstYear + 1 }, (_, index) => {
-    const value = String(calendarFirstYear + index)
-    return { value, label: `${value} 年` }
-  })
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -395,28 +391,11 @@ function ImportForm({ overview, saving, submit }: {
     <form className={`${draft.form} ${styles.form}`} method="post" action="/api/calendar" onSubmit={send} aria-busy={saving}>
       <div className={`${draft.fields} ${styles.fields}`} inert={saving}>
         <FormError text={error} ref={formError} />
-        <Select items={years} value={String(year)} presentation="auto" onValueChange={(next) => {
-          if (next !== null) {
+        <PeriodNav className={styles.yearNav} label="年份" unit="year" value={String(year)} today={overview.today}
+          min={String(calendarFirstYear)} max={String(calendarLastYear)} pending={saving} select={(next) => {
             setYear(Number(next))
             setError(undefined)
-          }
-        }}>
-          <div className={styles.yearRow}>
-            <SelectLabel className={panel.label}>年份</SelectLabel>
-            <SelectTrigger className={`${panel.trigger} ${styles.yearTrigger}`}>
-              <SelectValue className={panel.triggerValue}>{() => `${year} 年`}</SelectValue>
-              <ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
-            </SelectTrigger>
-          </div>
-          <SelectContent className={panel.options} sideOffset={8} collisionPadding={12}>
-            {years.map((item) => (
-              <SelectItem className={panel.option} key={item.value} value={item.value} label={item.label}>
-                <span className={panel.value}>{item.label}</span>
-                <SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          }} />
         {preview.status === "loading" && <p className={styles.previewNote} role="status">正在讀取 {year} 年已有的節日…</p>}
         {preview.status === "error" && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{preview.error}</p>}
         {existing && <>

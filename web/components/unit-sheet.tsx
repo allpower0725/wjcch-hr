@@ -14,7 +14,7 @@ import { Eraser, Info, RefreshCw, Save, Send, Table2, Undo2, WandSparkles, X } f
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
-import { monthDates, offsetMonth, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
+import { monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
 import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
@@ -135,9 +135,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
   }
 
   const navigation = (
-    <PeriodNav className={styles.month} label="班表月份" month={month} today={today} selectMonth={selectMonth}
-      previous={{ label: "上個月", disabled: !validRosterMonth(offsetMonth(month, -1)), go: () => selectMonth(offsetMonth(month, -1)) }}
-      next={{ label: "下個月", disabled: !validRosterMonth(offsetMonth(month, 1)), go: () => selectMonth(offsetMonth(month, 1)) }} />
+    <PeriodNav className={styles.month} label="班表月份" value={month} today={today} select={selectMonth} />
   )
   const closeButton = (
     <Button className={`${buttons.basic} ${styles.close}`} data-tone="neutral" aria-label="關閉全單位排班"

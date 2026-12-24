@@ -9,7 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
-import { ChevronLeft, ChevronRight, CircleAlert, Eye, FilePen, Fingerprint, LoaderCircle, Send, Timer, Undo2, X } from "lucide-react"
+import { CircleAlert, Eye, FilePen, Fingerprint, LoaderCircle, Send, Timer, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { clock, dayLabel, monthLabel } from "../lib/attendance"
 import type { OvertimeAttention } from "../lib/attention-items"
@@ -24,6 +24,7 @@ import { useRosterIdentity } from "./admin-identity-controls"
 import { AttentionItem, AttentionList } from "./attention-items"
 import { Choice } from "./leave-requests"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { PeriodNav } from "./period-nav"
 import { OvertimeArt } from "./overtime-art"
 import { CompensationBadge, UsageMeter, UsageMeters, UsageNotice } from "./overtime-content"
 import { Done, RoutePreview } from "./punch-corrections"
@@ -100,8 +101,6 @@ export function OvertimeRequests({ data, attention, date }: {
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const problem = date && overtimeDateProblem(date, data)
-  const previous = offsetMonth(month, -1)
-  const next = offsetMonth(month, 1)
   const split = compensationSplit(summary)
 
   useGSAP(() => {
@@ -130,11 +129,9 @@ export function OvertimeRequests({ data, attention, date }: {
       <section className={`${panel.panel} ${styles.card}`} aria-labelledby="overtime-month">
         <header className={styles.head}>
           <OvertimeArt className={styles.art} />
-          <div className={styles.monthNav}>
-            <MonthLink month={previous} enabled={previous >= firstMonth} label="上個月" />
-            <h2 className={styles.month} id="overtime-month">{monthLabel(month)}</h2>
-            <MonthLink month={next} enabled={next <= lastMonth} label="下個月" />
-          </div>
+          <h2 className="sr-only" id="overtime-month">{monthLabel(month)}</h2>
+          <PeriodNav className={styles.period} label="加班月份" value={month} today={data.today} min={firstMonth} max={lastMonth}
+            href={(target) => `/overtime?month=${target}`} />
           <p className={styles.total} data-stat>
             <span className={styles.quiet}>認列</span> <BigMinutes minutes={summary.countedMinutes} />
             {split && <span className={styles.quiet}>（{split}）</span>}
@@ -151,14 +148,6 @@ export function OvertimeRequests({ data, attention, date }: {
       </section>
     </div>
   )
-}
-
-function MonthLink({ month, enabled, label }: { month: string; enabled: boolean; label: "上個月" | "下個月" }) {
-  const Icon = label === "上個月" ? ChevronLeft : ChevronRight
-  const icon = <Icon size={20} aria-hidden="true" />
-  return enabled
-    ? <Button className={draft.navButton} aria-label={label} render={<PortalLink href={`/overtime?month=${month}`} />}>{icon}</Button>
-    : <Button className={draft.navButton} aria-label={label} disabled>{icon}</Button>
 }
 
 /** 12 小時 47 分 with large figures; 0 小時 without any. */
