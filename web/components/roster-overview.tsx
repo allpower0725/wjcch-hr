@@ -90,12 +90,17 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   )
 }
 
-/** What the month calendar's tracks mean: the viewer's own shifts, colleagues', and, where drafts show, those not yet in force. */
-export function RosterOwnLegend({ own = true, showEffect = false }: { own?: boolean; showEffect?: boolean }) {
+/** What the month calendar's tracks mean: the viewer's own shifts, colleagues', those running over from the day before, and, where drafts show, those not yet in force. */
+export function RosterOwnLegend({ own = true, carried = false, showEffect = false }: {
+  own?: boolean
+  carried?: boolean
+  showEffect?: boolean
+}) {
   return (
     <p className={styles.ownLegend} aria-hidden="true">
       {own && <span><span className={styles.ownSwatch} data-own="true" />我的班</span>}
       <span><span className={styles.ownSwatch} />{own ? "同事的班" : "排班時段"}</span>
+      {carried && <span><span className={styles.ownSwatch} data-carried={own ? "both" : "true"} />前一天的班</span>}
       {showEffect && <span><span className={styles.ownSwatch} data-effective="false" />尚未生效</span>}
     </p>
   )
@@ -108,24 +113,33 @@ function barStyle(range: MinuteRange, start: number, end: number): CSSProperties
   }
 }
 
-export function RosterTimeTrack({ slots, start, end, showEffect = false, own = false }: {
-  slots: (MinuteRange & { effective?: boolean })[]
+export function RosterTimeTrack({ slots, start, end, showEffect = false, showCarried = false, own = false }: {
+  slots: (MinuteRange & { effective?: boolean; carried?: boolean })[]
   start: number
   end: number
   showEffect?: boolean
+  /** Draws work that belongs to the day before lighter. */
+  showCarried?: boolean
   /** The viewer's own shifts, drawn in red and thicker. */
   own?: boolean
 }) {
   return (
     <span className={styles.timeTrack} data-own={own ? "true" : undefined} aria-hidden="true">
       {slots.map((slot) => <span key={slot.start} className={styles.timeBar} style={barStyle(slot, start, end)}
-        data-effective={showEffect ? String(slot.effective === true) : undefined} />)}
+        data-effective={showEffect ? String(slot.effective === true) : undefined}
+        data-carried={showCarried && slot.carried ? "true" : undefined} />)}
     </span>
   )
 }
 
+/** What a time on the day's timeline still needs said: whose day it belongs to, and that it is not in force yet. */
+function slotNote(carried: boolean, pending: boolean) {
+  const notes = [carried && "前一天的班", pending && "尚未生效"].filter(Boolean)
+  return notes.length ? `（${notes.join("，")}）` : ""
+}
+
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false, viewerId, ownId, countText, longLeaves }: {
+  showEffect = false, showCarried = false, viewerId, ownId, countText, longLeaves }: {
   date: string
   people: RosterViewPerson[]
   days: RosterDays
@@ -135,6 +149,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   personStatus?: (person: RosterViewPerson) => string | undefined
   personAction?: (person: RosterViewPerson) => ReactNode
   showEffect?: boolean
+  /** Marks the work that belongs to the day before on the timeline. */
+  showCarried?: boolean
   /** Who is looking, so a day from a 調班 or 代班 links to the case only for its people and managers. */
   viewerId?: number
   /** Whose row and timeline to mark as the viewer's own, in red with 「我」. */
@@ -171,8 +187,9 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           return (
             <div className={styles.timelineRow} key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong><span>{slots.map((slot) =>
-                rangeLabel(slot) + (showEffect && !slot.effective ? "（尚未生效）" : "")).join("、")}</span></div>
-              <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} own={person.employeeId === ownId} />
+                rangeLabel(slot) + slotNote(showCarried && slot.carried, showEffect && !slot.effective)).join("、")}</span></div>
+              <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} showCarried={showCarried}
+                own={person.employeeId === ownId} />
             </div>
           )
         })}

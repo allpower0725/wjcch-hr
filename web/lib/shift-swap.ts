@@ -1,4 +1,5 @@
 import { clock, dayLabel } from "./attendance"
+import { offsetDate, shortRosterDate } from "./roster-calendar"
 import { formatLeaveHours, leaveAmountLabel, leaveTypeLabels, type LeaveRoute, type LeaveStatus, type LeaveSummary } from "./leave-request"
 import type { CorrectionCase } from "./punch-correction"
 import type { RosterSource } from "./roster-draft"
@@ -86,10 +87,18 @@ export function monthHoursRow(hours: MonthHours) {
   return { before, after, change: after - before }
 }
 
+/** The times of a shift: 08:00–17:00, 22:00–次日 06:00, or the real date once when all of it is on the next day: 12/28 00:00–08:00. */
+export function shiftTimesText(start: string, end: string, date: string) {
+  const next = offsetDate(date, 1)
+  return Date.parse(start) >= Date.parse(`${next}T00:00:00+08:00`)
+    ? `${shortRosterDate(next)} ${clock(start, next)}–${clock(end, next)}`
+    : `${clock(start, date)}–${clock(end, date)}`
+}
+
 /** 白班 08:00–17:00, 大夜 22:00–次日 06:00, or the day off's name. */
 export function dayLabelText(day: DayLabel, date: string) {
   if (day.kind === "off" || !day.start || !day.end) return day.name ?? day.code ?? "休假"
-  return `${day.name ?? day.code ?? "班次"} ${clock(day.start, date)}–${clock(day.end, date)}`
+  return `${day.name ?? day.code ?? "班次"} ${shiftTimesText(day.start, day.end, date)}`
 }
 
 /** The route of a 調班 or a leave with 代班人: the colleagues agree first, in the order given, then the managers in theirs. */

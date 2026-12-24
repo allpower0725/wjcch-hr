@@ -36,6 +36,8 @@ test("a shift off the half hour keeps its own start and end", () => {
 test("a day reads as its date, shift and hours", () => {
   assert.equal(leaveDayLabel(twoPart), "12/18（五）白班 08:00–17:00")
   assert.equal(leaveDayLabel(night), "12/19（六）大夜 22:00–次日 06:00")
+  assert.equal(leaveDayLabel(day("2026-12-27", "N班", ["2026-12-28T00:00:00+08:00", "2026-12-28T08:00:00+08:00"])),
+    "12/27（日）N班 12/28 00:00–08:00")
 })
 
 test("the form opens on the whole shift of a day it was given, or on the leave sent before", () => {

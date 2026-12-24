@@ -174,7 +174,8 @@ export function rosterEntrySummary(entry: (RosterEntry & { name?: string }) | un
   return entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`
 }
 
-export type WorkRange = MinuteRange & { effective: boolean }
+/** Work within a stretch of a day; carried when it belongs to the day before and runs past midnight. */
+export type WorkRange = MinuteRange & { effective: boolean; carried: boolean }
 
 export function workWindow(days: Map<string, RosterDay> | undefined, date: string, start: number, end: number): WorkRange[] {
   return [-1, 0, 1].flatMap((offset) => {
@@ -183,9 +184,15 @@ export function workWindow(days: Map<string, RosterDay> | undefined, date: strin
     return segmentRanges(entry.segments).flatMap((segment) => {
       const first = Math.max(start, segment.start + offset * dayMinutes)
       const last = Math.min(end, segment.end + offset * dayMinutes)
-      return first < last ? [{ start: first, end: last, effective: entry.effective === true }] : []
+      return first < last ? [{ start: first, end: last, effective: entry.effective === true, carried: offset < 0 }] : []
     })
   }).sort((first, second) => first.start - second.start)
+}
+
+/** Whether any shift runs past midnight, so that some day shows work of the day before. */
+export function hasCarriedWork(days: RosterDays) {
+  return [...days.values()].some((person) => [...person.values()].some((entry) =>
+    entry.kind === "work" && segmentRanges(entry.segments).some((range) => range.end > dayMinutes)))
 }
 
 export function durationLabel(total: number) {

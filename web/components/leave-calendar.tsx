@@ -4,7 +4,7 @@ import { useMemo, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import type { LeaveUnitCalendar } from "../lib/leave-calendar-db"
-import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
+import { dateWeekday, dayMinutes, groupRosterDays, hasCarriedWork, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { longLeaveOn, workedDays } from "../lib/long-leave"
 import { ownDayLabel, ownFirst, workingCount } from "../lib/roster-view"
 import { EmptyDayArt } from "./calendar-art"
@@ -77,7 +77,7 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
                       </span>
                       <span className={roster.dayTracks} aria-hidden="true">
                         {lanes.slice(0, 4).map((lane, index) =>
-                          <RosterTimeTrack key={index} slots={lane.slots} start={0} end={dayMinutes} own={lane.own} />,
+                          <RosterTimeTrack key={index} slots={lane.slots} start={0} end={dayMinutes} showCarried own={lane.own} />,
                         )}
                       </span>
                     </span>
@@ -86,10 +86,10 @@ export function LeaveCalendar({ month, today, firstMonth, lastMonth, unit, date,
               }}</CalendarWeeks>
             </CalendarGrid>
           </Calendar>
-          <RosterOwnLegend />
+          <RosterOwnLegend carried={hasCarriedWork(worked)} />
         </> : <div className={look.empty}><EmptyDayArt className={look.emptyArt} /><p>目前沒有可顯示的單位班表。</p></div>}
       </section>
-      {unit && <RosterDateDetails date={date} people={people} days={grouped} shifts={unit.shifts} weekly={false} draftAvailable
+      {unit && <RosterDateDetails date={date} people={people} days={grouped} shifts={unit.shifts} weekly={false} draftAvailable showCarried
         viewerId={unit.viewerId} ownId={unit.viewerId} longLeaves={unit.longLeaves}
         countText={`${workingCount(people, worked, date)}/${people.length} 人上班`} />}
     </div>

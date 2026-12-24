@@ -12,6 +12,13 @@ test("a roster day reads as its shift and times, or as the day off", () => {
   assert.equal(dayLabelText({ kind: "off", code: "OFF", name: "休假", start: null, end: null }, "2026-12-14"), "休假")
   assert.equal(dayLabelText({ kind: "work", code: "N", name: "大夜", start: "2026-12-14T22:00:00+08:00",
     end: "2026-12-15T06:00:00+08:00" }, "2026-12-14"), "大夜 22:00–次日 06:00")
+  // All of it on the next day: the real date, once.
+  assert.equal(dayLabelText({ kind: "work", code: "N", name: "N班", start: "2026-12-28T00:00:00+08:00",
+    end: "2026-12-28T08:00:00+08:00" }, "2026-12-27"), "N班 12/28 00:00–08:00")
+  assert.equal(dayLabelText({ kind: "work", code: "N", name: "N班", start: "2027-01-01T00:00:00+08:00",
+    end: "2027-01-01T08:00:00+08:00" }, "2026-12-31"), "N班 1/1 00:00–08:00")
+  assert.equal(dayLabelText({ kind: "work", code: "E", name: "E班", start: "2026-12-24T16:00:00+08:00",
+    end: "2026-12-25T00:00:00+08:00" }, "2026-12-24"), "E班 16:00–次日 00:00")
   assert.equal(dayLabelText({ kind: "work", code: null, name: null, start: "2026-12-14T08:00:00+08:00",
     end: "2026-12-14T14:00:00+08:00" }, "2026-12-14"), "班次 08:00–14:00")
 })

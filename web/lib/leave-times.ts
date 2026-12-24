@@ -1,5 +1,5 @@
 import { offsetDate, rosterDateLabel } from "./roster-calendar"
-import type { DayLabel } from "./shift-swap"
+import { shiftTimesText, type DayLabel } from "./shift-swap"
 import { taipeiStamp } from "./leave-request"
 
 /** An effective work day a leave can start or end on, with the times of each part of its shift. */
@@ -51,14 +51,11 @@ export function leaveEndChoices(day: LeaveDay, after?: string): TimeChoice[] {
   })).filter((item) => after === undefined || item.stamp > after)
 }
 
-/** 12/18（五）白班 08:00–17:00, or 22:00–次日 06:00 for a shift crossing midnight. */
+/** 12/18（五）白班 08:00–17:00, with 22:00–次日 06:00 for a shift crossing midnight and 12/28 00:00–08:00 for one after it. */
 export function leaveDayLabel(day: LeaveDay) {
-  const times = parts(day)
   const name = day.day.name ?? day.day.code ?? "班次"
-  if (!times.length) return `${rosterDateLabel(day.date)}${name}`
-  const first = choice(day.date, times[0].start).label
-  const last = choice(day.date, times.at(-1)!.end).label
-  return `${rosterDateLabel(day.date)}${name} ${first}–${last}`
+  if (!day.segments.length) return `${rosterDateLabel(day.date)}${name}`
+  return `${rosterDateLabel(day.date)}${name} ${shiftTimesText(day.segments[0].start, day.segments.at(-1)!.end, day.date)}`
 }
 
 /**

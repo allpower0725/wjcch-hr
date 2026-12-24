@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { workWindow, groupRosterDays } from "./roster-calendar"
-import type { RosterDay } from "./roster-draft"
+import { hasCarriedWork, workWindow, groupRosterDays } from "./roster-calendar"
+import type { RosterDay, RosterSegment } from "./roster-draft"
 import {
   initialRosterView, mergeUnitDays, ownDayLabel, ownFirst, rosterEffectLabel, rosterMemberStatusLabel, shiftBadge, shiftTone,
   workingCount,
@@ -55,8 +55,20 @@ test("shiftBadge names the day's shift, and offers a blank day only when it can 
 
 test("workWindow tells which ranges come from effective days", () => {
   const grouped = groupRosterDays([day(1, "2026-12-01", true), day(1, "2026-12-02")]).get(1)
-  assert.deepEqual(workWindow(grouped, "2026-12-01", 0, 1440), [{ start: 480, end: 960, effective: true }])
-  assert.deepEqual(workWindow(grouped, "2026-12-02", 0, 1440), [{ start: 480, end: 960, effective: false }])
+  assert.deepEqual(workWindow(grouped, "2026-12-01", 0, 1440), [{ start: 480, end: 960, effective: true, carried: false }])
+  assert.deepEqual(workWindow(grouped, "2026-12-02", 0, 1440), [{ start: 480, end: 960, effective: false, carried: false }])
+})
+
+test("a shift past midnight shows on the next day as carried from the day before", () => {
+  const night = (segments: RosterSegment[]) =>
+    groupRosterDays([{ ...day(1, "2026-12-27", true), kind: "work", segments } as RosterDay])
+  const after = night([{ start: "00:00", end: "08:00", startNextDay: true, endNextDay: true }])
+  assert.deepEqual(workWindow(after.get(1), "2026-12-27", 0, 1440), [])
+  assert.deepEqual(workWindow(after.get(1), "2026-12-28", 0, 1440), [{ start: 0, end: 480, effective: true, carried: true }])
+  const across = night([{ start: "20:00", end: "08:00", startNextDay: false, endNextDay: true }])
+  assert.deepEqual(workWindow(across.get(1), "2026-12-27", 0, 1440), [{ start: 1200, end: 1440, effective: true, carried: false }])
+  const evening = night([{ start: "16:00", end: "00:00", startNextDay: false, endNextDay: true }])
+  assert.deepEqual([after, across, evening].map(hasCarriedWork), [true, true, false])
 })
 
 test("roster status labels say plainly whether a schedule is in force", () => {

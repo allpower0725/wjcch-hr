@@ -15,7 +15,7 @@ import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
   dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetDate, rosterDateLabel, rosterEntrySummary, shortRosterDate,
-  weekDates, weekdayName, workWindow, type RosterView,
+  hasCarriedWork, weekDates, weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-off"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
@@ -393,7 +393,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                         </span>
                         <span className={styles.dayTracks} aria-hidden="true">
                           {lanes.slice(0, 4).map((lane, index) =>
-                            <RosterTimeTrack key={index} slots={lane.slots} start={0} end={dayMinutes} showEffect own={lane.own} />,
+                            <RosterTimeTrack key={index} slots={lane.slots} start={0} end={dayMinutes} showEffect showCarried own={lane.own} />,
                           )}
                         </span>
                       </span>
@@ -403,7 +403,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
               </CalendarGrid>
             </Calendar>
           )}
-          {!weekly && draft && <RosterOwnLegend own={viewerShown} showEffect />}
+          {!weekly && draft && <RosterOwnLegend own={viewerShown} carried={hasCarriedWork(overviewWorked)} showEffect />}
           {batch && (
             <div className={styles.batchPanel}>
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
@@ -445,7 +445,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
           <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
         </section>
         <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-          weekly={weekly} draftAvailable={!!draft} showEffect viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
+          weekly={weekly} draftAvailable={!!draft} showEffect showCarried={!weekly} viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
           countText={draft ? `${workingCount(overviewPeople, overviewWorked, activeDate)}/${overviewPeople.length} 人上班` : undefined}
           personStatus={(person) => {
             const member = approval?.members?.[person.employeeId]

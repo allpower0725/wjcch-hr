@@ -1289,6 +1289,49 @@
   }
 }
 
+/* Work that belongs to the day before and runs past midnight: a light fill with an outline, so it never relies on the colour alone. */
+.timeBar[data-carried="true"],
+.ownSwatch[data-carried] {
+  --bar: var(--blue);
+  --bar-light: #cfe0f4;
+  background: var(--bar-light);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+
+.timeTrack[data-own="true"] .timeBar[data-carried="true"] {
+  --bar: var(--own);
+  --bar-light: var(--own-pale);
+  background: var(--bar-light);
+}
+
+.timeTrack .timeBar[data-carried="true"][data-effective="false"] {
+  background: repeating-linear-gradient(135deg, var(--bar) 0 1px, var(--bar-light) 1px 5px);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+
+/* The legend's swatch for both: the viewer's red and the colleagues' blue. */
+.ownSwatch[data-carried="both"] {
+  background: linear-gradient(90deg, var(--own-pale) 50%, var(--bar-light) 50%);
+  box-shadow: none;
+  border: 1px solid;
+  border-color: var(--own) var(--blue) var(--blue) var(--own);
+}
+
+@media (forced-colors: active) {
+  .timeTrack .timeBar[data-carried="true"],
+  .ownSwatch[data-carried] {
+    forced-color-adjust: none;
+    background: Canvas;
+    box-shadow: none;
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .timeTrack .timeBar[data-carried="true"][data-effective="false"] {
+    outline-style: dashed;
+  }
+}
+
 /* 長假 in the month being edited; shifts still on it have to be cleared before the roster is sent. */
 .awayNote {
   margin: 0;
