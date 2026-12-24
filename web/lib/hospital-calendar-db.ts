@@ -2,7 +2,7 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
-import type { CalendarRequest, CalendarResult, HomeAnnouncements } from "./hospital-calendar"
+import { rosterHolidayMonths, rosterHolidays, type CalendarRequest, type CalendarResult, type HomeAnnouncements } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
 
 type Row = { body: CalendarResult }
@@ -25,6 +25,11 @@ export async function readCalendar(mode: RosterMode, month: string): Promise<Cal
   } catch {
     return unavailableRead
   }
+}
+
+/** The holidays 班表編輯 marks on a month and its weeks. */
+export async function readRosterHolidays(mode: RosterMode, month: string) {
+  return rosterHolidays(month, await Promise.all(rosterHolidayMonths(month).map((item) => readCalendar(mode, item))))
 }
 
 /** Saves, deletes or imports holidays; the database checks the sign-in and the right to edit again. */

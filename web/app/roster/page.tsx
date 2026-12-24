@@ -10,8 +10,7 @@ import { readPageAttention } from "../../lib/attention-items-db"
 import { rosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, isRosterMode, readRosterWorkspace, rosterSwitchView } from "../../lib/roster-db"
-import { monthStats, validCalendarMonth } from "../../lib/hospital-calendar"
-import { readCalendar } from "../../lib/hospital-calendar-db"
+import { readRosterHolidays } from "../../lib/hospital-calendar-db"
 import { readRosterDraft, readRosterUnitView } from "../../lib/roster-draft-db"
 import type { ApprovalState } from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
@@ -55,19 +54,17 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
     : today.startsWith(month + "-") ? today : month + "-01"
   // People who only see themselves read the rest of their unit through the read-only unit view.
   const ownOnly = roster.people.length === 1 && roster.people[0].employeeId === roster.viewerId
-  const [draft, result, unitView, attention, calendar] = selected && canUseRosterDrafts(mode)
+  const [draft, result, unitView, attention, holidays] = selected && canUseRosterDrafts(mode)
     ? await Promise.all([
       readRosterDraft(mode, identity.employee.employeeNo, selected.id, month),
       rosterApproval<ApprovalState>(mode, { action: "state", unitId: selected.id, month }, identity.employee.employeeNo)
         .catch(() => ({ status: 503, error: "暫時無法讀取班表送出進度。" })),
       ownOnly ? readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => undefined) : undefined,
       readPageAttention(mode, "roster"),
-      validCalendarMonth(month) ? readCalendar(mode, month) : undefined,
+      readRosterHolidays(mode, month),
     ]) : []
   const approval = result && !("error" in result) ? result : undefined
   const openingStatus = approval?.members?.[roster.viewerId]?.status
-  const daysOffAllowed = calendar && "holidays" in calendar
-    ? monthStats(month, calendar.holidays.map((holiday) => holiday.date)).off : undefined
 
   return (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
@@ -79,7 +76,7 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialRosterView(view, openingStatus)} opensSheet={sheet === "1"}
-              readsUnit={ownOnly} unitView={unitView} daysOffAllowed={daysOffAllowed} attention={attention} />
+              readsUnit={ownOnly} unitView={unitView} holidays={holidays} attention={attention} />
           ) : <>
             <FeatureHeader feature={rosterFeature} />
             <p className={styles.panel}>目前沒有可排班的單位。</p>

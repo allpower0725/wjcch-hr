@@ -1,4 +1,5 @@
 import { lunarLabel, lunarRange, solarTerm } from "./lunar"
+import { offsetMonth } from "./roster-calendar"
 
 /** The months the calendar opens and the dates entries may use: the built-in lunar range. */
 export const calendarFirstMonth = lunarRange.first.slice(0, 7)
@@ -112,6 +113,36 @@ export function monthStats(month: string, holidayDates: string[]): MonthStats {
   const holidays = new Set(holidayDates.filter((date) => date.startsWith(`${month}-`))).size
   const off = holidays + sundays + saturdays
   return { days, holidays, sundays, saturdays, off, hours: Math.max(days - off, 0) * hoursPerDay }
+}
+
+/** What 班表編輯 takes from the calendar: the month's days off, and each holiday's name by its date. */
+export type RosterHolidays = {
+  /** Undefined outside the calendar's years or when it cannot be read. */
+  daysOff?: number
+  titles: Record<string, string>
+  /** Some of it could not be read, so days without a mark may be holidays. */
+  failed: boolean
+}
+
+/**
+ * The months to read for a roster month's holidays. One read gives the whole year; December and January also need the
+ * year next to them, as a week shown there may cross into it.
+ */
+export function rosterHolidayMonths(month: string) {
+  const index = month.slice(5)
+  return [month, ...index === "12" ? [offsetMonth(month, 1)] : index === "01" ? [offsetMonth(month, -1)] : []]
+    .filter(validCalendarMonth)
+}
+
+/** Puts what was read for rosterHolidayMonths together. */
+export function rosterHolidays(month: string, results: CalendarResult[]): RosterHolidays {
+  const read = results.filter((result) => "holidays" in result)
+  const own = read.find((result) => result.month === month)
+  return {
+    daysOff: own && monthStats(month, own.holidays.map((holiday) => holiday.date)).off,
+    titles: Object.fromEntries(read.flatMap((result) => result.holidays.map((holiday) => [holiday.date, holiday.title]))),
+    failed: read.length < results.length,
+  }
 }
 
 export function yearStats(year: number, holidayDates: string[]) {

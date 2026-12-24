@@ -16,6 +16,10 @@
   --own-tag-text: #a8433c;
   --own-pale: #fbeceb;
   --own-light: #efc2be;
+  /* Holidays on 全院行事曆 and 班表編輯. */
+  --holiday-bg: #fcefe9;
+  --holiday-ink: #8f3b26;
+  --holiday-mark: #c9714f;
   --focus: #326aab;
   --radius: 22px;
   --text-small: 1rem;

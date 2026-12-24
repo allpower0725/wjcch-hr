@@ -3,7 +3,7 @@ import test from "node:test"
 
 import { announcementFieldErrors, calendarDayLabel, calendarSeason, dateRangeLabel, dayHasMark, eventFieldErrors,
   holidayFieldErrors, holidayRuns, holidayTheme, initialCalendarDate, monthAgenda, monthStats, parseCalendarRequest,
-  validCalendarDate, validCalendarMonth, yearStats, type CalendarEntry, type CalendarOverview } from "./hospital-calendar"
+  rosterHolidayMonths, rosterHolidays, validCalendarDate, validCalendarMonth, yearStats, type CalendarEntry, type CalendarOverview } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
 
 const holidays2027 = nationalHolidays(2027).map((item) => item.date)
@@ -25,6 +25,20 @@ test("2027 年各月天數與工時等於院方行事曆", () => {
   assert.equal(year.total.days, 365)
   assert.equal(year.total.off, 120)
   assert.equal(year.total.hours, 1960)
+})
+
+test("班表編輯的節日：跨年的週也標出相鄰年份，讀不到時註明", () => {
+  assert.deepEqual(["2027-02", "2026-12", "2027-01", "2020-01", "2050-12"].map(rosterHolidayMonths),
+    [["2027-02"], ["2026-12", "2027-01"], ["2027-01", "2026-12"], ["2020-01"], ["2050-12"]])
+  const year = (month: string, dates: [string, string][]): CalendarOverview => ({ month, today: "2026-12-24", canEdit: false,
+    entries: [], holidays: dates.map(([date, title], id) => ({ id, date, title })) })
+  const december = year("2026-12", [["2026-12-25", "行憲紀念日"]])
+  assert.deepEqual(rosterHolidays("2026-12", [december, year("2027-01", [["2027-01-01", "開國紀念日"]])]),
+    { daysOff: 9, titles: { "2026-12-25": "行憲紀念日", "2027-01-01": "開國紀念日" }, failed: false })
+  const error = { status: 503, error: "暫時無法讀取全院行事曆，請稍後再試。" }
+  assert.deepEqual(rosterHolidays("2026-12", [december, error]), { daysOff: 9, titles: { "2026-12-25": "行憲紀念日" }, failed: true })
+  assert.deepEqual(rosterHolidays("2026-12", [error, error]), { daysOff: undefined, titles: {}, failed: true })
+  assert.deepEqual(rosterHolidays("2051-03", []), { daysOff: undefined, titles: {}, failed: false })
 })
 
 test("節日落在週末仍另計一天", () => {

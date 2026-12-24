@@ -11,6 +11,7 @@ import type { RosterPerson, RosterUnit } from "../lib/roster-db"
 import type { ApprovalState } from "../lib/roster-approval"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { rosterFeature } from "../lib/features"
+import type { RosterHolidays } from "../lib/hospital-calendar"
 import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
@@ -44,7 +45,7 @@ type BatchMode = "add" | "delete"
 const emptyDraft: RosterDraft = { revision: 0, days: [], shifts: [] }
 
 export function RosterDraftEditor({ unit, units, month, today, people, viewerId, draft, approval, approvalError,
-  initialView, initialDate, opensSheet, readsUnit, unitView, daysOffAllowed, attention }: {
+  initialView, initialDate, opensSheet, readsUnit, unitView, holidays, attention }: {
   unit: RosterUnit
   units: RosterUnit[]
   month: string
@@ -61,8 +62,8 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   /** Whether colleagues come from the read-only unit view, for people who edit only themselves. */
   readsUnit: boolean
   unitView?: RosterUnitView
-  /** The month's days off by 全院行事曆; undefined outside its years or when it cannot be read. */
-  daysOffAllowed?: number
+  /** The holidays by 全院行事曆, only shown: any day can be planned. */
+  holidays?: RosterHolidays
   /** 待處理事項: the viewer's own rosters not sent yet or returned, whichever unit and month are shown. */
   attention?: PageAttention<"roster">
 }) {
@@ -105,6 +106,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const overviewWorked = useMemo(() => workedDays(overviewGrouped, longLeaves), [overviewGrouped, longLeaves])
   const personDays = employee ? grouped.get(employee.employeeId) : undefined
   const monthDays = monthDates(month)
+  const holidayOn = (date: string) => holidays?.titles[date]
   const editable = Boolean(draft && memberApproval?.canEdit)
   const weekly = view === "week"
   const week = weekDates(activeDate)
@@ -359,10 +361,11 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
               : `${awayNames}共 ${awayDates.length} 天，不能排班。`}
             {editable && awayFilled.length > 0 && `${awayFilled.map(shortRosterDate).join("、")} 已排班，請清除後再送出。`}</p>}
           {readsUnit && !unitView && <Notice tone="error" text="暫時無法讀取單位班表" more="目前只顯示自己的班表" />}
+          {holidays?.failed && <Notice tone="error" text="暫時無法讀取放假資訊" more="行事曆可能沒有標出節日，排班不受影響" />}
           {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
             navigationPending={monthPending} selectDate={navigate} ownId={viewerId}
-            longLeaves={longLeaves} cellAction={weekCellAction} /> : (
-            <Calendar key={batch ?? "single"} mode={batch ? "multiple" : "single"} month={month} today={today}
+            longLeaves={longLeaves} cellAction={weekCellAction} holidayOn={holidayOn} /> : (
+            <div className={styles.month}><Calendar key={batch ?? "single"} mode={batch ? "multiple" : "single"} month={month} today={today}
               value={batch ? batchDates : activeDate} locale="zh-TW" weekdayFormat="narrow" showOutsideDays={false} deselectable
               unavailable={batch === "delete" ? monthDays.filter((date) => !personDays?.has(date)) : batch === "add" ? awayDates : undefined}
               onValueChange={calendarChanged}>
@@ -376,6 +379,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                     slots: workWindow(overviewWorked.get(person.employeeId), cell.date, 0, dayMinutes),
                   })).filter((lane) => lane.slots.length)
                   const away = awayOn(cell.date)
+                  const holiday = holidayOn(cell.date)
                   const badge = shiftBadge(entry, editable)
                   const picked = employee && `${employee.name} ${away
                     ? `${longLeaveLabel(away)}${entry ? `，已排 ${rosterEntrySummary(entry, current.shifts)}，請清除` : ""}`
@@ -384,9 +388,11 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                     ? `${ownDayLabel(overviewGrouped.get(viewerId)?.get(cell.date), true, longLeaveOn(longLeaves, viewerId, cell.date))}，` : ""
                   return (
                     <CalendarDay value={cell.date} className={styles.day} data-weekend={dateWeekday(cell.date) % 6 === 0}
-                      aria-label={`${rosterDateLabel(cell.date)}，${draft ? `${picked ?? ""}${self}${count}/${overviewPeople.length} 人上班` : "草稿尚未啟用"}`}>
+                      data-holiday={holiday ? "true" : undefined}
+                      aria-label={`${rosterDateLabel(cell.date)}，${holiday ? `${holiday}放假，` : ""}${draft ? `${picked ?? ""}${self}${count}/${overviewPeople.length} 人上班` : "草稿尚未啟用"}`}>
                       <span className={styles.dayContent}>
                         <span className={styles.dateNumber}>{Number(cell.date.slice(8))}</span>
+                        {holiday && <span className={styles.holidayName}>{holiday}</span>}
                         {away && <span className={styles.dayBadge} data-kind="off" data-shift="L">假</span>}
                         {badge && (!away || entry) && <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
                           {badge}</span>}
@@ -403,9 +409,10 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                   )
                 }}</CalendarWeeks>
               </CalendarGrid>
-            </Calendar>
+            </Calendar></div>
           )}
-          {!weekly && draft && <RosterOwnLegend own={viewerShown} carried={hasCarriedWork(overviewWorked)} showEffect />}
+          {!weekly && draft && <RosterOwnLegend own={viewerShown} carried={hasCarriedWork(overviewWorked)} showEffect
+            holiday={monthDays.some(holidayOn)} />}
           {batch && (
             <div className={styles.batchPanel}>
               <p>{batch === "add" ? "選日期套用同一班次。已排日期預設保留。" : "選取有排班記錄的日期，確認後清為未排。"}</p>
@@ -445,7 +452,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
           <div className={styles.saveStatus} role="status" aria-atomic="true">{status && <Notice tone={status.tone} text={status.text} />}</div>
         </section>
         <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
-          weekly={weekly} draftAvailable={!!draft} showEffect showCarried={!weekly} viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
+          holiday={holidayOn(activeDate)} weekly={weekly} draftAvailable={!!draft} showEffect showCarried={!weekly} viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
           countText={draft ? `${workingCount(overviewPeople, overviewWorked, activeDate)}/${overviewPeople.length} 人上班` : undefined}
           personStatus={(person) => {
             const member = approval?.members?.[person.employeeId]
@@ -495,7 +502,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
               date={batch ? undefined : editorDates[0]}
               batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}
               canContinue={!batch && nextEditable(editorDates[0]) !== undefined}
-              daysOff={{ allowed: daysOffAllowed, planned: employee ? plannedDaysOff(current.days, employee.employeeId, month) : 0 }}
+              daysOff={{ allowed: holidays?.daysOff, planned: employee ? plannedDaysOff(current.days, employee.employeeId, month) : 0 }}
               leave={leaveChoice}
               markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
           </div>

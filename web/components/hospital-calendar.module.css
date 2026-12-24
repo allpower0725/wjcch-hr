@@ -1,7 +1,4 @@
 .layout {
-  --holiday-bg: #fcefe9;
-  --holiday-ink: #8f3b26;
-  --holiday-mark: #c9714f;
   --dot: #386da7;
 
   display: grid;
@@ -196,29 +193,7 @@
   }
 }
 
-/* A holiday is told apart by its folded corner and the name or date colour, not by the background alone. */
-.day[data-holiday="true"] {
-  background: var(--holiday-bg);
-}
-
-.day[data-holiday="true"]::before {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  inline-size: 0.75rem;
-  block-size: 0.75rem;
-  background: linear-gradient(225deg, var(--holiday-mark) 50%, transparent 50%);
-  content: "";
-}
-
-.day[data-holiday="true"] > span > span:first-child {
-  color: var(--holiday-ink);
-  font-weight: 750;
-}
-
-.day[data-holiday="true"][data-selected] {
-  background: var(--blue-pale);
-}
+/* How a holiday is marked is in roster-draft.module.css, shared with 班表編輯. */
 
 .dot {
   inline-size: 0.375rem;
@@ -256,10 +231,6 @@
 }
 
 @media (forced-colors: active) {
-  .day[data-holiday="true"]::before {
-    background: linear-gradient(225deg, CanvasText 50%, transparent 50%);
-  }
-
   .dot[data-shown="true"] {
     background: CanvasText;
   }

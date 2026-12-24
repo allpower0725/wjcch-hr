@@ -18,7 +18,7 @@ import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
 /** The unit's week: a table where there is room, and just the dates on narrow screens, with the day's list below. */
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, ownId, longLeaves, cellAction }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, ownId, longLeaves, cellAction, holidayOn }: {
   date: string
   today: string
   people: RosterViewPerson[]
@@ -31,6 +31,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   longLeaves?: LongLeave[]
   /** What pressing someone's day does; without one the cell is plain text. */
   cellAction?(person: RosterViewPerson, date: string): { label: string; run(): void } | undefined
+  /** The name of the holiday on a day, if it is one. */
+  holidayOn?(date: string): string | undefined
 }) {
   const week = weekDates(date)
   const pendingOn = (employeeId: number, day: string) => {
@@ -38,16 +40,19 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
     return entry !== undefined && entry.effective !== true && !longLeaveOn(longLeaves, employeeId, day)
   }
   const pendingShown = people.some((person) => week.some((day) => pendingOn(person.employeeId, day)))
-  const dateButton = (day: string) => (
-    <Button key={day} className={styles.dayLink} aria-label={rosterDateLabel(day)} aria-pressed={day === date}
+  const dateButton = (day: string) => {
+    const holiday = holidayOn?.(day)
+    return <Button key={day} className={styles.dayLink} data-holiday={holiday ? "true" : undefined}
+      aria-label={`${rosterDateLabel(day)}${holiday ? `，${holiday}放假` : ""}`} aria-pressed={day === date}
       aria-current={day === today ? "date" : undefined}
       disabled={navigationPending || !validRosterDate(day)} focusableWhenDisabled={navigationPending} onClick={() => selectDate(day)}>
       <span>{"日一二三四五六"[dateWeekday(day)]}</span>
       <span className={styles.weekDayDate}>
         {Number(day.slice(5, 7))}/<span className={styles.dateNumber}>{Number(day.slice(8))}</span>
       </span>
+      {holiday && <span className={styles.holidayName}>{holiday}</span>}
     </Button>
-  )
+  }
   return (
     <section aria-label="每週班表">
       <div className={styles.weekDates} role="group" aria-label="選擇查看日期">{week.map(dateButton)}</div>
@@ -76,7 +81,7 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
                   {pending && <span className="sr-only">（未生效）</span>}
                   {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}
                 </>
-                return <td key={day} data-current={day === date}>{action
+                return <td key={day} data-holiday={holidayOn?.(day) ? "true" : undefined} data-current={day === date}>{action
                   ? <Button className={styles.weekCell} data-empty={!entry && !away} disabled={navigationPending} focusableWhenDisabled
                     aria-label={`${person.name} ${rosterDateLabel(day)}，${summary}${pending ? "（未生效）" : ""}${entry?.source ? `（${sourceLabel(entry.source)}）` : ""}，${action.label}`}
                     onClick={action.run}>{content}</Button>
@@ -90,14 +95,16 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   )
 }
 
-/** What the month calendar's tracks mean: the viewer's own shifts, colleagues', those running over from the day before, and, where drafts show, those not yet in force. */
-export function RosterOwnLegend({ own = true, carried = false, showEffect = false }: {
+/** What the month calendar's tracks mean: the viewer's own shifts, colleagues', those running over from the day before, and, where drafts show, those not yet in force; and how a holiday is marked. */
+export function RosterOwnLegend({ own = true, carried = false, showEffect = false, holiday = false }: {
   own?: boolean
   carried?: boolean
   showEffect?: boolean
+  holiday?: boolean
 }) {
   return (
     <p className={styles.ownLegend} aria-hidden="true">
+      {holiday && <span><span className={styles.holidaySwatch} data-holiday="true" />節日（放假）</span>}
       {own && <span><span className={styles.ownSwatch} data-own="true" />我的班</span>}
       <span><span className={styles.ownSwatch} />{own ? "同事的班" : "排班時段"}</span>
       {carried && <span><span className={styles.ownSwatch} data-carried={own ? "both" : "true"} />前一天的班</span>}
@@ -139,8 +146,10 @@ function slotNote(carried: boolean, pending: boolean) {
 }
 
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false, showCarried = false, viewerId, ownId, countText, longLeaves }: {
+  showEffect = false, showCarried = false, viewerId, ownId, countText, longLeaves, holiday }: {
   date: string
+  /** The name of the holiday on this day, if it is one. */
+  holiday?: string
   people: RosterViewPerson[]
   days: RosterDays
   shifts: RosterShiftType[]
@@ -174,6 +183,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
         <h2 id="roster-date-title">{rosterDateLabel(date)} 班表</h2>
         <span className={panel.count}>{countText ?? (draftAvailable ? `${filled}/${due} 人已填` : `${people.length} 人`)}</span>
       </div>
+      {holiday && <p className={styles.holidayLine}>
+        <span className={styles.holidaySwatch} data-holiday="true" aria-hidden="true" /><strong>{holiday}</strong>放假</p>}
       <section className={styles.timeline} aria-labelledby="roster-timeline-title">
         <div className={styles.detailHeader}>
           <h3 id="roster-timeline-title">{weekly ? "夜間人力" : "當日排班時間軸"}</h3>
