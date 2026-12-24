@@ -29,7 +29,9 @@ import {
   type ProfileSection, type SectionValue,
 } from "../lib/profile-change"
 import { LoadingFeedback } from "./loading-state"
+import { ConfirmHead, ResultView } from "./message"
 import { ProfileDiff, type DiffBody } from "./profile-diff"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import form from "./employee-maintenance.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -206,9 +208,10 @@ function ChangeDialog({ section, view, previous }: { section: ProfileSection; vi
       )}
       <DialogContent className={`${draft.dialog} ${styles.dialog}`} finalFocus={sent ? `#${profileHeadings[section]}` : undefined}>
         <div className={draft.dialogStack}>
-          {sent ? <Done title={sent.effective ? `已更新${label}` : "已送出申請"}
-            text={sent.effective ? `${label}已更新，立即生效。`
-              : `${label}的修改已送出${sent.reviewer ? `，由 ${sent.reviewer} 審核` : ""}，核准後才會更新。`} />
+          {sent ? <ResultView closeTone="neutral" message={sent.effective ? { title: `已更新${label}`, text: <><strong>立即生效</strong></> } : {
+            title: "已送出申請", facts: [["修改項目", label]],
+            text: <>{sent.reviewer && <>接著由<strong>{sent.reviewer}審核</strong>，</>}核准後才會更新</>,
+          }} />
             : <ChangeForm key={formKey} section={section} view={view} previous={previous} sending={sending} setSending={setSending}
               dismissMessage={dismissMessage} edit={() => setDismissMessage("")} dirtyChange={setDirty}
               onSent={(effective) => setSent({ effective, reviewer: view.reviewer?.self ? null : view.reviewer?.name ?? null })} />}
@@ -216,31 +219,6 @@ function ChangeDialog({ section, view, previous }: { section: ProfileSection; vi
       </DialogContent>
     </Dialog>
   )
-}
-
-function Done({ title, text }: { title: string; text: string }) {
-  const root = useRef<HTMLDivElement>(null)
-  const close = useRef<HTMLButtonElement>(null)
-  const message = useId()
-  // The form that had focus is gone; move focus to the way out, which also reads the result.
-  useEffect(() => { close.current?.focus() }, [])
-  useGSAP(() => {
-    const media = gsap.matchMedia(root)
-    media.add("(prefers-reduced-motion: no-preference)", () => {
-      gsap.from("[data-done-icon]", { scale: 0.6, opacity: 0, duration: 0.45, ease: "back.out(1.8)", clearProps: "transform,opacity" })
-    })
-    return () => media.revert()
-  }, { scope: root })
-  return <div ref={root} className={styles.done}>
-    <span className={styles.doneIcon} data-done-icon><CircleCheck size={32} aria-hidden="true" /></span>
-    <DialogTitle className={draft.dialogTitle}>{title}</DialogTitle>
-    <DialogDescription id={message} className={draft.description}>{text}</DialogDescription>
-    <div className={shared.formActions}>
-      <DialogClose ref={close} render={<Button />} className={buttons.basic} data-tone="neutral" aria-describedby={message}>
-        <Check size={18} aria-hidden="true" /><span>完成</span>
-      </DialogClose>
-    </div>
-  </div>
 }
 
 function ChangeForm({ section, view, previous, sending, setSending, dismissMessage, edit, dirtyChange, onSent }: {
@@ -639,8 +617,7 @@ function ChangeForm({ section, view, previous, sending, setSending, dismissMessa
     <form ref={formRef} className={`${draft.form} ${styles.form}`} method="post" action="/api/profile" onSubmit={submit} noValidate
       aria-busy={sending}>
       <div className={`${draft.fields} ${styles.body}`} inert={sending}>
-        {formError && <p ref={formErrorRef} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{formError}</p>}
+        {formError && <Notice tone="error" ref={formErrorRef} tabIndex={-1} role="alert" text={formError} />}
         {previous?.reason && <p className={styles.returned}><Undo2 size={18} aria-hidden="true" />退回原因：{previous.reason}</p>}
         {fields}
         <Field name="note" invalid={invalid("note")} data-field="note" className={`${form.formField} ${styles.note}`}>
@@ -654,7 +631,7 @@ function ChangeForm({ section, view, previous, sending, setSending, dismissMessa
       </div>
       <p className="sr-only" aria-live="polite">{announcement}</p>
       <div className={`${shared.formActions} ${styles.actions}`}>
-        {dismissMessage && <p className={`notice error ${styles.dismiss}`} role="alert">{dismissMessage}</p>}
+        {dismissMessage && <Notice tone="error" role="alert" className={styles.dismiss} text={dismissMessage} />}
         <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>
           <X size={18} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
         </DialogClose>
@@ -752,15 +729,13 @@ function WithdrawAction({ section, caseId }: { section: ProfileSection; caseId: 
       <DialogContent className={`${draft.dialog} ${styles.modal}`} initialFocus={() => safe.current}
         finalFocus={done ? `#${profileHeadings[section]}` : undefined}>
         <div className={draft.dialogStack}>
-          {done ? <Done title="已取回申請" text={`${label}維持原本的資料，可以重新修改後再送出。`} /> : <>
-            <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-            <DialogDescription className={draft.description}>
-              取回後，這次{label}的修改不會送審，資料維持原樣。
-            </DialogDescription>
+          {done ? <ResultView closeTone="neutral" message={{ tone: "back", title: "已取回申請", facts: [["修改項目", label]],
+            text: <><strong>維持原本的資料</strong>，可以重新修改後再送出</> }} /> : <>
+            <ConfirmHead icon={Undo2} message={{ tone: "back", title: "確認取回申請", facts: [["修改項目", label]],
+              text: <p>取回後<strong>不會送審</strong>，資料維持原樣。</p> }} />
             <form className={draft.form} method="post" action="/api/profile" onSubmit={send} aria-busy={sending}>
               <div className={draft.fields}>
-                {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-                  <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+                {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
               </div>
               <div className={shared.formActions}>
                 <DialogClose ref={safe} render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral"

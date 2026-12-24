@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
+import { Fragment, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
@@ -17,7 +17,7 @@ import {
 } from "../lib/attendance"
 import {
   askedEnds, askedOvertimeEnds, correctionEnds, correctionPoints, correctionProblems, correctionStatusLabels, correctionStatusTones,
-  correctionTimeNote, endsText, judgedEnd, judgedEnds, overtimeCorrection, postedTimes, requestedEnds, resolveCorrectionEnd,
+  correctionTimeNote, judgedEnd, judgedEnds, overtimeCorrection, postedTimes, requestedEnds, resolveCorrectionEnd,
   taipeiClock, trimCorrectionReason, type CorrectionApplication, type CorrectionCase, type CorrectionEnd, type CorrectionFailure, type CorrectionInput,
   type CorrectionMonth, type CorrectionPost, type CorrectionRequestBody, type CorrectionRoute, type CorrectionShift,
   type CorrectionTimes, type OvertimeCorrectionApplication, type OvertimeCorrectionBody, type OvertimeCorrectionCase,
@@ -28,7 +28,9 @@ import type { ApprovalStep } from "../lib/roster-approval"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { ConfirmHead, NextStep, ResultView, type Fact, type Message } from "./message"
 import { PeriodNav } from "./period-nav"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -130,8 +132,8 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
         <CorrectionArt className={styles.art} />
       </section>
 
-      {missingDate && <p className="notice info">{dayLabel(missingDate)}沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
-      {missingOvertime && <p className="notice info">這件加班沒有需要補打卡的上班或下班，也沒有補打卡申請。</p>}
+      {missingDate && <Notice tone="info" text={dayLabel(missingDate)} more="沒有需要補打卡的上班或下班，也沒有補打卡申請" />}
+      {missingOvertime && <Notice tone="info" text="這件加班沒有需要補打卡的上班或下班，也沒有補打卡申請。" />}
 
       <div ref={lists} className={styles.lists}>
         <section className={`${panel.panel} ${styles.section}`} aria-labelledby="corrections-shifts">
@@ -140,7 +142,7 @@ export function PunchCorrections({ data, route, waitingBefore, initialDate, miss
             {!exempt && hasAccount && <span className={panel.count}>{listed.length} 筆</span>}
           </div>
           {exempt ? <p className={styles.note}>您不需打卡，不需申請補打卡。</p>
-            : !hasAccount ? <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到您，請洽系統管理者。</p>
+            : !hasAccount ? <Notice tone="error" text="尚未設定打卡帳號" more="卡機上的打卡無法對應到您，請洽系統管理者" />
               : listed.length === 0 ? <Empty text="這個月沒有需要補打卡的班次或加班。" />
                 : <ul className={styles.items}>
                   {listed.map(({ item, overtime }) => <li key={overtime?.caseId ?? item.date} className={styles.item} data-tone="issue">
@@ -243,7 +245,7 @@ export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone 
 }) {
   const [open, setOpen] = useState(Boolean(initiallyOpen))
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState<{ caseId: string; text: string }>()
+  const [sent, setSent] = useState<{ caseId: string; message: Message }>()
   const [formKey, setFormKey] = useState(0)
   const Icon = previous ? FilePen : Fingerprint
 
@@ -269,29 +271,13 @@ export function CorrectionDialog({ item, route, initiallyOpen, previous, onDone 
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${styles.dialog}`}>
         <div className={draft.dialogStack}>
-          {sent ? <Done title={previous ? "已重新送出補打卡申請" : "已送出補打卡申請"} text={sent.text} />
+          {sent ? <ResultView message={sent.message} />
             : <CorrectionForm key={formKey} item={item} route={route} previous={previous} sending={sending} setSending={setSending}
-              onSent={(caseId, text) => setSent({ caseId, text })} />}
+              onSent={(caseId, message) => setSent({ caseId, message })} />}
         </div>
       </DialogContent>
     </Dialog>
   )
-}
-
-export function Done({ title, text }: { title: string; text: string }) {
-  const close = useRef<HTMLButtonElement>(null)
-  const message = useId()
-  // The form that had focus is gone; move focus to the way out, which also reads the result.
-  useEffect(() => { close.current?.focus() }, [])
-  return <>
-    <DialogTitle className={draft.dialogTitle}>{title}</DialogTitle>
-    <DialogDescription id={message} className={`${draft.description} ${styles.result}`}>{text}</DialogDescription>
-    <div className={shared.formActions}>
-      <DialogClose ref={close} render={<Button />} className={buttons.basic} data-tone="primary" aria-describedby={message}>
-        <Check size={18} aria-hidden="true" /><span>完成</span>
-      </DialogClose>
-    </div>
-  </>
 }
 
 /** Why an end of the shift cannot be ticked. */
@@ -322,7 +308,7 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
   previous?: Previous
   sending: boolean
   setSending(value: boolean): void
-  onSent(caseId: string, text: string): void
+  onSent(caseId: string, message: Message): void
 }) {
   const identity = useRosterIdentity()
   const id = useId()
@@ -392,7 +378,12 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
       return
     }
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    onSent(result.caseId, `${dayLabel(date)}${overtimeCaseId ? "加班" : ""}的${endsText(asked.map(({ label }) => label))}補打卡已送出${first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+    onSent(result.caseId, {
+      title: `已${previous ? "重新" : ""}送出補打卡申請`,
+      facts: [[overtimeCaseId ? "加班日期" : "日期", dayLabel(date)],
+        ["補打卡", <Ends key="ends" texts={asked.map(({ label, at }) => `${label} ${taipeiClock(at)}`)} separator="、" />]],
+      text: <NextStep signer={first?.employee} />,
+    })
   }
 
   return <>
@@ -404,8 +395,7 @@ function CorrectionForm({ item, route, previous, sending, setSending, onSent }: 
     </DialogDescription>
     <form className={draft.form} method="post" action="/api/corrections" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         <fieldset className={styles.ends} data-problem={shown("ends") ? "" : undefined}
           aria-describedby={shown("ends") ? `${id}-ends` : undefined}>
           <legend className="sr-only">要補打卡的上班或下班</legend>
@@ -531,10 +521,14 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
   const router = useRouter()
   const [moving, startMove] = useTransition()
   if (!detail.canWithdraw && !detail.canResubmit) return null
+  const asked = detail.type === "punch_correction" ? requestedEnds(detail.correction, detail.correction.date)
+    : askedOvertimeEnds(detail.correction, detail.correction.overtime.startsAt)
+  const facts: Fact[] = [[detail.type === "punch_correction" ? "日期" : "加班日期", dayLabel(detail.correction.date)],
+    ["補打卡", <Ends key="ends" texts={asked} separator="、" />]]
   return (
     <div className={styles.actions}>
       <LoadingFeedback message={moving ? "正在開啟補打卡申請…" : undefined} />
-      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} onDone={() => startMove(() => router.refresh())} />}
+      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} facts={facts} onDone={() => startMove(() => router.refresh())} />}
       {detail.canResubmit && current && <CorrectionDialog item={current} route={route}
         previous={{ ...(detail.type === "punch_correction" ? detail.correction : { ...detail.correction, shift: current.shift }), caseId: detail.caseId }}
         onDone={(caseId) => startMove(() => router.push(`/corrections?case=${caseId}`))} />}
@@ -548,7 +542,7 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
   )
 }
 
-function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) {
+function WithdrawAction({ caseId, facts, onDone }: { caseId: string; facts: Fact[]; onDone(): void }) {
   const identity = useRosterIdentity()
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -581,13 +575,14 @@ function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) 
   }
 
   let content: ReactNode
-  if (done) content = <Done title="已取回補打卡申請" text="申請的上下班已重新列入需補打卡的清單，可以修改後再申請。" />
+  if (done) content = <ResultView message={{ tone: "back", title: "已取回補打卡申請",
+    text: <>申請的上下班已重新列入需補打卡的清單，可以<strong>修改後再申請</strong></> }} />
   else content = <>
-    <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-    <DialogDescription className={draft.description}>取回後，申請的上下班會重新列入需補打卡的清單。</DialogDescription>
+    <ConfirmHead icon={Undo2} message={{ tone: "back", title: "確認取回補打卡申請", facts,
+      text: <p>取回後<strong>不再簽核</strong>，申請的上下班會重新列入需補打卡的清單。</p> }} />
     <form className={draft.form} method="post" action="/api/corrections" onSubmit={send} aria-busy={sending}>
       <div className={draft.fields}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
       </div>
       <div className={shared.formActions}>
         <DialogClose ref={safe} render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>

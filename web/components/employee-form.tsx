@@ -16,6 +16,7 @@ import { blankEmployee, employeeInput, employeeIssues, employmentLabels, issueKe
   type EmployeeField, type EmployeeInput, type EmployeeIssues, type EmployeeOption, type EmployeeOptions,
   type EmployeeRecord, type EmployeeSaveError, type Employment, type IssueKey, type LicenseInput, type LicensePart,
   type ManagerInput, type ManagerPart, type ManagerRole } from "../lib/employee-maintenance"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -589,9 +590,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
       <DialogTitle className={`${draft.dialogTitle} ${styles.formTitle}`}>{record ? "編輯員工資料" : "新增員工"}</DialogTitle>
 
       <div className={styles.formBody} inert={saving}>
-        {formError && <p ref={formErrorRef} tabIndex={-1} className={`notice error ${styles.error}`} role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{formError}
-        </p>}
+        {formError && <Notice tone="error" ref={formErrorRef} tabIndex={-1} role="alert" className={styles.error} text={formError} />}
 
         <FormSection title="基本資料">
           {identityLocked ? fixed("employeeNo", record?.employeeNo, "只有系統管理者可以修改")
@@ -730,7 +729,7 @@ export function EmployeeForm({ record, options, canEditIdentity, self, saving, d
 
       <p className="sr-only" aria-live="polite">{announcement}</p>
       <div className={`${styles.detailFoot} ${styles.formFoot}`}>
-        {dismissMessage && <p className={`notice error ${styles.dismiss}`} role="alert">{dismissMessage}</p>}
+        {dismissMessage && <Notice tone="error" role="alert" className={styles.dismiss} text={dismissMessage} />}
         {creating ? (
           <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={saving}>
             <X size={18} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>

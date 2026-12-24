@@ -8,20 +8,23 @@ import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { CalendarMinus, CalendarX2, CircleAlert, FilePen, LoaderCircle, Send, X } from "lucide-react"
+import { dayLabel } from "../lib/attendance"
 import {
   cancelGaps, cancelPeriods, cancelWays, lastDayProblem, stayingShifts, type CancelBody, type CancelCase, type CancelQuote,
   type CancelTarget,
 } from "../lib/leave-cancellation"
 import {
-  formatLeaveDuration, formatLeaveHours, leaveAmountLabel, leaveShiftLabel, leaveTextLimit, leaveTypeLabels, longLeaveDates, trimLeaveText,
+  formatLeaveDuration, formatLeaveHours, leaveAmountLabel, leavePeriodLabel, leaveShiftLabel, leaveTextLimit, leaveTypeLabels, longLeaveDates, trimLeaveText,
   type LeaveCase, type LeaveFailure, type LeaveRoute, type LeaveShift,
 } from "../lib/leave-request"
 import { confirmationSummary, withConfirmSteps } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { Choice, LongDay, QuoteShift, WithdrawAction } from "./leave-requests"
 import { LoadingFeedback, PortalLink } from "./loading-state"
-import { Done, RoutePreview } from "./punch-corrections"
+import { NextStep, ResultView, type Message } from "./message"
+import { RoutePreview } from "./punch-corrections"
 import { leaveUnavailable, postLeave, RosterChanges, SwapDecision, useLeaveRead } from "./shift-swaps"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -74,10 +77,11 @@ export function CancelActions({ detail, route, today }: {
   return (
     <div className={look.actions}>
       <LoadingFeedback message={moving ? "正在開啟銷假申請…" : undefined} />
-      <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
+      <div className={styles.status} role="status">{notice && <Notice tone="done" text={notice} />}</div>
       {dialog}
       {detail.type === "leave_cancel" && detail.canWithdraw &&
-        <WithdrawAction caseId={caseId} kind="cancel" onDone={() => startMove(() => router.refresh())} />}
+        <WithdrawAction caseId={caseId} kind="cancel" facts={[["假別", detail.cancel.type && leaveTypeLabels[detail.cancel.type]],
+          ["原請假", cancelPeriods(detail.cancel).before], ["改為", cancelPeriods(detail.cancel).after]]} onDone={() => startMove(() => router.refresh())} />}
       {detail.type === "leave_cancel" && detail.canConfirm && <SwapDecision caseId={caseId} kind="cancel"
         subject={confirmationSummary({ kind: "cancel", applicant: detail.applicant })} onDone={setNotice} />}
     </div>
@@ -96,7 +100,7 @@ function CancelDialog({ target, route, today, previous, onDone }: {
   const [open, setOpen] = useState(false)
   const [way, setWay] = useState(first)
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState<{ caseId: string; text: string }>()
+  const [sent, setSent] = useState<{ caseId: string; message: Message }>()
   const [formKey, setFormKey] = useState(0)
   const Icon = previous ? FilePen : CalendarX2
   const title = previous ? "修改後重新送出" : "申請銷假"
@@ -123,13 +127,13 @@ function CancelDialog({ target, route, today, previous, onDone }: {
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${look.dialog}`}>
         <div className={`${draft.dialogStack} ${styles.applicationStack}`}>
-          {sent ? <Done title={`已${previous ? "重新" : ""}送出銷假申請`} text={sent.text} /> : <>
+          {sent ? <ResultView message={sent.message} /> : <>
             <DialogTitle className={draft.dialogTitle}>{title}</DialogTitle>
             <DialogDescription className={draft.description}>{way === "full" ? "取消整件請假，恢復原本的班表。"
               : possible.full ? "請到選定的日子為止，之後恢復原本的班表。" : "請假已開始超過 7 天，只能提前結束。"}{inForce}</DialogDescription>
             <CancelForm key={formKey} open={open} target={target} route={route} today={today} previous={previous} way={way} first={first}
               setWay={possible.full && possible.early ? setWay : undefined} sending={sending} setSending={setSending}
-              onSent={(caseId, text) => setSent({ caseId, text })} />
+              onSent={(caseId, message) => setSent({ caseId, message })} />
           </>}
         </div>
       </DialogContent>
@@ -151,7 +155,7 @@ function CancelForm({ open, target, route, today, previous, way, first, setWay, 
   setWay?(way: Way): void
   sending: boolean
   setSending(value: boolean): void
-  onSent(caseId: string, text: string): void
+  onSent(caseId: string, message: Message): void
 }) {
   const identity = useRosterIdentity()
   const { byDay } = target
@@ -205,16 +209,18 @@ function CancelForm({ open, target, route, today, previous, way, first, setWay, 
       return
     }
     const manager = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    onSent(result.caseId, `${early ? "提前結束" : "全部銷假"}已送出${people.length
-      ? `，等 ${people.map((person) => person.name).join("、")} 同意後再由主管簽核`
-      : manager ? `，由 ${manager.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+    onSent(result.caseId, {
+      title: `已${previous ? "重新" : ""}送出銷假申請`,
+      facts: [["假別", target.type && leaveTypeLabels[target.type]], ["原請假", leavePeriodLabel({ ...target, days: null })],
+        early ? ["請到", lastDate && dayLabel(lastDate)] : ["銷假", "全部銷假"]],
+      text: <NextStep waitFor={people.map((person) => person.name)} signer={manager?.employee} />,
+    })
   }
 
   return (
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         {setWay && <RadioGroup className={`${shared.radioGroup} ${styles.modes}`} aria-label="銷假方式" value={way}
           onValueChange={(next) => {
             if (next !== "full" && next !== "early") return

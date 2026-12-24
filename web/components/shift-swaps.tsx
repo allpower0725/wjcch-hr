@@ -6,7 +6,7 @@ import { Button } from "@ui-sdk/react/button"
 import {
   Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxTrigger,
 } from "@ui-sdk/react/combobox"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
+import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
@@ -20,8 +20,10 @@ import {
 } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { AttentionItem } from "./attention-items"
+import { ConfirmHead, NextStep, ResultView, type Message, type Move } from "./message"
 import { LoadingFeedback } from "./loading-state"
-import { Done, RoutePreview } from "./punch-corrections"
+import { RoutePreview } from "./punch-corrections"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import identityStyles from "./admin-identity.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -195,7 +197,7 @@ export function SwapForm({ today, workDays, route, prefillDate, onOwnDay, previo
   previous?: SwapPrevious
   sending: boolean
   setSending(value: boolean): void
-  onSent(caseId: string, text: string): void
+  onSent(caseId: string, message: Message): void
 }) {
   const identity = useRosterIdentity()
   const [initial] = useState<{ date: string | null; target: SwapChoice | null; targetDate: string | null; reason: string }>(() => ({
@@ -283,15 +285,18 @@ export function SwapForm({ today, workDays, route, prefillDate, onOwnDay, previo
     }, identity)
     setSending(false)
     if ("error" in result || !result.caseId) return showError("error" in result ? result.error : leaveUnavailable)
-    onSent(result.caseId, (target === "own" ? `${dayLabel(date)}的班改到 ${dayLabel(pairDate)}的申請已送出，由主管簽核。`
-      : `${dayLabel(date)}與 ${target.name} ${dayLabel(pairDate)}的調班已送出，等 ${target.name} 同意後再由主管簽核。`)
-      + "可在「我的申請」查看進度。")
+    const colleague = target === "own" ? null : target
+    onSent(result.caseId, {
+      title: `已${previous ? "重新" : ""}送出調班申請`,
+      move: swapMove({ date, targetDate: pairDate, target: colleague }),
+      text: <NextStep waitFor={colleague ? [colleague.name] : undefined} signer="主管" />,
+    })
   }
 
   return (
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         <DaySelect name="date" label="調班日期" items={mine} value={date} problem={shown("date")}
           placeholder={mine.length ? "請選擇自己上班的日子" : "近期沒有上班的班次"}
           onChange={(next) => {
@@ -381,9 +386,9 @@ function DaySelect({ name, label, items, value, problem, placeholder, onChange }
 
 const confirmationIcons = { swap: ArrowLeftRight, substitute: UserRoundCheck, cancel: CalendarX2 }
 const agreedTexts: Record<SwapConfirmation["kind"], string> = {
-  swap: "已同意調班，接著由主管簽核。",
-  substitute: "已同意代班，所有代班人都同意後由主管簽核。",
-  cancel: "已同意銷假，所有代班人都同意後由主管簽核。",
+  swap: "已同意調班。接著由主管簽核。",
+  substitute: "已同意代班。所有代班人都同意後由主管簽核。",
+  cancel: "已同意銷假。所有代班人都同意後由主管簽核。",
 }
 
 /** What a colleague asks this employee to agree to, a 調班, a 代班 or a 銷假, as one of the page's 待處理事項. */
@@ -399,6 +404,11 @@ export function ConfirmationItem({ item, onDone }: { item: SwapConfirmation; onD
     </AttentionItem>
   )
 }
+
+/** The two days of a 調班: with the colleague's name, or to a day off of the applicant's own. */
+export const swapMove = ({ date, targetDate, target }: { date: string; targetDate: string; target: { name: string } | null }): Move => ({
+  from: ["原上班日", dayLabel(date)], to: [target ? `與${target.name}對調` : "改到", dayLabel(targetDate)], swapped: Boolean(target),
+})
 
 /** 同意 sends at once; 不同意 asks for the reason first. onDone gets what to tell the employee once the page refreshes. */
 export function SwapDecision({ caseId, kind, subject, onDone }: {
@@ -437,8 +447,8 @@ export function SwapDecision({ caseId, kind, subject, onDone }: {
         <Check size={18} aria-hidden="true" /><span>同意</span>
       </Button>
       <DeclineAction caseId={caseId} subject={subject} disabled={busy}
-        onDone={() => finish("已回覆不同意，這件申請已結束。")} />
-      {error && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        onDone={() => finish("已回覆不同意。這件申請已結束。")} />
+      {error && <Notice tone="error" role="alert" text={error} />}
     </div>
   )
 }
@@ -490,13 +500,14 @@ function DeclineAction({ caseId, subject, disabled, onDone }: { caseId: string; 
   }
 
   let content: ReactNode
-  if (done) content = <Done title="已回覆不同意" text="這件申請已結束，申請人會看到你的原因。" />
+  if (done) content = <ResultView message={{ tone: "back", title: "已回覆不同意",
+    text: <><strong>這件申請已結束</strong>，申請人會看到你的原因</> }} />
   else content = <>
-    <DialogTitle className={draft.dialogTitle}>確認不同意</DialogTitle>
-    <DialogDescription className={draft.description}>{subject}。送出後這件申請結束，申請人會看到你的原因。</DialogDescription>
+    <ConfirmHead icon={Ban} message={{ tone: "bad", title: "確認不同意", facts: [["申請", subject]],
+      text: <p>送出後<strong>這件申請結束</strong>，申請人會看到你的原因。</p> }} />
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} noValidate aria-busy={sending}>
       <div className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         <Field name="reason" invalid={shown ? true : undefined} className={shared.field}>
           <FieldLabel className={panel.label}>不同意的原因<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
           <Textarea ref={field} className={`${draft.note} ${shared.textarea}`} rows={3} autoResize required value={reason}

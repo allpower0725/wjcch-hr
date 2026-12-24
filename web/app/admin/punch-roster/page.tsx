@@ -10,6 +10,7 @@ import { punchRosterFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { readPunchRosterCheck } from "../../../lib/punch-roster-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: punchRosterFeature.title }
@@ -33,7 +34,7 @@ export default async function AdminPunchRosterPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={punchRosterFeature} />
-          {"error" in check ? <p className="notice error">{check.error}</p> : <PunchRosterCheckView check={check} />}
+          {"error" in check ? <Notice tone="error" text={check.error} /> : <PunchRosterCheckView check={check} />}
         </div>
       </AnimatedMain>
     </AppShell>

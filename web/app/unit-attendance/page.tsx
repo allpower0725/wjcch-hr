@@ -14,6 +14,7 @@ import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate } from "../../lib/roster-draft"
 import { parseUnitAttendanceQuery, unitAttendanceHref } from "../../lib/unit-attendance"
 import { readUnitDay, readUnitMonth, readUnitPerson } from "../../lib/unit-attendance-db"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 import own from "../../components/unit-attendance.module.css"
 
@@ -57,7 +58,7 @@ export default async function UnitAttendancePage({ searchParams }: PageProps<"/u
           <FeatureHeader feature={unitAttendanceFeature} title={employee && `${employee.name}的出勤`} intro={!person}
             back={person ? unitAttendanceHref(place) : "/"}
             backLabel={person ? "返回單位出勤" : "返回工作台"} />
-          {failure ? <p className="notice error">{failure.error}</p>
+          {failure ? <Notice tone="error" text={failure.error} />
             : "employee" in read ? (
               <>
                 <p className={own.person}>

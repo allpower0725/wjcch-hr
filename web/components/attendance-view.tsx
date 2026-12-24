@@ -15,6 +15,7 @@ import { rosterTime } from "../lib/punch-roster"
 import { dateWeekday } from "../lib/roster-calendar"
 import { PortalLink } from "./loading-state"
 import { PeriodNav } from "./period-nav"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import maintenance from "./employee-maintenance.module.css"
@@ -94,7 +95,7 @@ export function AttendanceView({ attendance, other }: { attendance: MyAttendance
             {overtime}
           </dl>
         )}
-        {!hasAccount && <p className="notice error">尚未設定打卡帳號，卡機上的打卡無法對應到{whom}，請洽系統管理者。</p>}
+        {!hasAccount && <Notice tone="error" text="尚未設定打卡帳號" more={`卡機上的打卡無法對應到${whom}，請洽系統管理者`} />}
         {syncedAt && <p className={styles.note}>打卡資料更新至 <time dateTime={syncedAt}>{rosterTime(syncedAt)}</time>。</p>}
         <Collapsible>
           <h3 className={maintenance.disclosureHeading}>

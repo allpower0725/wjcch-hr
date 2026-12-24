@@ -1,7 +1,7 @@
 "use client"
 
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
+import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
@@ -10,7 +10,7 @@ import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Eye, EyeOff, Pencil, Plus, RotateCcw, Save,
-  Trash2, X } from "lucide-react"
+  Trash2, X, type LucideIcon } from "lucide-react"
 import { clockTime, dayMinutes, durationLabel, rangeLabel, rosterAllowanceNote, rosterHours, segmentRanges } from "../lib/roster-calendar"
 import { rosterCodePattern, rosterSegmentIssue, type RosterSegment } from "../lib/roster-draft"
 import { shiftNameLimit, shiftNoteLimit, shiftSegmentLimit, shiftTypeTitle, type ShiftTypeError, type ShiftTypeField,
@@ -18,6 +18,8 @@ import { shiftNameLimit, shiftNoteLimit, shiftSegmentLimit, shiftTypeTitle, type
   type ShiftTypeUnit } from "../lib/shift-types"
 import { LoadingFeedback } from "./loading-state"
 import { TimeFields } from "./shift-segment-fields"
+import { Notice } from "./notice"
+import { ConfirmHead, Emphasis, type Fact } from "./message"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import draft from "./roster-draft.module.css"
@@ -154,17 +156,15 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
             </Button>
           )}
           {unit && active.length > 0 && (
-            <Confirm tone="danger" icon={<RotateCcw size={18} aria-hidden="true" />} label="改回預設班別" disabled={busy}
-              title="改回預設班別" confirm="停用專屬班別"
-              description={`即將停用「${unit.name}」全部 ${active.length} 個專屬班別，班表選單改用預設班別。已排的班次不受影響，之後仍可在「已停用」重新啟用。`}
+            <Confirm tone="danger" icon={RotateCcw} label="改回預設班別" disabled={busy}
+              title="改回預設班別" confirm="停用專屬班別" facts={[["單位", unit.name], ["停用", `全部 ${active.length} 個專屬班別`]]}
+              description="班表選單**改用預設班別**。已排的班次不受影響，之後仍可在「已停用」重新啟用。"
               run={() => act({ action: "revertDefault", unitId: unit.id }, "正在改回預設班別…",
-                `「${unit.name}」已改回預設班別，專屬班別已停用。`)} />
+                `「${unit.name}」已改回預設班別。專屬班別已停用。`)} />
           )}
         </div>
         <div role="status" aria-atomic="true">
-          {notice && <p ref={noticeRef} tabIndex={-1} className={`notice ${notice.error ? "error" : "info"} ${styles.notice}`}>
-            {notice.text}
-          </p>}
+          {notice && <Notice ref={noticeRef} tabIndex={-1} tone={notice.error ? "error" : "done"} className={styles.notice} text={notice.text} />}
         </div>
       </section>
 
@@ -185,9 +185,10 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
                       <CardButton tone="neutral" icon={<Pencil size={18} aria-hidden="true" />} label="編輯" shift={shift}
                         disabled={busy} onClick={() => openEditor(shift)} />
                       {lastOwn ? (
-                        <Confirm tone="danger" icon={<EyeOff size={18} aria-hidden="true" />} label="停用" shift={shift} disabled={busy}
+                        <Confirm tone="danger" icon={EyeOff} label="停用" shift={shift} disabled={busy}
                           title="停用最後一個專屬班別" confirm="停用並改用預設班別"
-                          description={`停用「${shiftTypeTitle(shift)}」後，「${scopeName}」沒有啟用中的專屬班別，班表選單將改用預設班別。已排的班次不受影響。`}
+                          facts={[["單位", scopeName], ["停用", shiftTypeTitle(shift)]]}
+                          description="停用後沒有啟用中的專屬班別，班表選單將**改用預設班別**。已排的班次不受影響。"
                           run={() => toggle(shift)} />
                       ) : (
                         <CardButton tone="danger" icon={<EyeOff size={18} aria-hidden="true" />} label="停用" shift={shift}
@@ -223,9 +224,10 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
                       <CardButton tone="neutral" icon={<Pencil size={18} aria-hidden="true" />} label="編輯" shift={shift}
                         disabled={busy} onClick={() => openEditor(shift)} />
                       {unit && !active.length ? (
-                        <Confirm tone="primary" icon={<Eye size={18} aria-hidden="true" />} label="啟用" shift={shift} disabled={busy}
+                        <Confirm tone="primary" icon={Eye} label="啟用" shift={shift} disabled={busy}
                           title="改用專屬班別" confirm="啟用並改用專屬班別"
-                          description={`啟用「${shiftTypeTitle(shift)}」後，「${scopeName}」改用專屬班別，班表選單只列出此單位啟用中的班別。若要沿用預設班別再調整，請改用「複製預設班別」。`}
+                          facts={[["單位", scopeName], ["啟用", shiftTypeTitle(shift)]]}
+                          description="啟用後**改用專屬班別**，班表選單只列出此單位啟用中的班別。若要沿用預設班別再調整，請改用「複製預設班別」。"
                           run={() => toggle(shift)} />
                       ) : (
                         <CardButton tone="primary" icon={<Eye size={18} aria-hidden="true" />} label="啟用" shift={shift}
@@ -335,13 +337,15 @@ function CardButton({ tone, icon, label, shift, move, disabled, describedBy, onC
   )
 }
 
-function Confirm({ tone, icon, label, shift, disabled, title, description, confirm, run }: {
+function Confirm({ tone, icon: Icon, label, shift, disabled, title, facts, description, confirm, run }: {
   tone: "primary" | "danger"
-  icon: ReactNode
+  icon: LucideIcon
   label: string
   shift?: ShiftTypeSetting
   disabled: boolean
   title: string
+  facts: Fact[]
+  /** Its key words are between **. */
   description: string
   confirm: string
   run(): void
@@ -349,14 +353,13 @@ function Confirm({ tone, icon, label, shift, disabled, title, description, confi
   return (
     <AlertDialog onOpenChange={(open, details) => { if (!open && details.returnValue === "confirm") run() }}>
       <AlertDialogTrigger render={<Button />} className={buttons.basic} data-tone={tone} disabled={disabled}>
-        {icon}<span>{label}{shift && <span className="sr-only">「{shiftTypeTitle(shift)}」</span>}</span>
+        <Icon size={18} aria-hidden="true" /><span>{label}{shift && <span className="sr-only">「{shiftTypeTitle(shift)}」</span>}</span>
       </AlertDialogTrigger>
       <AlertDialogContent className={styles.alert}>
-        <AlertDialogTitle render={<h1 />}>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
+        <ConfirmHead alert icon={Icon} message={{ tone: tone === "danger" ? "bad" : "ok", title, facts, text: <p><Emphasis text={description} /></p> }} />
         <div className={styles.alertActions}>
           <AlertDialogClose className={buttons.basic} data-tone="neutral"><X size={18} aria-hidden="true" /><span>取消</span></AlertDialogClose>
-          <AlertDialogClose className={buttons.basic} data-tone={tone} value="confirm">{icon}<span>{confirm}</span></AlertDialogClose>
+          <AlertDialogClose className={buttons.basic} data-tone={tone} value="confirm"><Icon size={18} aria-hidden="true" /><span>{confirm}</span></AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>
@@ -452,7 +455,7 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
   return (
     <form className={draft.form} method="post" action="/api/admin/shift-types" onSubmit={submit} noValidate aria-busy={saving}>
       <div className={`${draft.fields} ${styles.fields}`} ref={fields} inert={saving}>
-        {errors.form && <p ref={formErrorRef} tabIndex={-1} className="notice error" role="alert">{errors.form}</p>}
+        {errors.form && <Notice ref={formErrorRef} tabIndex={-1} tone="error" role="alert" text={errors.form} />}
         {switchesToOwn && <p className={styles.callout}>
           新增後，此單位改用專屬班別，班表選單只列出此單位的班別。若要沿用預設班別再調整，請取消並使用「複製預設班別」。
         </p>}
@@ -539,7 +542,7 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
             }} />
           {errors.note && <FieldError match className={styles.error}><ErrorMark />{errors.note}</FieldError>}
         </Field>
-        {dismissMessage && <p className="notice error" role="alert">{dismissMessage}</p>}
+        {dismissMessage && <Notice tone="error" role="alert" text={dismissMessage} />}
       </div>
       <div className={styles.formActions}>
         <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={saving}>

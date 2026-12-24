@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
-import { approvalMemberStatusLabels, type ReviewMonth } from "../lib/roster-approval"
+import { approvalMemberStatusLabels, rosterMonthLabel, type ReviewMonth } from "../lib/roster-approval"
 import { dateWeekday, dayMinutes, groupRosterDays, rosterDateLabel, workWindow } from "../lib/roster-calendar"
 import { longLeaveOn, workedDays } from "../lib/long-leave"
 import { ApprovalAction } from "./roster-approval-actions"
@@ -81,7 +81,7 @@ export function RosterReviewOverview({ month, today, initialDate, overview }: {
           personAction={(person) => {
             const submissionId = byPerson.get(person.employeeId)?.returnSubmissionId
             return submissionId && <ApprovalAction request={{ action: "returnMember", submissionId, reason: "" }}
-              subject={person.name} outlined />
+              subject={person.name} facts={[["員工", person.name], ["班表", rosterMonthLabel(month)]]} outlined />
           }} />
       </div>
   )

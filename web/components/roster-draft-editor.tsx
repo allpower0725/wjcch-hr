@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
+import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Calendar, CalendarDay, CalendarGrid, CalendarWeekday, CalendarWeekdays, CalendarWeeks } from "@ui-sdk/react/calendar"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
@@ -33,6 +33,8 @@ import { RosterUnitSelect } from "./roster-unit-select"
 import { monthOrWeek, PeriodNav } from "./period-nav"
 import { UnitSheet } from "./unit-sheet"
 import { ShiftForm, type LeaveChoice } from "./roster-shift-form"
+import { Notice } from "./notice"
+import { ConfirmHead } from "./message"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-draft.module.css"
@@ -83,7 +85,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const shiftsAdded = useRef(false)
   const [arrivals, setArrivals] = useState(0)
   const [dismissMessage, setDismissMessage] = useState("")
-  const [status, setStatus] = useState("")
+  const [status, setStatus] = useState<{ tone: "done" | "info" | "error"; text: string }>()
   // Everyone plans their own days here; the rest of the unit is planned in 全單位排班.
   const employee = people.find((person) => person.employeeId === viewerId)
   const memberApproval = employee && approval?.members?.[employee.employeeId]
@@ -125,7 +127,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     setResumeWeek(weekly)
     setView("month")
     setBatch(kind)
-    setStatus("")
+    setStatus(undefined)
   }
 
   function stopBatch() {
@@ -161,7 +163,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   function changeView(value: string | null) {
     if (monthPending || value === view || (value !== "month" && value !== "week")) return
     stopBatch()
-    setStatus("")
+    setStatus(undefined)
     setView(value)
   }
 
@@ -177,7 +179,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     setEditorDates(dates)
     setDirty(false)
     setDismissMessage("")
-    setStatus("")
+    setStatus(undefined)
   }
 
   function calendarChanged(value: string | string[] | null) {
@@ -199,10 +201,10 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   function editDay(date: string) {
     if (monthPending || batch) return
     setActiveDate(date)
-    setStatus("")
+    setStatus(undefined)
     if (!editable) return
     if (awayOn(date) && !personDays?.has(date)) {
-      setStatus(`${rosterDateLabel(date)}已核准長假，不能排班。`)
+      setStatus({ tone: "info", text: `${rosterDateLabel(date)}已核准長假。不能排班。` })
     } else openEditor([date])
   }
 
@@ -223,7 +225,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     if (!editable) return "這份班表目前無法編輯，請重新載入。"
     writeInFlight.current = true
     setWriteMessage(entry ? "正在儲存班次…" : "正在刪除班次…")
-    setStatus("")
+    setStatus(undefined)
     try {
       const response = await fetch("/api/roster/draft", {
         method: "POST",
@@ -238,7 +240,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
         days: saved.days.filter((day) => day.employeeId !== employee.employeeId || !dates.includes(day.date))
           .concat(entry ? dates.map((date) => ({ ...entry, date, employeeId: employee.employeeId })) : []),
       }))
-      setStatus(entry ? `已儲存 ${dates.length} 日班次。` : `已將 ${dates.length} 日清為未排。`)
+      setStatus({ tone: "done", text: entry ? `已儲存 ${dates.length} 日班次。` : `已將 ${dates.length} 日清為未排。` })
     } catch (error) {
       return error instanceof Error ? error.message : "暫時無法儲存班次，請稍後再試。"
     } finally {
@@ -273,7 +275,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
     if (issue) return issue
     if (entry && !initialShift) shiftsAdded.current = true
     const skipped = editorDates.length - targets.length
-    if (skipped) setStatus(`已儲存 ${targets.length} 日班次，保留 ${skipped} 日原班次。`)
+    if (skipped) setStatus({ tone: "done", text: `已儲存 ${targets.length} 日班次。保留 ${skipped} 日原班次。` })
     const tomorrow = nextEditable(editorDates[0])
     if (next && !batch && tomorrow) {
       setActiveDate(tomorrow)
@@ -356,7 +358,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
             {awayDates.length === monthDays.length ? `整個月都是${awayNames}，不需排班。`
               : `${awayNames}共 ${awayDates.length} 天，不能排班。`}
             {editable && awayFilled.length > 0 && `${awayFilled.map(shortRosterDate).join("、")} 已排班，請清除後再送出。`}</p>}
-          {readsUnit && !unitView && <p className="notice error">暫時無法讀取單位班表，目前只顯示自己的班表。</p>}
+          {readsUnit && !unitView && <Notice tone="error" text="暫時無法讀取單位班表" more="目前只顯示自己的班表" />}
           {weekly ? <RosterWeek date={activeDate} today={today} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
             navigationPending={monthPending} selectDate={navigate} ownId={viewerId}
             longLeaves={longLeaves} cellAction={weekCellAction} /> : (
@@ -419,7 +421,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                 </Button> : <AlertDialog onOpenChange={(open, details) => {
                   if (!open && details.returnValue === "confirm") {
                     void persist(null, batchDates).then((problem) => {
-                      if (problem) setStatus(problem)
+                      if (problem) setStatus({ tone: "error", text: problem })
                       else stopBatch()
                     })
                   }
@@ -428,11 +430,9 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                     <Trash2 size={17} aria-hidden="true" /><span>刪除所選（{batchDates.length} 日）</span>
                   </AlertDialogTrigger>
                   <AlertDialogContent className={`${styles.dialog} ${styles.summaryDialog}`}>
-                    <AlertDialogTitle className={styles.dialogTitle}>確認批次刪除</AlertDialogTitle>
-                    <AlertDialogDescription className={styles.description}>
-                      {employee?.name}的 {batchDates.length} 筆記錄會清為未排。
-                    </AlertDialogDescription>
-                    <p>{batchDates.map(shortRosterDate).join("、")}</p>
+                    <ConfirmHead alert icon={Trash2} message={{ tone: "bad", title: "確認批次刪除",
+                      facts: [["員工", employee?.name], ["日期", batchDates.map(shortRosterDate).join("、")], ["天數", `${batchDates.length} 日`]],
+                      text: <p>這些日期的班次會<strong>清為未排</strong>。</p> }} />
                     <div className={styles.actions}>
                       <AlertDialogClose className={styles.cancel}>取消</AlertDialogClose>
                       <AlertDialogClose className={styles.danger} value="confirm">確認刪除</AlertDialogClose>
@@ -442,7 +442,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
               </div>
             </div>
           )}
-          <p className={styles.saveStatus} role="status" aria-atomic="true">{status}</p>
+          <div className={styles.saveStatus} role="status" aria-atomic="true">{status && <Notice tone={status.tone} text={status.text} />}</div>
         </section>
         <RosterDateDetails date={activeDate} people={overviewPeople} days={overviewGrouped} shifts={current.shifts}
           weekly={weekly} draftAvailable={!!draft} showEffect showCarried={!weekly} viewerId={viewerId} ownId={viewerId} longLeaves={longLeaves}
@@ -465,7 +465,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
         month={month} revision={current.revision} hasEntries={filled > 0}
         planned={plannable.filter((date) => personDays?.has(date)).length} plannable={plannable.length} arrivals={arrivals}
         disabled={monthPending || saving || batch !== null} />}
-      {approvalError && <p className="notice error" role="alert">{approvalError}</p>}
+      {approvalError && <Notice tone="error" role="alert" text={approvalError} />}
       <Dialog open={editorDates.length > 0} presentation="auto" dismissible={!dirty && !saving}
         onDismissAttempt={() => {
           if (!saving) setDismissMessage("有未儲存的變更。請儲存，或使用「放棄變更」。")

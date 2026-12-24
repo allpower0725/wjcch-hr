@@ -10,6 +10,7 @@ import { orgChartFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { readOrgChart } from "../../lib/org-chart-db"
 import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: orgChartFeature.title }
@@ -31,7 +32,7 @@ export default async function OrgChartPage({ searchParams }: PageProps<"/org-cha
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={orgChartFeature} />
-          {"error" in chart ? <p className="notice error">{chart.error}</p> : <OrgChart data={chart} />}
+          {"error" in chart ? <Notice tone="error" text={chart.error} /> : <OrgChart data={chart} />}
         </div>
       </AnimatedMain>
     </AppShell>

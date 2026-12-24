@@ -306,11 +306,6 @@
   justify-self: center;
 }
 
-.subject {
-  display: block;
-  margin-block-end: 0.25rem;
-}
-
 .fields {
   gap: 0.75rem;
 }

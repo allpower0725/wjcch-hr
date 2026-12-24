@@ -23,6 +23,7 @@ import { approvalCaseId } from "../../lib/roster-approval"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import styles from "../../components/punch-corrections.module.css"
 
@@ -74,7 +75,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
     const detail = await read<OvertimeCase>(mode, { action: "overtimeCase", caseId })
     if ("error" in detail && detail.status === 401) return <PortalEntry feature={overtimeFeature} database hosted={hosted} />
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
-    if ("error" in detail) return shell("/overtime", `返回${overtimeFeature.title}`, <p className="notice error">{detail.error}</p>)
+    if ("error" in detail) return shell("/overtime", `返回${overtimeFeature.title}`, <Notice tone="error" text={detail.error} />)
 
     const caseMonth = detail.overtime.workDate.slice(0, 7)
     const month = caseMonth < offsetMonth(thisMonth, -12) ? thisMonth : caseMonth
@@ -102,7 +103,7 @@ export default async function OvertimePage({ searchParams }: PageProps<"/overtim
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={overtimeFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
-  if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
+  if ("error" in data) return shell("/", "返回工作台", <Notice tone="error" text={data.error} />)
 
   const key = `${month}-${date ?? ""}`
   const shown = { ...data, days: withPunches(data.days, punched, today) }

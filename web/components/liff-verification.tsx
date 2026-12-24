@@ -1,10 +1,11 @@
 "use client"
 
-import { ArrowRight, CircleAlert, ShieldCheck } from "lucide-react"
+import { ArrowRight, ShieldCheck } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { withoutLiffAutoLogin } from "../lib/liff-entry"
 import { LineBinding } from "./auth-client"
 import { LoadingFeedback } from "./loading-state"
+import { Notice } from "./notice"
 
 type LiffSdk = typeof import("@line/liff").default
 type VerificationState =
@@ -139,10 +140,10 @@ export function LiffVerification({ liffId, binding = false, returnTo = "/", scen
         <p>{description}</p>
       </div>
       <div role="status" aria-atomic="true">
-        {state.status === "verified" && <p className="notice info"><ShieldCheck size={18} aria-hidden="true" />LINE 憑證驗證成功。</p>}
+        {state.status === "verified" && <Notice tone="done" text="LINE 憑證驗證成功。" />}
       </div>
       <div role="alert" aria-atomic="true">
-        {state.status === "error" && <p className="notice error"><CircleAlert size={18} aria-hidden="true" />{state.message}</p>}
+        {state.status === "error" && <Notice tone="error" text={state.message} />}
       </div>
       {loadingMessage !== undefined && <p className="form-note">{loadingMessage}</p>}
       {state.status === "login" && (

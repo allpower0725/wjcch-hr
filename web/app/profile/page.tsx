@@ -11,6 +11,7 @@ import { profileFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { readMyProfile } from "../../lib/profile-db"
 import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: profileFeature.title }
@@ -35,10 +36,10 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={profileFeature} />
           {identitySwitch && "person" in identitySwitch && (
-            <p className="notice info">此頁不隨身分切換，顯示的是您本人的資料。</p>
+            <Notice tone="info" text="此頁不隨身分切換，顯示的是您本人的資料。" />
           )}
           {"error" in result
-            ? <p className="notice error">{result.error}</p>
+            ? <Notice tone="error" text={result.error} />
             : <MyProfilePage view={result} attention={attention} />}
         </div>
       </AnimatedMain>

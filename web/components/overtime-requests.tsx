@@ -27,8 +27,10 @@ import { LoadingFeedback, PortalLink } from "./loading-state"
 import { PeriodNav } from "./period-nav"
 import { OvertimeArt } from "./overtime-art"
 import { CompensationBadge, UsageMeter, UsageMeters, UsageNotice } from "./overtime-content"
-import { Done, RoutePreview } from "./punch-corrections"
+import { ConfirmHead, NextStep, ResultView, type Fact, type Message } from "./message"
+import { RoutePreview } from "./punch-corrections"
 import { TimePart } from "./shift-segment-fields"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -120,9 +122,9 @@ export function OvertimeRequests({ data, attention, date }: {
 
   return (
     <div ref={root} className={`${look.layout} ${styles.area}`}>
-      {date && problem && <p className="notice info">{dayLabel(date)}：{problem}</p>}
-      {exempt ? <p className="notice info">您不需打卡，請在加班結束後申請，核准後以核准時段認列。</p>
-        : !hasAccount && <p className="notice error">尚未設定打卡帳號，核准後無法認列加班時數，請洽系統管理者。</p>}
+      {date && problem && <Notice tone="info" text={dayLabel(date)} more={problem} />}
+      {exempt ? <Notice tone="info" text="您不需打卡，請在加班結束後申請，核准後以核准時段認列。" />
+        : !hasAccount && <Notice tone="error" text="尚未設定打卡帳號" more="核准後無法認列加班時數，請洽系統管理者" />}
 
       <AttentionList>{attention.map((item) => <ReturnedItem key={item.caseId} item={item} />)}</AttentionList>
 
@@ -231,7 +233,7 @@ export function OvertimeDialog({ days, dates = [], exempt, route, date, initiall
 }) {
   const [open, setOpen] = useState(Boolean(initiallyOpen))
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState<{ caseId: string; text: string }>()
+  const [sent, setSent] = useState<{ caseId: string; message: Message }>()
   const [formKey, setFormKey] = useState(0)
   const Icon = previous ? FilePen : Timer
 
@@ -256,13 +258,13 @@ export function OvertimeDialog({ days, dates = [], exempt, route, date, initiall
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${look.dialog} ${styles.dialog}`}>
         <div className={draft.dialogStack}>
-          {sent ? <Done title={previous ? "已重新送出加班申請" : "已送出加班申請"} text={sent.text} /> : <>
+          {sent ? <ResultView message={sent.message} /> : <>
             <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "申請加班"}</DialogTitle>
             <DialogDescription className={draft.description}>
               {exempt ? "核准後以核准時段認列時數。" : "核准後依打卡認列時數。"}
             </DialogDescription>
             <RequestForm key={formKey} days={days} dates={dates} route={route} date={date} previous={previous} sending={sending} setSending={setSending}
-              onSent={(caseId, text) => setSent({ caseId, text })} />
+              onSent={(caseId, message) => setSent({ caseId, message })} />
           </>}
         </div>
       </DialogContent>
@@ -281,7 +283,7 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
   previous?: Previous
   sending: boolean
   setSending(value: boolean): void
-  onSent(caseId: string, text: string): void
+  onSent(caseId: string, message: Message): void
 }) {
   const identity = useRosterIdentity()
   const id = useId()
@@ -383,15 +385,17 @@ function RequestForm({ days, dates: offered, route, date, previous, sending, set
       return
     }
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    onSent(result.caseId, `${overtimePeriod(`${startsAt}:00+08:00`, `${endsAt}:00+08:00`)}的加班已送出`
-      + `${first ? `，由 ${first.employee} 簽核` : ""}。可在這一頁查看進度。`)
+    onSent(result.caseId, {
+      title: `已${previous ? "重新" : ""}送出加班申請`,
+      facts: overtimeFacts({ startsAt: `${startsAt}:00+08:00`, endsAt: `${endsAt}:00+08:00`, compensation: values.compensation }),
+      text: <NextStep signer={first?.employee} where="可在這一頁查看進度" />,
+    })
   }
 
   return (
     <form className={draft.form} method="post" action="/api/overtime" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         <Field name="date" invalid={shown("date") ? true : undefined} className={`${shared.field} ${styles.problem}`}
           data-problem={shown("date") ? "" : undefined}>
           <FieldLabel className={panel.label}>加班日期{star}</FieldLabel>
@@ -508,7 +512,7 @@ export function OvertimeCaseActions({ detail, days, exempt, route }: {
   return (
     <div className={look.actions}>
       <LoadingFeedback message={moving ? "正在開啟加班申請…" : undefined} />
-      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} onDone={() => startMove(() => router.refresh())} />}
+      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} facts={overtimeFacts(detail.overtime)} onDone={() => startMove(() => router.refresh())} />}
       {detail.canResubmit && <OvertimeDialog days={known} exempt={exempt} route={route}
         previous={{ caseId: detail.caseId, startsAt, endsAt, compensation, reason }}
         onDone={(caseId) => startMove(() => router.push(`/overtime?case=${caseId}`))} />}
@@ -516,7 +520,14 @@ export function OvertimeCaseActions({ detail, days, exempt, route }: {
   )
 }
 
-function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) {
+/** The time, how long and what for, as the dialogs about a request show it. */
+const overtimeFacts = ({ startsAt, endsAt, compensation }: { startsAt: string; endsAt: string; compensation: Compensation }): Fact[] => [
+  ["時間", overtimePeriod(startsAt, endsAt)],
+  ["時數", formatMinutes(Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000))],
+  ["補償方式", compensationLabels[compensation]],
+]
+
+function WithdrawAction({ caseId, facts, onDone }: { caseId: string; facts: Fact[]; onDone(): void }) {
   const identity = useRosterIdentity()
   const [open, setOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -549,13 +560,14 @@ function WithdrawAction({ caseId, onDone }: { caseId: string; onDone(): void }) 
   }
 
   let content: ReactNode
-  if (done) content = <Done title="已取回加班申請" text="這段時間可以修改後重新申請。" />
+  if (done) content = <ResultView message={{ tone: "back", title: "已取回加班申請",
+    text: <>這段時間可以<strong>修改後重新申請</strong></> }} />
   else content = <>
-    <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-    <DialogDescription className={draft.description}>取回後這件申請不再簽核，這段時間可以重新申請。</DialogDescription>
+    <ConfirmHead icon={Undo2} message={{ tone: "back", title: "確認取回加班申請", facts,
+      text: <p>取回後<strong>不再簽核</strong>，這段時間可以重新申請。</p> }} />
     <form className={draft.form} method="post" action="/api/overtime" onSubmit={send} aria-busy={sending}>
       <div className={draft.fields}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
       </div>
       <div className={shared.formActions}>
         <DialogClose ref={safe} render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>

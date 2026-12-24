@@ -89,10 +89,6 @@ export function runOutcome(run: EmailLogRun) {
   return counts(run.found, run.sent, run.failed)
 }
 
-export function checkOutcome(summary: DispatchSummary) {
-  return summary.failure ?? counts(summary.found, summary.sent, summary.failed)
-}
-
 /** How many times the message's items were tried, and whether the next check tries again; null for a first try. */
 export function retryText(message: EmailLogMessage) {
   if (!message.items.length) return message.status === "failed" ? "信中事項已在之後的信件重寄" : null

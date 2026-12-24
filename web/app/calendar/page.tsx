@@ -15,6 +15,7 @@ import { readCalendar } from "../../lib/hospital-calendar-db"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: calendarFeature.title }
@@ -47,7 +48,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={calendarFeature} />
           {"error" in calendar
-            ? <p className="notice error">{calendar.error}</p>
+            ? <Notice tone="error" text={calendar.error} />
             : <HospitalCalendar key={calendar.month} overview={calendar} updates={updates}
               selectedDate={initialCalendarDate(calendar.month, calendar.today,
                 typeof requestedDate === "string" ? requestedDate : undefined)} />}

@@ -7,6 +7,7 @@ import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList } from "./approval-card-list"
 import { ProfileDiff } from "./profile-diff"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
+import type { Fact } from "./message"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./punch-corrections.module.css"
@@ -18,9 +19,9 @@ const sectionIcons: Record<ProfileSection, ComponentType<LucideProps>> = {
   contact: ContactRound, education: GraduationCap, licenses: Award,
 }
 const descriptions = (label: string) => ({
-  approve: `核准後，申請的${label}立即寫入員工資料。人事在送出後改過這部分資料時無法核准，請改為退回。`,
-  return: "退回後，申請人可以依原因修改後重新送出。",
-  reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
+  approve: `核准後，申請的${label}**立即寫入員工資料**。人事在送出後改過這部分資料時無法核准，請改為退回。`,
+  return: "退回後，申請人可以依原因**修改後重新送出**。",
+  reject: "駁回後**案件結束**並保留紀錄，申請人可以另提新申請。",
 })
 
 /** 主管簽核's personal data requests: those waiting on the viewer and those they handled in the last 30 days. */
@@ -51,6 +52,7 @@ export function ProfileReviewCase({ detail }: { detail: ProfileCase }) {
   const { caseId, position, profile, applicant } = detail
   const label = profileSectionLabels[profile.section]
   const subject = `${applicant.name}的${label}修改`
+  const facts: Fact[] = [["申請人", applicant.name], ["修改項目", label]]
   const text = descriptions(label)
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
@@ -68,11 +70,11 @@ export function ProfileReviewCase({ detail }: { detail: ProfileCase }) {
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
           description={text.approve} needsHospitalAction={detail.needsHospitalAction}
-          hospitalRecipient={detail.hospitalRecipient} subject={subject} />}
+          hospitalRecipient={detail.hospitalRecipient} subject={subject} facts={facts} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
-          description={text.return} subject={subject} />}
+          description={text.return} subject={subject} facts={facts} />}
         {detail.canReject && <ApprovalAction request={review("reject")} endpoint="/api/approvals" noun={noun} outlined
-          description={text.reject} subject={subject} />}
+          description={text.reject} subject={subject} facts={facts} />}
       </div>}
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="profile-review-content">

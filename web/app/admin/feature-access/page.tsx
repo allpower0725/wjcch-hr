@@ -10,6 +10,7 @@ import { readFeatureAccess } from "../../../lib/feature-access-db"
 import { featureAccessFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: featureAccessFeature.title }
@@ -32,7 +33,7 @@ export default async function AdminFeatureAccessPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={featureAccessFeature} />
-          {"error" in overview ? <p className="notice error">{overview.error}</p> : <FeatureAccessAdmin initial={overview} />}
+          {"error" in overview ? <Notice tone="error" text={overview.error} /> : <FeatureAccessAdmin initial={overview} />}
         </div>
       </AnimatedMain>
     </AppShell>

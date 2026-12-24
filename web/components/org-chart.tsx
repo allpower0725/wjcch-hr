@@ -14,6 +14,7 @@ import { ancestorValues, branchValues, buildOrgTree, orgStats, roleLabels, roleS
   unitPath, unitRoster, unitsWithin, type OrgChartData, type OrgNode, type OrgPerson, type OrgRole, type OrgTree } from "../lib/org-chart"
 import { EmptySearchArt, OrgArt } from "./org-chart-art"
 import { LoadingFeedback } from "./loading-state"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -140,7 +141,7 @@ export function OrgChart({ data }: { data: OrgChartData }) {
         )}
         <OrgArt className={styles.art} />
       </section>
-      {downloadError && <p className="notice error" role="alert">{downloadError}</p>}
+      {downloadError && <Notice tone="error" role="alert" text={downloadError} />}
 
       <div className={styles.toolbar}>
         <search className={styles.search} aria-label="搜尋組織架構">

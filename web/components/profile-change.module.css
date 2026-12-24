@@ -225,29 +225,6 @@
   }
 }
 
-/* The result after sending or withdrawing: a check that settles in, the outcome, and the way out. */
-.done {
-  display: grid;
-  justify-items: center;
-  gap: 0.5rem;
-  text-align: center;
-}
-
-.done > :last-child {
-  justify-self: stretch;
-}
-
-.doneIcon {
-  display: inline-grid;
-  place-items: center;
-  inline-size: 3.5rem;
-  block-size: 3.5rem;
-  border-radius: 50%;
-  background: var(--blue-pale);
-  color: var(--blue);
-  box-shadow: 0 0 0 6px #f5f9fe;
-}
-
 /* What a request asks: each change on its own line, the old value quiet and struck through, the new one bold. */
 .diffList {
   display: grid;

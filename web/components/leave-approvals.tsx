@@ -13,6 +13,7 @@ import { LeaveContent } from "./leave-requests"
 import look from "./leave-requests.module.css"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import { SwapContent } from "./shift-swaps"
+import type { Fact } from "./message"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./punch-corrections.module.css"
@@ -20,25 +21,25 @@ import styles from "./punch-corrections.module.css"
 const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
 const descriptions = {
   leave: {
-    approve: "核准本關後送到下一關；所有必要簽核完成時請假生效，出勤扣除請假的時段重新判定。",
-    approveCover: "核准本關後送到下一關；所有必要簽核完成時請假生效，各代班人接下所代的班次，產生新的生效班表。",
-    approveLong: "核准本關後送到下一關；所有必要簽核完成時長假生效，期間不再排班，已排的班算請假。",
-    approveLongCover: "核准本關後送到下一關；所有必要簽核完成時長假生效，期間不再排班，已排的班算請假，由代班人接下所代的班次。",
-    return: "退回後，申請人可以修改後重新送出。",
-    reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
+    approve: "核准本關後送到下一關；所有必要簽核完成時**請假生效**，出勤扣除請假的時段重新判定。",
+    approveCover: "核准本關後送到下一關；所有必要簽核完成時**請假生效**，各代班人接下所代的班次，產生新的生效班表。",
+    approveLong: "核准本關後送到下一關；所有必要簽核完成時**長假生效**，期間不再排班，已排的班算請假。",
+    approveLongCover: "核准本關後送到下一關；所有必要簽核完成時**長假生效**，期間不再排班，已排的班算請假，由代班人接下所代的班次。",
+    return: "退回後，申請人可以**修改後重新送出**。",
+    reject: "駁回後**案件結束**並保留紀錄，申請人可以另提新申請。",
   },
   swap: {
-    approve: "核准本關後送到下一關；所有必要簽核完成時兩人的班互換，產生新的生效班表。",
-    returnSwap: "退回後，申請人可以修改後重新送出，對象同仁需要再確認一次。",
-    approveOwn: "核准本關後送到下一關；所有必要簽核完成時，班改到新的日期，產生新的生效班表。",
-    return: "退回後，申請人可以修改後重新送出。",
-    reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
+    approve: "核准本關後送到下一關；所有必要簽核完成時**兩人的班互換**，產生新的生效班表。",
+    returnSwap: "退回後，申請人可以**修改後重新送出**，對象同仁需要再確認一次。",
+    approveOwn: "核准本關後送到下一關；所有必要簽核完成時，**班改到新的日期**，產生新的生效班表。",
+    return: "退回後，申請人可以**修改後重新送出**。",
+    reject: "駁回後**案件結束**並保留紀錄，申請人可以另提新申請。",
   },
   cancel: {
-    approve: "核准本關後送到下一關；所有必要簽核完成時銷假生效，取消的日子恢復原本的班表。",
-    approveCover: "核准本關後送到下一關；所有必要簽核完成時銷假生效，取消的日子恢復原本的班表，代班人的班表恢復成代班前。",
-    return: "退回後，申請人可以修改後重新送出；原請假照常有效。",
-    reject: "駁回後案件結束並保留紀錄，原請假照常有效，申請人可以另提新申請。",
+    approve: "核准本關後送到下一關；所有必要簽核完成時**銷假生效**，取消的日子恢復原本的班表。",
+    approveCover: "核准本關後送到下一關；所有必要簽核完成時**銷假生效**，取消的日子恢復原本的班表，代班人的班表恢復成代班前。",
+    return: "退回後，申請人可以**修改後重新送出**；原請假照常有效。",
+    reject: "駁回後**案件結束**並保留紀錄，原請假照常有效，申請人可以另提新申請。",
   },
 }
 
@@ -90,9 +91,11 @@ function reviewOf(detail: LeaveCase | SwapCase | CancelCase) {
     const { returnSwap, approveOwn, ...text } = descriptions.swap
     const content = <SwapContent swap={swap} staffing={detail.staffing} />
     if (!swap.target) return { text, approveText: approveOwn, noun: "調班簽核", title: "調班申請",
-      subject: `${name} ${dayLabel(swap.date)}改到 ${dayLabel(swap.targetDate)}的調班`, content }
+      subject: `${name} ${dayLabel(swap.date)}改到 ${dayLabel(swap.targetDate)}的調班`, content,
+      facts: [["申請人", name], ["原上班日", dayLabel(swap.date)], ["改到", dayLabel(swap.targetDate)]] as Fact[] }
     return { text: { ...text, return: returnSwap }, approveText: text.approve, noun: "調班簽核", title: "調班申請",
-      subject: `${name} ${dayLabel(swap.date)} 與 ${swap.target.name} ${dayLabel(swap.targetDate)}的調班`, content }
+      subject: `${name} ${dayLabel(swap.date)} 與 ${swap.target.name} ${dayLabel(swap.targetDate)}的調班`, content,
+      facts: [[name, dayLabel(swap.date)], [swap.target.name, dayLabel(swap.targetDate)]] as Fact[] }
   }
   if (detail.type === "leave_cancel") {
     const { cancel } = detail
@@ -100,7 +103,8 @@ function reviewOf(detail: LeaveCase | SwapCase | CancelCase) {
     return { text: descriptions.cancel, approveText: descriptions.cancel[cancel.changes.length ? "approveCover" : "approve"],
       noun: "銷假簽核", title: "銷假申請",
       subject: `${name} ${before}的${cancel.type ? leaveTypeLabels[cancel.type] : "請假"}，${cancel.endsAt ? `提前結束為 ${after}` : after}`,
-      content: <CancelContent cancel={cancel} /> }
+      content: <CancelContent cancel={cancel} />,
+      facts: [["申請人", name], ["假別", cancel.type && leaveTypeLabels[cancel.type]], ["原請假", before], ["改為", after]] as Fact[] }
   }
   const { leave } = detail
   const covered = leave.substitutes.length > 0
@@ -108,13 +112,15 @@ function reviewOf(detail: LeaveCase | SwapCase | CancelCase) {
     approveText: leave.byDay ? descriptions.leave[covered ? "approveLongCover" : "approveLong"]
       : descriptions.leave[covered ? "approveCover" : "approve"],
     subject: `${name} ${leavePeriodLabel(leave)}的${leave.type ? leaveTypeLabels[leave.type] : "請假"}`,
-    content: <LeaveContent leave={leave} /> }
+    content: <LeaveContent leave={leave} />,
+    facts: [["申請人", name], ["假別", leave.type && leaveTypeLabels[leave.type]], ["時間", leavePeriodLabel(leave)],
+      [leave.byDay ? "天數" : "時數", leaveAmountLabel(leave)]] as Fact[] }
 }
 
 /** One leave request, 調班 or 銷假 as someone on its route sees it, with the review actions when it is their turn. */
 export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase | CancelCase }) {
   const { caseId, position, applicant } = detail
-  const { text, approveText, subject, noun, title, content } = reviewOf(detail)
+  const { text, approveText, subject, facts, noun, title, content } = reviewOf(detail)
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>
@@ -131,11 +137,11 @@ export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase | Can
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
           description={approveText} needsHospitalAction={detail.needsHospitalAction}
-          hospitalRecipient={detail.hospitalRecipient} subject={subject} />}
+          hospitalRecipient={detail.hospitalRecipient} subject={subject} facts={facts} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
-          description={text.return} subject={subject} />}
+          description={text.return} subject={subject} facts={facts} />}
         {detail.canReject && <ApprovalAction request={review("reject")} endpoint="/api/approvals" noun={noun} outlined
-          description={text.reject} subject={subject} />}
+          description={text.reject} subject={subject} facts={facts} />}
       </div>}
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="leave-review-content">

@@ -28,6 +28,7 @@ import { waitingText, type SwapCase } from "../../lib/shift-swap"
 import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import approval from "../../components/roster-approval.module.css"
 import styles from "../../components/punch-corrections.module.css"
@@ -80,7 +81,7 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     const detail = await read<Detail>(mode, { action: "leaveCase", caseId })
     if ("error" in detail && detail.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
-    if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <p className="notice error">{detail.error}</p>)
+    if ("error" in detail) return shell("/leave", `返回${leaveFeature.title}`, <Notice tone="error" text={detail.error} />)
 
     // 長假 can start before or after the months the page opens; it is listed from the month it was sent.
     const caseMonth = caseDate(detail).slice(0, 7)
@@ -107,7 +108,7 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={leaveFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
-  if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
+  if ("error" in data) return shell("/", "返回工作台", <Notice tone="error" text={data.error} />)
 
   return shell("/", "返回工作台", <div className={styles.layout}>
     <ProgressUpdates card="leave" fresh={attention.updates} readAt={attention.readAt} />
@@ -159,7 +160,7 @@ function LeaveDetail({ detail, annual, comp, today, workDays, leaveDays, month, 
           <> · {leaveStatusLabels[closed]} <time dateTime={detail.closedAt}>{timestamp.format(new Date(detail.closedAt))}</time></>}</p>
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
       {detail.previousCaseId && <p><PortalLink href={`/leave?case=${detail.previousCaseId}`}>查看退回的前一件申請</PortalLink></p>}
-      {listError && detail.canResubmit && <p className="notice error">{listError}</p>}
+      {listError && detail.canResubmit && <Notice tone="error" text={listError} />}
       {detail.type === "leave_cancel" || detail.type === "leave" && detail.canCancel
         ? <CancelActions detail={detail} route={route} today={taipeiDate()} />
         : <LeaveCaseActions detail={detail} annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month}

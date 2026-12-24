@@ -10,6 +10,7 @@ import { readEmployeeList } from "../../lib/employee-maintenance-db"
 import { emailLogFeature, employeeMaintenanceFeature, punchRosterFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../lib/roster-db"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: employeeMaintenanceFeature.title }
@@ -40,7 +41,7 @@ export default async function EmployeeMaintenancePage({ searchParams }: PageProp
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={employeeMaintenanceFeature} back={returnTo ? `/${returnTo.slug}` : "/"}
             backLabel={returnTo ? `返回${returnTo.title}` : "返回工作台"} />
-          {"error" in overview ? <p className="notice error">{overview.error}</p>
+          {"error" in overview ? <Notice tone="error" text={overview.error} />
             : <EmployeeMaintenance initial={overview} start={{ employeeId, query }} />}
         </div>
       </AnimatedMain>

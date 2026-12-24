@@ -5,7 +5,7 @@ import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { useRouter } from "next/navigation"
 import { Button } from "@ui-sdk/react/button"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
+import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from "@ui-sdk/react/progress"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
@@ -14,11 +14,13 @@ import { Ban, Check, CornerUpLeft, Send, Undo2, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { useRosterIdentity } from "./admin-identity-controls"
 import {
-  approvalActionLabels, approvalMemberStatusLabels, approvalRoleLabel, approvalStepLabel, isHospitalAction,
+  approvalActionLabels, rosterMonthLabel, approvalMemberStatusLabels, approvalRoleLabel, approvalStepLabel, isHospitalAction,
   type ApprovalMemberState, type ApprovalPost, type ApprovalState, type ApprovalStep, type HospitalAction, type HospitalRecipient,
 } from "../lib/roster-approval"
 import { monthLabel } from "../lib/attendance"
 import { LoadingFeedback } from "./loading-state"
+import { Notice } from "./notice"
+import { ConfirmHead, Emphasis, type Fact, type MessageTone } from "./message"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
@@ -36,14 +38,18 @@ const actionIcons: Partial<Record<ApprovalPost["action"], typeof Send>> = {
 type ConfirmedPost = Exclude<ApprovalPost, { action: "unitSave" | "unitSend" | "unitOrder" }>
 
 const actionDescription: Record<ConfirmedPost["action"], string> = {
-  memberSubmit: "送出後會保留此人目前的班表，進入主管彙整流程。",
-  memberWithdraw: "取回後可以繼續編輯此人的班表。",
-  aggregate: "會把同仁送出的班表併成整張單位班表，送到下一關。",
-  returnMember: "退回後，這位人員的班表可再次編輯及送出。",
-  withdraw: "取回後會保留送出紀錄，並將本批班表移回草稿。",
-  approve: "確認班表內容後核准本關。",
-  return: "保留本次送出的版本，並退回原單位處理。",
-  reject: "結束本案件並保留紀錄，原單位可重新編排。",
+  memberSubmit: "送出後會保留此人目前的班表，**進入主管彙整流程**。",
+  memberWithdraw: "取回後可以**繼續編輯**此人的班表。",
+  aggregate: "會把同仁送出的班表併成整張單位班表，**送到下一關**。",
+  returnMember: "退回後，這位人員的班表**可再次編輯及送出**。",
+  withdraw: "取回後會保留送出紀錄，並將本批班表**移回草稿**。",
+  approve: "確認班表內容後**核准本關**。",
+  return: "保留本次送出的版本，並**退回原單位處理**。",
+  reject: "**結束本案件**並保留紀錄，原單位可重新編排。",
+}
+
+const actionTones: Record<ConfirmedPost["action"], MessageTone> = {
+  memberSubmit: "ok", aggregate: "ok", approve: "ok", memberWithdraw: "back", withdraw: "back", returnMember: "back", return: "back", reject: "bad",
 }
 
 /** A review of a shared approval case such as a punch correction, sent to /api/approvals. */
@@ -90,17 +96,20 @@ export function HospitalActionField({ value, recipient, disabled, change }: {
   )
 }
 
-export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, outlined, prominent,
+export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, facts, outlined, prominent,
   endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
   request: ConfirmedPost | CaseReview
   disabled?: boolean
   needsHospitalAction?: boolean
   hospitalRecipient?: HospitalRecipient | null
   subject?: string
+  /** What the action is about, row by row. */
+  facts?: Fact[]
   outlined?: boolean
   /** The one thing left to do on the page: a large filled button. */
   prominent?: boolean
-  /** Where the action is sent; noun names the work in progress and error messages; description replaces the default. */
+  /** Where the action is sent; noun names the work in progress and error messages; description replaces the default, its key words
+   *  between **. */
   endpoint?: string
   noun?: string
   description?: string
@@ -188,9 +197,8 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
         {outlined || prominent ? <><Icon size={prominent ? 22 : 17} aria-hidden="true" /><span>{label}</span></> : label}
       </DialogTrigger>
       <DialogContent className={styles.dialog}>
-        <DialogTitle className={styles.title} id={titleId}>確認{label}</DialogTitle>
-        {subject && <p className={styles.subject}>{subject}</p>}
-        <DialogDescription>{description ?? (approveOnSubmit ? "確認後，本批班表會送出、核准並生效。" : actionDescription[action])}</DialogDescription>
+        <ConfirmHead icon={Icon} titleId={titleId} message={{ tone: actionTones[action], title: `確認${label}`, facts,
+          text: <p><Emphasis text={description ?? (approveOnSubmit ? "確認後，本批班表會**送出、核准並生效**。" : actionDescription[action])} /></p> }} />
         <form method="post" action={endpoint} onSubmit={submit} className={styles.stack}
           aria-labelledby={titleId} aria-busy={pending}>
           {chooseHospitalAction && <HospitalActionField value={hospitalAction} recipient={hospitalRecipient} disabled={pending}
@@ -200,7 +208,7 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
             <Textarea className={styles.input} name="reason" rows={3} maxLength={500} value={reason}
               onChange={(event) => { setReason(event.target.value); setError("") }} required={reasonRequired} disabled={pending} />
           </Field>}
-          {error && <p role="alert" className="notice error">{error}</p>}
+          {error && <Notice tone="error" role="alert" text={error} />}
           <div className={styles.actions}>
             <DialogClose render={<Button />} type="button" className={confirmationClass}
               data-tone={outlineConfirmation ? "neutral" : undefined} disabled={pending}>
@@ -238,6 +246,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
   disabled: boolean
 }) {
   const block = useRef<HTMLElement>(null)
+  const rosterFacts: Fact[] = [["員工", employeeName], ["班表", rosterMonthLabel(month)]]
   const seenArrivals = useRef(arrivals)
 
   useGSAP(() => {
@@ -296,7 +305,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
         <div className={styles.submitAction}>
           {member.canSubmit && !hasEntries && <p>請至少排定一天的班次或休息日。</p>}
           <ApprovalAction request={{ action: "memberSubmit", unitId, employeeId, month, revision }}
-            disabled={disabled || !hasEntries || !member.canSubmit} subject={employeeName} prominent />
+            disabled={disabled || !hasEntries || !member.canSubmit} subject={employeeName} facts={rosterFacts} prominent />
         </div>
       </section>
     )
@@ -315,7 +324,7 @@ export function RosterApprovalFooter({ approval, member, unitId, employeeId, emp
       {member.reason && <p className={styles.warning}>{member.reason}</p>}
       {member.canWithdraw && member.submissionId && <div className={styles.actions}>
         <ApprovalAction request={{ action: "memberWithdraw", submissionId: member.submissionId }}
-          disabled={disabled} subject={employeeName} />
+          disabled={disabled} subject={employeeName} facts={rosterFacts} />
       </div>}
     </section>
   )

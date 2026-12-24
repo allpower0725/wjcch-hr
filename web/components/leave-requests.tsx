@@ -35,10 +35,12 @@ import { AttentionItem, AttentionList } from "./attention-items"
 import { EmptyDayArt } from "./calendar-art"
 import { LeaveCalendar } from "./leave-calendar"
 import { LoadingFeedback, PortalLink } from "./loading-state"
-import { Done, RoutePreview } from "./punch-corrections"
+import { ConfirmHead, NextStep, ResultView, type Message } from "./message"
+import { RoutePreview } from "./punch-corrections"
 import {
-  ConfirmationItem, leaveUnavailable as unavailable, postLeave, RosterChanges, SwapDecision, SwapForm, type SwapPrevious,
+  ConfirmationItem, leaveUnavailable as unavailable, postLeave, RosterChanges, SwapDecision, SwapForm, swapMove, type SwapPrevious,
 } from "./shift-swaps"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -111,7 +113,7 @@ export function LeaveRequests({ data, route, unit, attention }: {
   return (
     <div ref={root} className={look.layout}>
       <LoadingFeedback message={refreshing ? "正在更新請假紀錄…" : undefined} />
-      <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
+      <div className={styles.status} role="status">{notice && <Notice tone="done" text={notice} />}</div>
       <AttentionList>
         {[
           ...confirmations.map((item) => <ConfirmationItem key={item.caseId} item={item} onDone={done} />),
@@ -133,7 +135,7 @@ export function LeaveRequests({ data, route, unit, attention }: {
         {notes.length > 0 && <ul className={styles.balanceNotes}>{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
       </section>
 
-      {prefill && "problem" in prefill && <p className="notice info">{dayLabel(prefill.date)}：{prefill.problem}</p>}
+      {prefill && "problem" in prefill && <Notice tone="info" text={dayLabel(prefill.date)} more={prefill.problem} />}
 
       <div ref={lists} className={look.lists}>
         <LeaveCalendar month={month} today={today} firstMonth={firstMonth} lastMonth={lastMonth} unit={unit} date={date}
@@ -238,10 +240,19 @@ const modes = [
   { value: "day", label: "長假", Icon: CalendarRange },
 ] as const
 const nouns: Record<Kind, string> = { leave: "請假申請", swap: "調班申請" }
-const withdrawals: Record<Kind | "cancel", { noun: string; text: string; done: string }> = {
-  leave: { noun: nouns.leave, text: "取回後這件申請不再簽核，這段時間可以重新申請。", done: "這段時間可以修改後重新申請。" },
-  swap: { noun: nouns.swap, text: "取回後這件調班不再處理，可以重新申請。", done: "班表維持原樣，可以修改後重新申請。" },
-  cancel: { noun: "銷假申請", text: "取回後這件銷假不再處理，原請假照常有效。", done: "原請假照常有效，可以重新申請銷假。" },
+const withdrawals: Record<Kind | "cancel", { noun: string; text: ReactNode; done: ReactNode }> = {
+  leave: {
+    noun: nouns.leave, text: <>取回後<strong>不再簽核</strong>，這段時間可以重新申請。</>,
+    done: <>這段時間可以<strong>修改後重新申請</strong></>,
+  },
+  swap: {
+    noun: nouns.swap, text: <>取回後<strong>不再處理</strong>，可以重新申請。</>,
+    done: <><strong>班表維持原樣</strong>，可以修改後重新申請</>,
+  },
+  cancel: {
+    noun: "銷假申請", text: <>取回後<strong>不再處理</strong>，原請假照常有效。</>,
+    done: <><strong>原請假照常有效</strong>，可以重新申請銷假</>,
+  },
 }
 
 /**
@@ -272,10 +283,10 @@ export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, r
   const [byDay, setByDay] = useState(wasLong)
   const [ownDay, setOwnDay] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sent, setSent] = useState<{ caseId: string; text: string }>()
+  const [sent, setSent] = useState<{ caseId: string; message: Message }>()
   const [formKey, setFormKey] = useState(0)
   const Icon = previous ? FilePen : CalendarPlus
-  const onSent = (caseId: string, text: string) => setSent({ caseId, text })
+  const onSent = (caseId: string, message: Message) => setSent({ caseId, message })
 
   function close() {
     setOpen(false)
@@ -300,7 +311,7 @@ export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, r
       </DialogTrigger>
       <DialogContent className={`${draft.dialog} ${look.dialog}`}>
         <div className={`${draft.dialogStack} ${styles.applicationStack}`}>
-          {sent ? <Done title={`已${previous ? "重新" : ""}送出${nouns[kind]}`} text={sent.text} /> : <>
+          {sent ? <ResultView message={sent.message} /> : <>
             <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "新增申請"}</DialogTitle>
             <DialogDescription className={draft.description}>{
               kind === "leave" && byDay ? longDescription : kind === "swap" && ownDay ? ownDayDescription : descriptions[kind]}</DialogDescription>
@@ -398,7 +409,7 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
   previous?: Previous
   sending: boolean
   setSending(value: boolean): void
-  onSent(caseId: string, text: string): void
+  onSent(caseId: string, message: Message): void
 }) {
   const identity = useRosterIdentity()
   const id = useId()
@@ -579,19 +590,20 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
       return
     }
     const first = "error" in route ? undefined : route.steps.find((step) => step.action === "approve" && step.employee)
-    const amount = !quote ? "" : byDay ? ` ${quote.days} 天` : ` ${formatLeaveHours(quote.minutes)}`
     const when = byDay ? longLeaveRangeLabel(values.firstDay ?? "", values.lastDay ?? "")
       : leaveRangeLabel(stampMoment(form.startsAt), stampMoment(form.endsAt))
-    onSent(result.caseId, `${when}的${leaveTypeLabels[type]}${amount}已送出`
-      + `${people.length ? `，等 ${people.map((person) => person.name).join("、")} 同意代班後再由主管簽核`
-        : first ? `，由 ${first.employee} 簽核` : ""}。可在「我的申請」查看進度。`)
+    onSent(result.caseId, {
+      title: `已${previous ? "重新" : ""}送出請假申請`,
+      facts: [["假別", leaveTypeLabels[type]], ["時間", when],
+        [byDay ? "天數" : "時數", quote && (byDay ? `${quote.days} 天` : formatLeaveHours(quote.minutes))]],
+      text: <NextStep waitFor={people.map((person) => person.name)} agreeTo="代班" signer={first?.employee} />,
+    })
   }
 
   return <>
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} noValidate aria-busy={sending}>
       <div ref={fields} className={`${draft.fields} ${shared.fields}`} inert={sending}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
         {!previous && <RadioGroup className={`${shared.radioGroup} ${styles.modes}`} aria-label="請假方式" value={byDay ? "day" : "shift"} onValueChange={changeMode}>
           {modes.map(({ value, label, Icon: ModeIcon }) => <label className={shared.radioOption} key={value}>
             <Radio value={value} aria-label={label}><RadioIndicator /></Radio>
@@ -624,7 +636,7 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
           <LongDay name="lastDate" label="結束日" value={values.lastDay} problem={shown("endsAt")}
             onTouch={() => setTouched((now) => ({ ...now, end: true }))} onChange={(lastDay) => change({ lastDay })} />
         </div> : <>
-        {!leaveDays && <p className="notice error">暫時無法讀取可請假的日子，請稍後再試。</p>}
+        {!leaveDays && <Notice tone="error" text="暫時無法讀取可請假的日子，請稍後再試。" />}
         <Moment id={`${id}-start`} label="開始" problem={shown("startsAt")} days={startDays} date={values.startDate}
           dayPlaceholder={startDays.length ? "請選擇日期" : noStartDayText(month, today, rostered)} times={startChoices} time={values.start}
           onTouch={() => setTouched((now) => ({ ...now, start: true }))} onDate={chooseStartDay} onTime={chooseStart} />
@@ -920,8 +932,10 @@ export function LeaveCaseActions({ detail, annual, comp, today, workDays, leaveD
   return (
     <div className={look.actions}>
       <LoadingFeedback message={moving ? `正在開啟${nouns[kind]}…` : undefined} />
-      <div className={styles.status} role="status">{notice && <p className="notice info">{notice}</p>}</div>
-      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} onDone={() => startMove(() => router.refresh())} />}
+      <div className={styles.status} role="status">{notice && <Notice tone="done" text={notice} />}</div>
+      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} {...(detail.type === "shift_swap" ? { move: swapMove(detail.swap) }
+        : { facts: [["假別", detail.leave.type && leaveTypeLabels[detail.leave.type]], ["時間", leavePeriodLabel(detail.leave)]] })}
+        onDone={() => startMove(() => router.refresh())} />}
       {previous && annual && comp && today && workDays && <LeaveDialog annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
         route={route} previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
       {detail.canConfirm && <SwapDecision caseId={detail.caseId} kind={kind === "swap" ? "swap" : "substitute"}
@@ -930,7 +944,11 @@ export function LeaveCaseActions({ detail, annual, comp, today, workDays, leaveD
   )
 }
 
-export function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind: Kind | "cancel"; onDone(): void }) {
+export function WithdrawAction({ caseId, kind, facts, move, onDone }: Pick<Message, "facts" | "move"> & {
+  caseId: string
+  kind: Kind | "cancel"
+  onDone(): void
+}) {
   const texts = withdrawals[kind]
   const identity = useRosterIdentity()
   const [open, setOpen] = useState(false)
@@ -964,13 +982,12 @@ export function WithdrawAction({ caseId, kind, onDone }: { caseId: string; kind:
   }
 
   let content: ReactNode
-  if (done) content = <Done title={`已取回${texts.noun}`} text={texts.done} />
+  if (done) content = <ResultView message={{ tone: "back", title: `已取回${texts.noun}`, text: texts.done }} />
   else content = <>
-    <DialogTitle className={draft.dialogTitle}>確認取回</DialogTitle>
-    <DialogDescription className={draft.description}>{texts.text}</DialogDescription>
+    <ConfirmHead icon={Undo2} message={{ tone: "back", title: `確認取回${texts.noun}`, facts, move, text: <p>{texts.text}</p> }} />
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} aria-busy={sending}>
       <div className={draft.fields}>
-        {error && <p ref={formError} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{error}</p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}
       </div>
       <div className={shared.formActions}>
         <DialogClose ref={safe} render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>

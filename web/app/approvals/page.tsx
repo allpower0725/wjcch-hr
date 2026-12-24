@@ -30,6 +30,7 @@ import { readUnitRosterProgress } from "../../lib/attention-items-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import styles from "../../components/roster-approval.module.css"
 
@@ -99,7 +100,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     if ("error" in shared && shared.status !== 503) notFound()
     if (!("error" in shared) && !(sharedCaseTypes[type] as readonly string[]).includes(shared.type)) notFound()
     return shell(`/approvals?type=${type}`, `返回${title}`, "error" in shared
-      ? <p className="notice error" role="alert">{shared.error}</p> : reviewCase(shared))
+      ? <Notice tone="error" role="alert" text={shared.error} /> : reviewCase(shared))
   }
 
   // A unit roster case, opened from the 班表 list or a 通知信: its summary and actions, the roster it carries and its route.
@@ -107,7 +108,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     const detail = await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId }, employeeNo).catch(() => unavailable)
     if ("error" in detail && detail.status === 401) return signIn
     if ("error" in detail && detail.status !== 503) notFound()
-    if ("error" in detail) return shell(rosterList, `返回${title}`, <p className="notice error" role="alert">{detail.error}</p>)
+    if ("error" in detail) return shell(rosterList, `返回${title}`, <Notice tone="error" role="alert" text={detail.error} />)
     const selected = unit === undefined ? detail.units[0] : detail.units.find((item) => item.id === Number(unit))
     if (unit !== undefined && !selected) notFound()
     const month = detail.month
@@ -122,7 +123,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       {selected && detail.units.length > 1 && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="案件單位">
         <RosterUnitSelect units={detail.units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />
       </section>}
-      {overview && ("error" in overview ? <p className="notice error" role="alert">{overview.error}</p>
+      {overview && ("error" in overview ? <Notice tone="error" role="alert" text={overview.error} />
         : <RosterReviewOverview key={`${overview.unit.id}/${caseId}`} overview={overview} month={month} today={today}
           initialDate={initialDate} />)}
       <RosterCaseHistory detail={detail} />
@@ -137,14 +138,14 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       .catch(() => monthUnavailable)
     if ("error" in overview && overview.status === 401) return signIn
     if ("error" in overview && overview.status !== 503) notFound()
-    if ("error" in overview) return shell(rosterList, `返回${title}`, <p className="notice error" role="alert">{overview.error}</p>)
+    if ("error" in overview) return shell(rosterList, `返回${title}`, <Notice tone="error" role="alert" text={overview.error} />)
     const assigned = overview.assignedCaseId
       ? await rosterApproval<ReviewCase>(mode, { action: "reviewCase", caseId: overview.assignedCaseId }, employeeNo)
         .catch(() => unavailable)
       : null
     return shell(rosterList, `返回${title}`, <>
       <RosterUnitStage overview={overview} month={month} />
-      {assigned && ("error" in assigned ? <p className="notice error" role="alert">{assigned.error}</p>
+      {assigned && ("error" in assigned ? <Notice tone="error" role="alert" text={assigned.error} />
         : <RosterCaseSummary detail={assigned} />)}
       <RosterReviewOverview key={`${month}/${overview.unit.id}`} overview={overview} month={month} today={today}
         initialDate={dayIn(month)} />
@@ -177,7 +178,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const fallback = type === undefined && plain && counts.roster === 0
   const current = isSharedType(type) ? type
     : (fallback && (["corrections", "leave", "overtime", "profile"] as const).find((key) => counts[key] > 0)) || "roster"
-  const failure = (error: string) => <p className="notice error" role="alert">{error}</p>
+  const failure = (error: string) => <Notice tone="error" role="alert" text={error} />
   return shell("/", "返回工作台", <>
     <ProgressUpdates card="approvals" fresh={progress.updates} readAt={progress.readAt} />
     <ApprovalTypeTabs current={current} counts={counts} />

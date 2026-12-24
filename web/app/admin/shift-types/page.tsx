@@ -10,6 +10,7 @@ import { shiftTypeSettingsFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
 import { readShiftTypes } from "../../../lib/shift-types-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: shiftTypeSettingsFeature.title }
@@ -32,7 +33,7 @@ export default async function AdminShiftTypesPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={shiftTypeSettingsFeature} />
-          {"error" in overview ? <p className="notice error">{overview.error}</p> : <ShiftTypeSettings initial={overview} />}
+          {"error" in overview ? <Notice tone="error" text={overview.error} /> : <ShiftTypeSettings initial={overview} />}
         </div>
       </AnimatedMain>
     </AppShell>

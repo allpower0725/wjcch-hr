@@ -283,10 +283,6 @@
   color: var(--muted);
 }
 
-.result {
-  margin-block: 0.5rem 0.75rem;
-}
-
 .ends {
   display: grid;
   gap: 0.5rem;

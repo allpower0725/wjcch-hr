@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react"
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList,
@@ -15,6 +15,8 @@ import { accessLevels, accessNoteLimit, accessTime, employmentLabels, grantBlock
   trimNote, type AccessError, type AccessEvent, type AccessFeature, type AccessGrant, type AccessMember,
   type AccessOverview, type AccessRequest } from "../lib/feature-access"
 import { LoadingFeedback } from "./loading-state"
+import { ConfirmHead, ResultView, type Message } from "./message"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import identity from "./admin-identity.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -23,7 +25,7 @@ import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./feature-access-admin.module.css"
 
-type Done = { kind: "done"; title: string; text: string }
+type Done = { kind: "done"; message: Message }
 type Target = { kind: "grant" } | { kind: "revoke"; grant: AccessGrant } | Done
 type FieldErrors = { employee?: string; note?: string; form?: string }
 
@@ -76,14 +78,14 @@ export function FeatureAccessAdmin({ initial }: { initial: AccessOverview }) {
     show(next)
   }
 
-  async function submit(request: AccessRequest, done: Omit<Done, "kind">) {
+  async function submit(request: AccessRequest, message: Message) {
     setPending(request.action === "grant" ? "正在指定人員…" : "正在移除指定…")
     const result = await post(request)
     setPending(undefined)
     if ("error" in result) return result
     setOverview(result)
     // The result is reported in the dialog the action came from, so the page keeps its height.
-    show({ kind: "done", ...done })
+    show({ kind: "done", message })
   }
 
   return (
@@ -142,17 +144,15 @@ export function FeatureAccessAdmin({ initial }: { initial: AccessOverview }) {
         <DialogContent className={draft.dialog} finalFocus={() =>
           invoker.current?.isConnected ? invoker.current : grantedHeading.current}>
           <div className={`${draft.dialogStack} ${styles.stack}`}>
-            {shown?.kind === "done" ? <DoneView done={shown} />
+            {shown?.kind === "done" ? <ResultView message={shown.message} />
               : shown?.kind === "revoke" ? <>
-                <DialogTitle className={draft.dialogTitle}>移除個別指定</DialogTitle>
-                <DialogDescription className={draft.description}>
-                  <strong className={shared.subject}>{person(shown.grant.employee)} · {shown.grant.employee.unit}</strong>
-                  移除後，這位員工下次開啟「{feature.title}」時就無法使用。紀錄會保留在授權紀錄。
-                </DialogDescription>
+                <ConfirmHead icon={UserMinus} message={{ tone: "bad", title: "移除個別指定",
+                  facts: [["員工", person(shown.grant.employee)], ["單位", shown.grant.employee.unit], ["功能", feature.title]],
+                  text: <p>移除後，這位員工下次開啟時就<strong>無法使用</strong>。紀錄會保留在授權紀錄。</p> }} />
                 {target?.kind === "revoke" && <NoteForm key={target.grant.grantId} saving={busy} tone="danger"
                   label="移除原因" emptyError="請填寫移除原因。" submitLabel="確認移除"
                   submit={(note) => submit({ action: "revoke", grantId: target.grant.grantId, note }, {
-                    title: "已移除指定", text: `已移除 ${person(target.grant.employee)} 的「${feature.title}」使用權。`,
+                    title: "已移除指定", facts: [["員工", person(target.grant.employee)], ["功能", feature.title]], text: <><strong>不能再使用</strong>這個功能</>,
                   })} />}
               </> : <>
                 <DialogTitle className={draft.dialogTitle}>指定人員</DialogTitle>
@@ -163,7 +163,7 @@ export function FeatureAccessAdmin({ initial }: { initial: AccessOverview }) {
                   submit={(employeeId, note) => {
                     const chosen = overview.employees.find((item) => item.employeeId === employeeId)
                     return submit({ action: "grant", feature: feature.key, employeeId, note }, {
-                      title: "已指定人員", text: `已指定 ${chosen ? person(chosen) : "這位員工"} 使用「${feature.title}」。`,
+                      title: "已指定人員", facts: [["員工", chosen && person(chosen)], ["功能", feature.title]], text: <><strong>可以使用</strong>這個功能</>,
                     })
                   }} />}
               </>}
@@ -290,22 +290,6 @@ function EventRow({ event }: { event: AccessEvent }) {
   )
 }
 
-function DoneView({ done }: { done: Done }) {
-  const close = useRef<HTMLButtonElement>(null)
-  const message = useId()
-  // The form that had focus is gone; move focus to the way out, which also reads the result.
-  useEffect(() => { close.current?.focus() }, [])
-  return <>
-    <DialogTitle className={draft.dialogTitle}>{done.title}</DialogTitle>
-    <DialogDescription id={message} className={`${draft.description} ${styles.result}`}>{done.text}</DialogDescription>
-    <div className={`${shared.formActions} ${styles.doneActions}`}>
-      <DialogClose ref={close} render={<Button />} className={buttons.basic} data-tone="primary" aria-describedby={message}>
-        <Check size={18} aria-hidden="true" /><span>完成</span>
-      </DialogClose>
-    </div>
-  </>
-}
-
 function useFocusFirstError(errors: FieldErrors, targets: Partial<Record<keyof FieldErrors, () => HTMLElement | null>>) {
   const [request, setRequest] = useState(0)
   useEffect(() => {
@@ -334,7 +318,7 @@ function NoteField({ label, value, error, change, field }: {
 }
 
 function FormError({ text, ref }: { text?: string; ref: RefObject<HTMLParagraphElement | null> }) {
-  return text ? <p ref={ref} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{text}</p> : null
+  return text ? <Notice tone="error" ref={ref} tabIndex={-1} role="alert" text={text} /> : null
 }
 
 function GrantForm({ feature, overview, saving, submit }: {

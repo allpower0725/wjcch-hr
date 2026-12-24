@@ -9,7 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
-import { Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, CircleAlert, Eye, Pencil, UserPlus, UserRound, X } from "lucide-react"
 import { avatarSource, changeLines, employeeDate, employeeTime, employmentLabels, filterEmployees, genderLabels, licensePeriod,
   licenseStatusLabels, managerRoleLabels, managerTerm, missingIdentity, phoneText, punchAccountLines, statusCounts, statusFilters,
   type EmployeeChange, type EmployeeDetailResult, type EmployeeInput, type EmployeeLicense, type EmployeeOverview,
@@ -20,6 +20,7 @@ import { AnnualOpeningForm, CompOpeningForm } from "./leave-opening"
 import { EmployeeForm } from "./employee-form"
 import { LoadingFeedback } from "./loading-state"
 import { UnitSelect } from "./unit-select"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -332,9 +333,7 @@ function DetailView({ view, busy, edit, setOpening }: {
           <DialogDescription className={styles.headMeta}><span className={shared.number}>{person.employeeNo}</span></DialogDescription>
         </div>
       </div>
-      <p className={`notice error ${styles.error}`} role="alert">
-        <CircleAlert size={18} aria-hidden="true" />{result.error}
-      </p>
+      <Notice tone="error" role="alert" className={styles.error} text={result.error} />
       <DetailFooter />
     </div>
   )
@@ -357,9 +356,7 @@ function DetailView({ view, busy, edit, setOpening }: {
           </DialogDescription>
         </div>
       </div>
-      {notice && <p ref={noticeRef} tabIndex={-1} className={`notice info ${styles.error}`} role="status">
-        <CircleCheck size={18} aria-hidden="true" />{notice}
-      </p>}
+      {notice && <Notice tone="done" ref={noticeRef} tabIndex={-1} role="status" className={styles.error} text={notice} />}
       <RecordSections record={record} balances={<>
         <AnnualLeave annual={record.annualLeave}>{openingButton("annual", annualRef)}</AnnualLeave>
         <CompLeave comp={record.compLeave}>{openingButton("comp", compRef)}</CompLeave>

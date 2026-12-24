@@ -25,6 +25,7 @@ import { approvalCaseId } from "../../lib/roster-approval"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { isRosterMode, rosterSwitchView, type RosterMode } from "../../lib/roster-db"
 import { taipeiDate, validRosterDate } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import approval from "../../components/roster-approval.module.css"
 import styles from "../../components/punch-corrections.module.css"
@@ -83,7 +84,7 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
     const detail = await read<Detail>(mode, { action: "correctionCase", caseId })
     if ("error" in detail && detail.status === 401) return <PortalEntry feature={correctionFeature} database hosted={hosted} />
     if ("error" in detail && (detail.status === 404 || detail.status === 400)) notFound()
-    if ("error" in detail) return shell("/corrections", `返回${correctionFeature.title}`, <p className="notice error">{detail.error}</p>)
+    if ("error" in detail) return shell("/corrections", `返回${correctionFeature.title}`, <Notice tone="error" text={detail.error} />)
 
     const month = detail.correction.date.slice(0, 7)
     // Sending a returned correction again starts from the day as it stands now.
@@ -108,7 +109,7 @@ export default async function CorrectionsPage({ searchParams }: PageProps<"/corr
   ])
   if ("error" in data && data.status === 401) return <PortalEntry feature={correctionFeature} database hosted={hosted} />
   if ("error" in data && (data.status === 400 || data.status === 422)) notFound()
-  if ("error" in data) return shell("/", "返回工作台", <p className="notice error">{data.error}</p>)
+  if ("error" in data) return shell("/", "返回工作台", <Notice tone="error" text={data.error} />)
 
   const openable = date !== undefined && !data.exempt && data.hasAccount && data.shifts.some((item) => item.date === date)
   const latest = date !== undefined && !openable ? data.applications.find((item) => item.date === date) : undefined

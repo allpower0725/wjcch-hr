@@ -14,6 +14,7 @@ import {
 } from "../lib/employee-maintenance"
 import { formatLeaveDuration, formatLeaveHours, trimLeaveText } from "../lib/leave-request"
 import { rosterDateLabel } from "../lib/roster-calendar"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -204,9 +205,7 @@ OpeningFormProps & {
       </DialogDescription>
 
       <div className={`${styles.formBody} ${styles.annualForm}`} inert={saving}>
-        {error && <p ref={formError} tabIndex={-1} className={`notice error ${styles.error}`} role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{error}
-        </p>}
+        {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" className={styles.error} text={error} />}
         {lead}
         {amount({ problem: left ? problem : undefined, onBlur: () => setLeft(true), onChange })}
         <Field name="note" invalid={noteProblem ? true : undefined} className={styles.formField}>
@@ -219,7 +218,7 @@ OpeningFormProps & {
       </div>
 
       <div className={`${styles.detailFoot} ${styles.formFoot}`}>
-        {dismissMessage && <p className={`notice error ${styles.dismiss}`} role="alert">{dismissMessage}</p>}
+        {dismissMessage && <Notice tone="error" role="alert" className={styles.dismiss} text={dismissMessage} />}
         <Button type="button" className={buttons.basic} data-tone="neutral" disabled={saving} focusableWhenDisabled onClick={cancel}>
           <X size={18} aria-hidden="true" /><span>{dirty ? "放棄變更" : "取消"}</span>
         </Button>

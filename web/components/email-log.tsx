@@ -1,20 +1,22 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
+import { Dialog, DialogContent } from "@ui-sdk/react/dialog"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Clock3, ExternalLink, List, MailCheck, MailX, Send,
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Clock3, ExternalLink, List, MailCheck, MailX, Send,
   type LucideIcon } from "lucide-react"
-import { checkOutcome, emailLogStatuses, emailLogTime, messageStatusLabels, retryText, runMethod, runOutcome,
+import { emailLogStatuses, emailLogTime, messageStatusLabels, retryText, runMethod, runOutcome,
   type EmailCheckResult, type EmailLog, type EmailLogError, type EmailLogMessage, type EmailLogMissing, type EmailLogPage,
   type EmailLogRun, type EmailLogStatus } from "../lib/email-log"
 import { emailCardLabels, emailCards } from "../lib/email-notifications"
 import { EmailLogArt, EmptyMailArt } from "./email-log-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { ResultView, type Message } from "./message"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
@@ -22,8 +24,6 @@ import shared from "./line-binding-admin.module.css"
 import styles from "./email-log.module.css"
 
 gsap.registerPlugin(useGSAP)
-
-type Done = { title: string; text: string; note?: string; failed: boolean }
 
 const unavailableLog: EmailLogError = { status: 503, error: "暫時無法讀取發信紀錄，請稍後重新載入。" }
 const unavailablePage: EmailLogError = { status: 503, error: "暫時無法讀取發信清單，請稍後再試。" }
@@ -57,7 +57,7 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
   const [status, setStatus] = useState<EmailLogStatus>(initialStatus)
   const [pending, setPending] = useState<string>()
   const [listError, setListError] = useState<string>()
-  const [done, setDone] = useState<Done>()
+  const [done, setDone] = useState<Message>()
   const [batch, setBatch] = useState(0)
   const [focusMessage, setFocusMessage] = useState<string>()
   const root = useRef<HTMLDivElement>(null)
@@ -137,10 +137,13 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
       arrived(fresh.messages)
     }
     if ("error" in result) {
-      setDone({ title: "檢查沒有完成", text: result.error, failed: true })
+      setDone({ tone: "bad", title: "檢查沒有完成", text: result.error })
     } else {
       const note = result.noEmail ? `另有 ${result.noEmail} 件事項的收件人沒有電子郵件，未寄出。` : undefined
-      setDone({ title: result.failure ? "檢查沒有完成" : "檢查完成", text: checkOutcome(result), note, failed: Boolean(result.failure) })
+      setDone(result.failure ? { tone: "bad", title: "檢查沒有完成", text: <>{result.failure}{note && <><br />{note}</>}</> } : {
+        title: "檢查完成", text: note,
+        facts: [["找到", `${result.found} 件`], ["寄出", `${result.sent} 封`], ["失敗", `${result.failed} 封`]],
+      })
     }
   }
 
@@ -199,7 +202,7 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
             })}
           </SegmentedControl>
         </div>
-        {listError && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{listError}</p>}
+        {listError && <Notice tone="error" role="alert" text={listError} />}
         <p className={shared.resultCount} role="status">已顯示 {log.messages.length} 封{log.nextCursor ? "，還有更早的信件" : ""}</p>
         {log.messages.length ? (
           <ol ref={list} className={styles.messages} aria-label="發信清單，由新到舊">
@@ -226,30 +229,12 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
       <Dialog open={done !== undefined} presentation="auto" onOpenChange={(open) => { if (!open) setDone(undefined) }}>
         <DialogContent className={draft.dialog} finalFocus={() => checkButton.current}>
           <div className={draft.dialogStack}>
-            {done && <DoneView done={done} />}
+            {done && <ResultView closeTone="neutral" message={done} />}
           </div>
         </DialogContent>
       </Dialog>
     </div>
   )
-}
-
-function DoneView({ done }: { done: Done }) {
-  const close = useRef<HTMLButtonElement>(null)
-  const message = useId()
-  useEffect(() => { close.current?.focus() }, [])
-  return <>
-    <DialogTitle className={draft.dialogTitle}>{done.title}</DialogTitle>
-    <DialogDescription id={message} className={`${draft.description} ${styles.result}`}
-      data-level={done.failed ? "failed" : undefined}>
-      {done.text}{done.note && <span className={styles.resultNote}>{done.note}</span>}
-    </DialogDescription>
-    <div className={styles.doneActions}>
-      <DialogClose ref={close} render={<Button />} className={buttons.basic} data-tone="neutral" aria-describedby={message}>
-        <Check size={18} aria-hidden="true" /><span>完成</span>
-      </DialogClose>
-    </div>
-  </>
 }
 
 /** A gray-blue 展開／收合 button for a collapsible; the hidden words say what it opens. */

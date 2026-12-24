@@ -13,6 +13,7 @@ import { announcementFieldErrors, calendarFirstYear, calendarHours, calendarLast
   entryTitleLimit, eventFieldErrors, locationLimit, trimText, validCalendarTime, type AnnouncementInput, type CalendarEntry,
   type CalendarError, type CalendarField, type EventInput, type FieldErrors } from "../lib/hospital-calendar"
 import { TimePart } from "./shift-segment-fields"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -83,7 +84,7 @@ function useEntryForm(local: FieldErrors) {
 type Form = ReturnType<typeof useEntryForm>
 
 function FormError({ text, ref }: { text?: string; ref: RefObject<HTMLParagraphElement | null> }) {
-  return text ? <p ref={ref} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{text}</p> : null
+  return text ? <Notice tone="error" ref={ref} tabIndex={-1} role="alert" text={text} /> : null
 }
 
 function ErrorText({ text }: { text?: string }) {

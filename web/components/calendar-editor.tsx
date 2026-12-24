@@ -1,12 +1,12 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { DateInput } from "@ui-sdk/react/date-input"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
-import { CalendarPlus, Check, CircleAlert, Save, Trash2, X } from "lucide-react"
+import { CalendarPlus, CircleAlert, Save, Trash2, X } from "lucide-react"
 import { calendarDateLabel, calendarFirstYear, calendarLastYear, dateRangeLabel, holidayFieldErrors, holidayTheme,
   holidayTitleLimit, isCalendarField, trimText, yearStats, type CalendarEntry, type CalendarError, type CalendarHoliday,
   type CalendarOverview, type CalendarRequest, type CalendarResult, type EntryInput } from "../lib/hospital-calendar"
@@ -14,7 +14,9 @@ import { nationalHolidays } from "../lib/national-holidays"
 import { HolidayIcon } from "./calendar-art"
 import { AnnouncementForm, EventForm, type AnnouncementValues, type EventValues } from "./calendar-entry-form"
 import { LoadingFeedback } from "./loading-state"
+import { ConfirmHead, ResultView, type Fact, type Message } from "./message"
 import { PeriodNav } from "./period-nav"
+import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
 import draft from "./roster-draft.module.css"
@@ -28,7 +30,7 @@ export type EditorView =
   | { kind: "deleteEntry"; entry: CalendarEntry }
   | { kind: "import" }
   | { kind: "hours"; year: number }
-  | { kind: "done"; title: string; text: string }
+  | { kind: "done"; message: Message }
 
 const unavailable: CalendarError = { status: 503, error: "無法確認行事曆是否已儲存，請重新載入查看目前內容後再試。" }
 
@@ -91,8 +93,8 @@ export function CalendarEditor({ overview, open, view, show, close, finalFocus, 
     }, `正在儲存${name}…`)
     if ("error" in result) return result
     const range = dateRangeLabel(values.startDate, values.endDate)
-    show({ kind: "done", title: `已儲存${name}`,
-      text: `「${values.title}」已儲存，${values.kind === "announcement" ? "公告期間" : "日期"} ${range}。` })
+    show({ kind: "done", message: { title: `已儲存${name}`,
+      facts: [[name, values.title], [values.kind === "announcement" ? "公告期間" : "日期", range]] } })
   }
 
   return (
@@ -105,7 +107,7 @@ export function CalendarEditor({ overview, open, view, show, close, finalFocus, 
               : (view?.kind === "event" || view?.kind === "announcement") && !view.entry ? () => titleField.current
                 : undefined} finalFocus={finalFocus}>
           <div className={`${draft.dialogStack} ${styles.dialogStack}`}>
-            {view?.kind === "done" && <DoneView title={view.title} text={view.text} />}
+            {view?.kind === "done" && <ResultView message={view.message} />}
             {view?.kind === "hours" && <HoursView overview={overview} year={view.year} />}
             {view?.kind === "holiday" && <HolidayForm key={view.holiday?.id ?? `new-${view.date}`} overview={overview}
               holiday={view.holiday} date={view.date} saving={busy} titleField={titleField} submit={async (title, startDate) => {
@@ -114,61 +116,48 @@ export function CalendarEditor({ overview, open, view, show, close, finalFocus, 
                   entry: { id: view.holiday?.id ?? null, revision: view.holiday?.revision ?? null, kind: "holiday", title, startDate },
                 }, "正在儲存節日…")
                 if ("error" in result) return result
-                show({ kind: "done", title: "已儲存節日", text: `${calendarDateLabel(startDate)}已設為「${title}」。` })
+                show({ kind: "done", message: { title: "已儲存節日", facts: [["節日", title], ["日期", calendarDateLabel(startDate)]] } })
               }} />}
             {view?.kind === "event" && <EventForm key={view.entry?.id ?? `new-${view.date}`} entry={view.entry}
               date={view.date} saving={busy} titleField={titleField} submit={(values) => saveEntry(view.entry, values)} />}
             {view?.kind === "announcement" && <AnnouncementForm key={view.entry?.id ?? `new-${view.date}`} entry={view.entry}
               date={view.date} saving={busy} titleField={titleField} submit={(values) => saveEntry(view.entry, values)} />}
             {view?.kind === "deleteEntry" && <DeleteForm title={`刪除${entryNames[view.entry.kind]}`}
-              text={view.entry.kind === "event"
-                ? `刪除活動「${view.entry.title}」（${dateRangeLabel(view.entry.startDate, view.entry.endDate)}）後，行事曆不再顯示。異動紀錄會保留。`
-                : `刪除公告「${view.entry.title}」（公告期間 ${dateRangeLabel(view.entry.startDate, view.entry.endDate)}）後，行事曆與首頁不再顯示。異動紀錄會保留。`}
+              facts={[[entryNames[view.entry.kind], view.entry.title],
+                [view.entry.kind === "event" ? "日期" : "公告期間", dateRangeLabel(view.entry.startDate, view.entry.endDate)]]}
+              text={<>刪除後，行事曆{view.entry.kind === "event" ? "" : "與首頁"}<strong>不再顯示</strong>。異動紀錄會保留。</>}
               saving={busy} safeAction={safeAction} submit={async () => {
                 const { entry } = view
                 const result = await submit({
                   action: "delete", month: overview.month, id: entry.id, revision: entry.revision ?? 0,
                 }, `正在刪除${entryNames[entry.kind]}…`)
                 if ("error" in result) return result
-                show({ kind: "done", title: `已刪除${entryNames[entry.kind]}`,
-                  text: `「${entry.title}」已從行事曆${entry.kind === "announcement" ? "與首頁" : ""}移除。` })
+                show({ kind: "done", message: { title: `已刪除${entryNames[entry.kind]}`, facts: [[entryNames[entry.kind], entry.title]],
+                  text: <>行事曆{entry.kind === "announcement" ? "與首頁" : ""}<strong>不再顯示</strong></> } })
               }} />}
             {view?.kind === "delete" && <DeleteForm title="刪除節日"
-              text={`刪除 ${calendarDateLabel(view.holiday.date)}的「${view.holiday.title}」後，這天不再列為節日，當月放假天數與工時會重新計算。異動紀錄會保留。`}
+              facts={[["節日", view.holiday.title], ["日期", calendarDateLabel(view.holiday.date)]]}
+              text={<>刪除後，這天<strong>不再列為節日</strong>，當月放假天數與工時會重新計算。異動紀錄會保留。</>}
               saving={busy} safeAction={safeAction} submit={async () => {
                 const result = await submit({
                   action: "delete", month: overview.month, id: view.holiday.id, revision: view.holiday.revision ?? 0,
                 }, "正在刪除節日…")
                 if ("error" in result) return result
-                show({ kind: "done", title: "已刪除節日", text: `${calendarDateLabel(view.holiday.date)}不再列為「${view.holiday.title}」。` })
+                show({ kind: "done", message: { title: "已刪除節日",
+                  facts: [["節日", view.holiday.title], ["日期", calendarDateLabel(view.holiday.date)]], text: <>這天<strong>不再列為節日</strong></> } })
               }} />}
             {view?.kind === "import" && <ImportForm overview={overview} saving={busy} submit={async (year) => {
               const result = await submit({ action: "importHolidays", month: overview.month, year }, "正在帶入國定假日…")
               if ("error" in result) return result
               const { added = 0, skipped = 0 } = result.result ?? {}
-              show({ kind: "done", title: "已帶入國定假日", text: `${year} 年新增 ${added} 天節日${skipped ? `，略過 ${skipped} 天已有節日的日期` : ""}。` })
+              show({ kind: "done", message: { title: "已帶入國定假日",
+                facts: [["年度", `${year} 年`], ["新增", `${added} 天節日`], ["略過", skipped > 0 && `${skipped} 天（已有節日）`]] } })
             }} />}
           </div>
         </DialogContent>
       </Dialog>
     </>
   )
-}
-
-function DoneView({ title, text }: { title: string; text: string }) {
-  const close = useRef<HTMLButtonElement>(null)
-  const message = useId()
-  // The form that had focus is gone; move focus to the way out, which also reads the result.
-  useEffect(() => { close.current?.focus() }, [])
-  return <>
-    <DialogTitle className={draft.dialogTitle}>{title}</DialogTitle>
-    <DialogDescription id={message} className={`${draft.description} ${styles.result}`}>{text}</DialogDescription>
-    <div className={`${shared.formActions} ${styles.actions}`}>
-      <DialogClose ref={close} render={<Button />} className={buttons.basic} data-tone="primary" aria-describedby={message}>
-        <Check size={18} aria-hidden="true" /><span>完成</span>
-      </DialogClose>
-    </div>
-  </>
 }
 
 function HoursView({ overview, year }: { overview: CalendarOverview; year: number }) {
@@ -212,7 +201,7 @@ function HoursView({ overview, year }: { overview: CalendarOverview; year: numbe
 }
 
 function FormError({ text, ref }: { text?: string; ref: RefObject<HTMLParagraphElement | null> }) {
-  return text ? <p ref={ref} tabIndex={-1} className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{text}</p> : null
+  return text ? <Notice tone="error" ref={ref} tabIndex={-1} role="alert" text={text} /> : null
 }
 
 type HolidayErrors = { title?: string; startDate?: string; form?: string }
@@ -307,9 +296,10 @@ function HolidayForm({ overview, holiday, date, saving, titleField, submit }: {
   </>
 }
 
-function DeleteForm({ title, text, saving, safeAction, submit }: {
+function DeleteForm({ title, facts, text, saving, safeAction, submit }: {
   title: string
-  text: string
+  facts: Fact[]
+  text: ReactNode
   saving: boolean
   safeAction: RefObject<HTMLButtonElement | null>
   submit(): Promise<CalendarError | undefined>
@@ -327,8 +317,7 @@ function DeleteForm({ title, text, saving, safeAction, submit }: {
   }
 
   return <>
-    <DialogTitle className={draft.dialogTitle}>{title}</DialogTitle>
-    <DialogDescription className={draft.description}>{text}</DialogDescription>
+    <ConfirmHead icon={Trash2} message={{ tone: "bad", title, facts, text: <p>{text}</p> }} />
     <form className={`${draft.form} ${styles.form}`} method="post" action="/api/calendar" onSubmit={send} aria-busy={saving}>
       <div className={styles.fields}><FormError text={error} ref={formError} /></div>
       <div className={shared.formActions}>
@@ -397,7 +386,7 @@ function ImportForm({ overview, saving, submit }: {
             setError(undefined)
           }} />
         {preview.status === "loading" && <p className={styles.previewNote} role="status">正在讀取 {year} 年已有的節日…</p>}
-        {preview.status === "error" && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{preview.error}</p>}
+        {preview.status === "error" && <Notice tone="error" role="alert" text={preview.error} />}
         {existing && <>
           <p className={styles.previewNote} role="status">
             將新增 {added} 天{items.length - added ? `，略過 ${items.length - added} 天` : ""}。

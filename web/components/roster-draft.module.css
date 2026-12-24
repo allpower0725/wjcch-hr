@@ -304,8 +304,10 @@
 
 .saveStatus {
   margin-block-start: 0.75rem;
-  color: var(--blue-hover);
-  font-weight: 650;
+}
+
+.saveStatus > p {
+  margin: 0;
 }
 
 .description {
@@ -874,6 +876,15 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   max-block-size: calc(var(--dialog-limit) - var(--dialog-padding) - var(--dialog-padding-end) - 2px);
+}
+
+/* A dialog that reports or confirms scrolls as one: with large text its key facts would leave the form no height. */
+.dialogStack:has(> [data-message]) {
+  display: block;
+  margin: -0.25rem;
+  padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .description {

@@ -542,12 +542,21 @@
   inline-size: fit-content;
   max-inline-size: calc(100% - 1.5rem);
   margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   padding: 0.625rem 1.25rem;
-  border-radius: 1.5rem;
+  border-radius: 1rem;
   background: #20344a;
   color: var(--white);
   font-weight: 600;
+  line-height: 1.4;
   pointer-events: none;
+}
+
+.toast > svg {
+  flex: none;
+  color: #b8d4f4;
 }
 
 .loading {

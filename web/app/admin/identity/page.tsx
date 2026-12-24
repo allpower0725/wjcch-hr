@@ -10,6 +10,7 @@ import type { SwitchPerson } from "../../../lib/admin-identity"
 import { identitySwitchFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchRequest, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: identitySwitchFeature.title }
@@ -34,7 +35,7 @@ export default async function AdminIdentityPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={identitySwitchFeature} />
-          {"error" in targets ? <p className="notice error" role="alert">{targets.error}</p>
+          {"error" in targets ? <Notice tone="error" role="alert" text={targets.error} />
             : <IdentitySwitchForm people={targets.people} />}
         </div>
       </AnimatedMain>

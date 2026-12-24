@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
+import { Dialog, DialogClose, DialogContent } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
@@ -15,6 +15,8 @@ import { employmentLabels, eventTypeLabels, failureReasonLabels, filterCounts, i
   type LineBindingError, type LineBindingEvent, type LineBindingEventFilter, type LineBindingEventPage, type LineBindingEventsResult,
   type LineBindingOverview, type ListFilter, type RevokeReason } from "../lib/line-bindings"
 import { LoadingFeedback } from "./loading-state"
+import { Notice } from "./notice"
+import { ConfirmHead } from "./message"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import draft from "./roster-draft.module.css"
@@ -107,7 +109,7 @@ export function LineBindingAdmin({ initial, initialEvents }: { initial: LineBind
     revoked.current = true
     logStale.current = true
     setOverview(result)
-    setNotice({ text: `已解除 ${person.name}（${person.employeeNo}）的 LINE 綁定，這個 LINE 帳號已登入的裝置也一併登出。` })
+    setNotice({ text: `已解除 ${person.name}（${person.employeeNo}）的 LINE 綁定。這個 LINE 帳號已登入的裝置也一併登出。` })
     setTarget(undefined)
   }
 
@@ -117,9 +119,7 @@ export function LineBindingAdmin({ initial, initialEvents }: { initial: LineBind
     <div className={styles.layout}>
       <LoadingFeedback message={pending} />
       <div role="status" aria-atomic="true">
-        {notice && <p ref={noticeRef} tabIndex={-1} className={`notice ${notice.error ? "error" : "info"} ${styles.notice}`}>
-          {notice.text}
-        </p>}
+        {notice && <Notice ref={noticeRef} tabIndex={-1} tone={notice.error ? "error" : "done"} className={styles.notice} text={notice.text} />}
       </div>
 
       <Tabs className={styles.tabs} value={view} onValueChange={(value) => {
@@ -165,7 +165,7 @@ export function LineBindingAdmin({ initial, initialEvents }: { initial: LineBind
               <EmployeeSelect employees={overview.employees} value={logFilter.employeeId} disabled={busy}
                 change={(employeeId) => changeLogFilter({ ...logFilter, employeeId })} />
             </search>
-            {log.error && <p className="notice error" role="alert"><CircleAlert size={18} aria-hidden="true" />{log.error}</p>}
+            {log.error && <Notice tone="error" role="alert" text={log.error} />}
             {log.events.length ? (
               <ol ref={eventList} className={styles.events} aria-label="綁定紀錄，由新到舊">
                 {log.events.map((event) => <EventItem key={event.id} event={event} />)}
@@ -190,11 +190,9 @@ export function LineBindingAdmin({ initial, initialEvents }: { initial: LineBind
         <DialogContent className={draft.dialog} finalFocus={() =>
           revoked.current ? noticeRef.current : invoker.current?.isConnected ? invoker.current : null}>
           <div className={draft.dialogStack}>
-            <DialogTitle className={draft.dialogTitle}>解除 LINE 綁定</DialogTitle>
-            <DialogDescription className={draft.description}>
-              {dialogPerson && <strong className={styles.subject}>{dialogPerson.name}（{dialogPerson.employeeNo}）· {dialogPerson.unit}</strong>}
-              解除後，這個 LINE 帳號在所有裝置上的登入會立即結束。員工需重新比對身分證字號與出生日期，才能以新的 LINE 帳號綁定。
-            </DialogDescription>
+            <ConfirmHead icon={Unlink} message={{ tone: "bad", title: "解除 LINE 綁定",
+              facts: dialogPerson && [["員工", `${dialogPerson.name}（${dialogPerson.employeeNo}）`], ["單位", dialogPerson.unit]],
+              text: <p>解除後，這個 LINE 帳號在所有裝置上的<strong>登入會立即結束</strong>。員工需重新比對身分證字號與出生日期，才能以新的 LINE 帳號綁定。</p> }} />
             {target?.binding && <RevokeForm key={target.binding.id} saving={busy}
               submit={(reason, note) => revoke({ bindingId: target.binding!.id, reason, note }, target)} />}
           </div>
@@ -392,9 +390,7 @@ function RevokeForm({ saving, submit }: {
   return (
     <form className={draft.form} method="post" action="/api/admin/line-bindings" onSubmit={send} noValidate aria-busy={saving}>
       <div className={`${draft.fields} ${styles.fields}`} inert={saving}>
-        {errors.form && <p ref={formError} tabIndex={-1} className="notice error" role="alert">
-          <CircleAlert size={18} aria-hidden="true" />{errors.form}
-        </p>}
+        {errors.form && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={errors.form} />}
         <Field name="reason" invalid={errors.reason ? true : undefined} className={styles.field}>
           <FieldLabel className={panel.label}>解除原因<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
           <RadioGroup ref={reasonGroup} className={styles.radioGroup} value={reason} required

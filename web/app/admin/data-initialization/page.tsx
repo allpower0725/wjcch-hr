@@ -10,6 +10,7 @@ import { dataInitialization } from "../../../lib/data-initialization-db"
 import { dataInitializationFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: dataInitializationFeature.title }
@@ -33,7 +34,7 @@ export default async function AdminDataInitializationPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={dataInitializationFeature} />
-          {"error" in preview ? <p className="notice error">{preview.error}</p>
+          {"error" in preview ? <Notice tone="error" text={preview.error} />
             : <DataInitialization initialCounts={preview.counts} environment={environment} />}
         </div>
       </AnimatedMain>

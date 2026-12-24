@@ -10,6 +10,7 @@ import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList } from "./approval-card-list"
 import { CorrectionContent, Ends, OvertimeCorrectionContent } from "./punch-corrections"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
+import type { Fact } from "./message"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./punch-corrections.module.css"
@@ -17,13 +18,13 @@ import styles from "./punch-corrections.module.css"
 const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
 const noun = "補打卡簽核"
 const descriptions = {
-  approve: "核准本關後送到下一關；所有必要簽核完成時補打卡生效，出勤依補打卡時間重新判定。",
-  return: "退回後，申請人可以修改後重新送出，申請的上下班也會重新列入需補打卡的班次。",
-  reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
+  approve: "核准本關後送到下一關；所有必要簽核完成時**補打卡生效**，出勤依補打卡時間重新判定。",
+  return: "退回後，申請人可以**修改後重新送出**，申請的上下班也會重新列入需補打卡的班次。",
+  reject: "駁回後**案件結束**並保留紀錄，申請人可以另提新申請。",
 }
 const overtimeDescriptions = {
-  approve: "核准本關後送到下一關；所有必要簽核完成時補打卡生效，加班依補打卡時間重新認列。",
-  return: "退回後，申請人可以修改後重新送出，這件加班也會重新列入需補打卡的清單。",
+  approve: "核准本關後送到下一關；所有必要簽核完成時**補打卡生效**，加班依補打卡時間重新認列。",
+  return: "退回後，申請人可以**修改後重新送出**，這件加班也會重新列入需補打卡的清單。",
   reject: descriptions.reject,
 }
 
@@ -65,6 +66,8 @@ export function CorrectionReviewCase({ detail }: { detail: CorrectionCase | Over
   const ends = overtime ? [...(detail.correction.inAt ? ["上班"] : []), ...(detail.correction.outAt ? ["下班"] : [])]
     : askedEnds(detail.correction, detail.correction.date).map(({ label }) => label)
   const subject = `${applicant.name} ${about}的${endsText(ends)}補打卡`
+  const facts: Fact[] = [["申請人", applicant.name], [overtime ? "加班" : "日期", overtime
+    ? overtimePeriod(detail.correction.overtime.startsAt, detail.correction.overtime.endsAt) : dayLabel(detail.correction.date)], ["補打卡", endsText(ends)]]
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>
@@ -81,11 +84,11 @@ export function CorrectionReviewCase({ detail }: { detail: CorrectionCase | Over
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
           description={texts.approve} needsHospitalAction={detail.needsHospitalAction}
-          hospitalRecipient={detail.hospitalRecipient} subject={subject} />}
+          hospitalRecipient={detail.hospitalRecipient} subject={subject} facts={facts} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
-          description={texts.return} subject={subject} />}
+          description={texts.return} subject={subject} facts={facts} />}
         {detail.canReject && <ApprovalAction request={review("reject")} endpoint="/api/approvals" noun={noun} outlined
-          description={texts.reject} subject={subject} />}
+          description={texts.reject} subject={subject} facts={facts} />}
       </div>}
     </section>
     <section className={`${panel.panel} ${styles.section}`} aria-labelledby="correction-review-content">

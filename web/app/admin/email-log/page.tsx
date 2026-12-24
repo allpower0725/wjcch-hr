@@ -10,6 +10,7 @@ import { readEmailLog, readEmailLogPage } from "../../../lib/email-log-db"
 import { emailLogFeature } from "../../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: emailLogFeature.title }
@@ -36,7 +37,7 @@ export default async function AdminEmailLogPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={emailLogFeature} />
-          {"error" in log ? <p className="notice error">{log.error}</p>
+          {"error" in log ? <Notice tone="error" text={log.error} />
             : <EmailLogView initial={{ ...log, ...failedOnly }} initialStatus={failedOnly ? "failed" : "all"}
               canCheck={mode === "cloud-pilot" || mode === "local"} />}
         </div>

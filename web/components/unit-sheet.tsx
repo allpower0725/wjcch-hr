@@ -5,12 +5,10 @@ import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { useRouter } from "next/navigation"
 import { bindDrag, createAutoScroll, dragThreshold } from "@ui-sdk/core"
-import {
-  AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog"
+import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { Eraser, Info, RefreshCw, Save, Send, Table2, Undo2, WandSparkles, X } from "lucide-react"
+import { CircleCheck, Eraser, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
@@ -29,6 +27,8 @@ import { ShiftChip, shiftTimes, typeTone } from "./shift-chip"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
 import { cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
+import { Notice, NoticeText } from "./notice"
+import { ConfirmHead } from "./message"
 import buttons from "./action-button.module.css"
 import draft from "./roster-draft.module.css"
 import styles from "./unit-sheet.module.css"
@@ -150,7 +150,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
           {navigation}{closeButton}
         </header>
         {failure ? <div className={styles.failure} role="alert">
-          <p className="notice error">{failure}</p>
+          <Notice tone="error" text={failure} />
           <Button className={buttons.basic} data-tone="neutral" onClick={() => void load(month, loaded && { keep: board.current?.edits })}>
             <RefreshCw size={17} aria-hidden="true" /><span>重新載入</span></Button>
         </div> : <>
@@ -168,8 +168,8 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         else close()
       }}>
         <AlertDialogContent className={`${draft.dialog} ${draft.summaryDialog}`}>
-          <AlertDialogTitle className={draft.dialogTitle}>放棄未儲存的變更？</AlertDialogTitle>
-          <AlertDialogDescription className={draft.description}>上次儲存後的編輯不會保留。</AlertDialogDescription>
+          <ConfirmHead alert icon={TriangleAlert} message={{ tone: "bad", title: "放棄未儲存的變更？",
+            text: <p>上次儲存後的編輯<strong>不會保留</strong>。</p> }} />
           <div className={draft.actions}>
             <AlertDialogClose render={<Button />} className={buttons.basic} data-tone="neutral">繼續編輯</AlertDialogClose>
             <AlertDialogClose render={<Button />} className={buttons.basic} data-tone="danger" value="discard">放棄變更</AlertDialogClose>
@@ -209,7 +209,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState("")
   const [refused, setRefused] = useState<{ problems: SheetProblem[]; rows: ReadonlyMap<number, SheetRow> }>()
-  const [toast, setToast] = useState(() => loaded.notice ? { text: loaded.notice, key: 0 } : undefined)
+  const [toast, setToast] = useState(() => loaded.notice ? { text: loaded.notice, done: true, key: 0 } : undefined)
   const [spoken, setSpoken] = useState("")
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -281,11 +281,11 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (placed.length) gsap.fromTo(placed, { scale: 0.7 }, { scale: 1, duration: 0.28, ease: "back.out(2.2)", overwrite: true, clearProps: "scale,transform" })
   }, { scope: root, dependencies: [work.rows] })
 
-  const tell = (text: string) => setToast((before) => ({ text, key: (before?.key ?? 0) + 1 }))
+  const tell = (text: string, done = false) => setToast((before) => ({ text, done, key: (before?.key ?? 0) + 1 }))
 
   /** Why this day cannot take the card. */
   function refusal({ employeeId, date }: SheetCell, entry: RosterEntry | null) {
-    if (entry && longLeaveOn(longLeaves ?? undefined, employeeId, date)) return `${nameOf(employeeId)} ${shortRosterDate(date)} 已核准長假，不能排班。`
+    if (entry && longLeaveOn(longLeaves ?? undefined, employeeId, date)) return `${nameOf(employeeId)} ${shortRosterDate(date)} 已核准長假。不能排班。`
     if (sheet.leaveDays.some((day) => day.employeeId === employeeId && day.date === date) && !work.edits.get(employeeId)?.has(date)) {
       return `${nameOf(employeeId)} ${shortRosterDate(date)} 已申請請假，銷假後才能改排。`
     }
@@ -586,7 +586,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       return
     }
     dispatch({ type: "saved", edits, revision: result.revision ?? 0 })
-    tell("已儲存，其他人還看不到這些變更。")
+    tell("已儲存。其他人還看不到這些變更。", true)
   }
 
   async function send(request: SendRequest): Promise<ApprovalFailure | undefined> {
@@ -598,7 +598,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
     setSending(false)
     router.refresh()
-    reload({ notice: result.effective ? "已送出，班表已生效。" : "已送出簽核。" })
+    reload({ notice: result.effective ? "已送出。班表已生效。" : "已送出簽核。" })
   }
 
   const edited = editing && work.rows.get(editing.employeeId)?.get(editing.date)
@@ -613,7 +613,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         return <button type="button" key={shift.id} className={styles.card} data-card={shift.id} aria-pressed={picked?.id === String(shift.id)}
           aria-disabled={off || undefined} onPointerDown={(event) => { if (!off) dragCard(event, cardOf(shift)) }} onClick={() => {
             if (!off) pick(cardOf(shift))
-            else tell(spent === "未設定" ? `全單位都尚未設定${shift.name}餘額，請洽人事。` : `沒有人的${shift.name}餘額足夠再排一天。`)
+            else tell(spent === "未設定" ? `全單位都尚未設定${shift.name}餘額。請洽人事。` : `沒有人的${shift.name}餘額足夠再排一天。`)
           }}>
           <span data-face=""><ShiftChip tone={typeTone(shift)}>{shiftBadge(shift, false)}</ShiftChip></span>
           {kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
@@ -674,7 +674,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />
       <p className="sr-only" role="status">{spoken}</p>
-      {toast && <p key={toast.key} className={styles.toast} role="status">{toast.text}</p>}
+      {toast && <p key={toast.key} className={styles.toast} role="status">
+        {toast.done ? <CircleCheck size={20} aria-hidden="true" /> : <Info size={20} aria-hidden="true" />}<NoticeText text={toast.text} /></p>}
       {editing && edited && <SheetCellDialog name={nameOf(editing.employeeId)} date={editing.date} entry={edited} shifts={shifts}
         finalFocus={() => cellNode(editing)} close={() => setEditing(undefined)} apply={(entry) => {
           stroke.current += 1

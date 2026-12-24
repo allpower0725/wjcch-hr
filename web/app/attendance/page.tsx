@@ -13,6 +13,7 @@ import { attendanceFeature } from "../../lib/features"
 import { currentLineTestIdentity, lineTestMode } from "../../lib/line-test-db"
 import { isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate } from "../../lib/roster-draft"
+import { Notice } from "../../components/notice"
 import styles from "../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: attendanceFeature.title }
@@ -41,7 +42,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={attendanceFeature} />
           {"error" in attendance
-            ? <p className="notice error">{attendance.error}</p>
+            ? <Notice tone="error" text={attendance.error} />
             : <AttendanceView key={attendance.month} attendance={attendance} />}
         </div>
       </AnimatedMain>

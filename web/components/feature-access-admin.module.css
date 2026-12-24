@@ -246,16 +246,6 @@
   box-shadow: 0 0 0 1px #a43d41;
 }
 
-.result.result {
-  color: var(--ink);
-  font-size: 1.0625rem;
-  overflow-wrap: break-word;
-}
-
-.doneActions {
-  margin-block-start: 0.75rem;
-}
-
 /*
  * With large text on a short screen the title and description alone can fill the sheet and squeeze the
  * fields to nothing, so the whole dialog scrolls as one. The actions are not pinned: a pinned bar would

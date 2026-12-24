@@ -9,6 +9,7 @@ import { ApprovalCardList, type ApprovalBadge, type ApprovalListItem } from "./a
 import { ApprovalEvents } from "./approval-events"
 import { PortalLink } from "./loading-state"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
+import type { Fact } from "./message"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
 
@@ -92,7 +93,8 @@ export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; mo
           request={{ action: "aggregate", scope: "unit", unitId: stage.unitId, month, batchKey: stage.batchKey ?? undefined,
             approveOnSubmit: stage.canApproveOnSubmit ? true : undefined }}
           needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
-          subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name} outlined />}
+          subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name}
+          facts={[["單位", unit.name], ["班表", rosterMonthLabel(month)], ["人數", stage.batchSize && `本批 ${stage.batchSize} 人`]]} outlined />}
         <Button className={styles.action}
           render={<PortalLink href={`/roster?${new URLSearchParams({ unit: String(unit.id), month, sheet: "1" })}`} />}>
           <Table2 size={18} aria-hidden="true" />全單位排班</Button>
@@ -114,6 +116,7 @@ export function RosterCaseSummary({ detail }: { detail: ReviewCase }) {
     : undefined
   const hospitalRecipient = hospitalStep?.employee ? { employee: hospitalStep.employee, title: hospitalStep.title } : null
   const units = detail.units.map((unit) => unit.name).join("、") || detail.unit
+  const facts: Fact[] = [["單位", units], ["班表", rosterMonthLabel(detail.month)]]
   return (
     <section className={`${panel.panel} ${styles.stack}`} aria-labelledby="approval-case-title">
       <div className={styles.heading}>
@@ -129,11 +132,11 @@ export function RosterCaseSummary({ detail }: { detail: ReviewCase }) {
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
       {(position !== null && (canReview || canReturn) || detail.canWithdraw) && <div className={styles.actions}>
         {canReview && position !== null && <ApprovalAction request={{ action: "approve", caseId, position, reason: "" }}
-          needsHospitalAction={detail.needsHospitalAction} hospitalRecipient={hospitalRecipient} outlined />}
-        {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} outlined />}
+          needsHospitalAction={detail.needsHospitalAction} hospitalRecipient={hospitalRecipient} facts={facts} outlined />}
+        {canReturn && position !== null && <ApprovalAction request={{ action: "return", caseId, position, reason: "" }} facts={facts} outlined />}
         {!aggregate && !unitCase && canReview && position !== null &&
-          <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} outlined />}
-        {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} outlined />}
+          <ApprovalAction request={{ action: "reject", caseId, position, reason: "" }} facts={facts} outlined />}
+        {detail.canWithdraw && <ApprovalAction request={{ action: "withdraw", caseId }} facts={facts} outlined />}
       </div>}
     </section>
   )

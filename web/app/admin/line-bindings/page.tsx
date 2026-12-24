@@ -10,6 +10,7 @@ import { lineBindingFeature } from "../../../lib/features"
 import { readLineBindingEvents, readLineBindings } from "../../../lib/line-bindings-db"
 import { currentLineTestIdentity, lineTestMode } from "../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchView } from "../../../lib/roster-db"
+import { Notice } from "../../../components/notice"
 import styles from "../../../components/roster-workspace.module.css"
 
 export const metadata: Metadata = { title: lineBindingFeature.title }
@@ -36,7 +37,7 @@ export default async function AdminLineBindingsPage() {
       <AnimatedMain className={`site-width workspace ${styles.page}`} scene="feature">
         <div className={styles.workspace} data-reveal>
           <FeatureHeader feature={lineBindingFeature} />
-          {"error" in overview ? <p className="notice error">{overview.error}</p>
+          {"error" in overview ? <Notice tone="error" text={overview.error} />
             : <LineBindingAdmin initial={overview} initialEvents={events} />}
         </div>
       </AnimatedMain>

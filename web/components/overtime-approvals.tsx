@@ -5,6 +5,7 @@ import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalCardList, type ApprovalBadge } from "./approval-card-list"
 import { OvertimeSections, UsageNotice } from "./overtime-content"
 import { ApprovalAction } from "./roster-approval-actions"
+import type { Fact } from "./message"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./punch-corrections.module.css"
@@ -14,9 +15,9 @@ export type OvertimeInbox = Record<"waiting" | "notices" | "recent", OvertimeCar
 const timestamp = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei" })
 const noun = "加班簽核"
 const descriptions = {
-  approve: "核准本關後送到下一關；所有必要簽核完成時加班生效，時數依打卡認列。",
-  return: "退回後，申請人可以修改後重新送出。",
-  reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
+  approve: "核准本關後送到下一關；所有必要簽核完成時**加班生效**，時數依打卡認列。",
+  return: "退回後，申請人可以**修改後重新送出**。",
+  reject: "駁回後**案件結束**並保留紀錄，申請人可以另提新申請。",
 }
 
 /** 主管簽核's overtime: the requests waiting on the viewer, the notices delivered and what they handled lately. */
@@ -56,6 +57,8 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
 export function OvertimeReviewCase({ detail }: { detail: OvertimeCase }) {
   const { caseId, position, overtime, applicant, status } = detail
   const subject = `${applicant.name} ${overtimePeriod(overtime.startsAt, overtime.endsAt)}的加班`
+  const facts: Fact[] = [["申請人", applicant.name], ["時間", overtimePeriod(overtime.startsAt, overtime.endsAt)],
+    ["補償方式", compensationLabels[overtime.compensation]]]
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>
@@ -73,11 +76,11 @@ export function OvertimeReviewCase({ detail }: { detail: OvertimeCase }) {
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
           description={descriptions.approve} needsHospitalAction={detail.needsHospitalAction}
-          hospitalRecipient={detail.hospitalRecipient} subject={subject} />}
+          hospitalRecipient={detail.hospitalRecipient} subject={subject} facts={facts} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
-          description={descriptions.return} subject={subject} />}
+          description={descriptions.return} subject={subject} facts={facts} />}
         {detail.canReject && <ApprovalAction request={review("reject")} endpoint="/api/approvals" noun={noun} outlined
-          description={descriptions.reject} subject={subject} />}
+          description={descriptions.reject} subject={subject} facts={facts} />}
       </div>}
     </section>
     <OvertimeSections detail={detail} />

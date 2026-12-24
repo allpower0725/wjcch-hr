@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { checkOutcome, emailLogTime, parseEmailLogRequest, retryText, runMethod, runOutcome, type EmailLogMessage,
+import { emailLogTime, parseEmailLogRequest, retryText, runMethod, runOutcome, type EmailLogMessage,
   type EmailLogRun } from "./email-log"
 
 const run = (fields: Partial<EmailLogRun> = {}): EmailLogRun => ({
@@ -39,9 +39,6 @@ test("names how each check ran and how it went", () => {
   assert.equal(runOutcome(run()), "找到 3 件、寄出 2 封、失敗 1 封")
   assert.equal(runOutcome(run({ finishedAt: null })), "檢查中")
   assert.equal(runOutcome(run({ failure: "Gmail 帳號驗證失敗（EAUTH）", found: 0, sent: 0, failed: 0 })), "Gmail 帳號驗證失敗（EAUTH）")
-  assert.equal(checkOutcome({ runId: "8", found: 2, sent: 2, failed: 0, noEmail: 1, failure: null }), "找到 2 件、寄出 2 封、失敗 0 封")
-  assert.equal(checkOutcome({ runId: "8", found: 0, sent: 0, failed: 0, noEmail: 0, failure: "已達 Gmail 每日寄信上限" }),
-    "已達 Gmail 每日寄信上限")
 })
 
 test("explains each message's tries", () => {

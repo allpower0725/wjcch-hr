@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
+import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { CalendarDays, Check, ClipboardList, Hourglass, Mail, ShieldCheck, Stamp, Trash2, type LucideIcon } from "lucide-react"
 import {
@@ -9,6 +9,8 @@ import {
   type InitializationResult,
 } from "../lib/data-initialization"
 import { LoadingFeedback } from "./loading-state"
+import { Notice } from "./notice"
+import { ConfirmHead } from "./message"
 import actions from "./action-button.module.css"
 import styles from "./data-initialization.module.css"
 
@@ -43,7 +45,7 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
         setMessage({ text: result.error, error: true })
       } else if (response.ok && result.counts) {
         setCounts(Object.fromEntries(initializationTables.map((table) => [table, 0])) as InitializationCounts)
-        setMessage({ text: `班表、申請與簽核已初始化，共清除 ${formatCount.format(initializationTotal(result.counts))} 筆紀錄。` })
+        setMessage({ text: `班表、申請與簽核已初始化。共清除 ${formatCount.format(initializationTotal(result.counts))} 筆紀錄。` })
       } else {
         throw new Error("Unavailable initialization result")
       }
@@ -68,12 +70,13 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
             <Trash2 size={18} aria-hidden="true" />初始化班表、申請與簽核
           </AlertDialogTrigger>
           <AlertDialogContent className={styles.dialog}>
-            <AlertDialogTitle render={<h1 />}>確認初始化班表、申請與簽核</AlertDialogTitle>
-            <AlertDialogDescription render={<div />} className={styles.description}>
-              <p>即將清除{environment}內全院、所有月份的班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休與補休起始餘額、發信紀錄，共 {formatCount.format(total)} 筆。</p>
-              <p>個人資料的修改申請、員工資料與原始打卡會保留。</p>
-              <p>清除後須由人事重新輸入特休起始餘額，同仁才能申請特休；補休從 0 重新累計，原有的時數也須重新輸入。請先完成備份，若需復原，須從備份還原。</p>
-            </AlertDialogDescription>
+            <ConfirmHead alert icon={Trash2} message={{ tone: "bad", title: "確認初始化班表、申請與簽核",
+              facts: [["環境", environment], ["範圍", "全院、所有月份"], ["清除", `${formatCount.format(total)} 筆紀錄`]],
+              text: <>
+                <p>班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休與補休起始餘額、發信紀錄<strong>都會清除</strong>。個人資料的修改申請、員工資料與原始打卡會保留。</p>
+                <p>清除後須由人事重新輸入特休起始餘額，同仁才能申請特休；補休從 0 重新累計，原有的時數也須重新輸入。</p>
+                <p><strong>請先完成備份</strong>，若需復原，須從備份還原。</p>
+              </> }} />
             <div className={styles.actions}>
               <AlertDialogClose className={actions.basic} data-tone="neutral">取消</AlertDialogClose>
               <AlertDialogClose className={actions.basic} data-tone="danger" value="confirm">
@@ -85,7 +88,7 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
       </section>
       <LoadingFeedback message={pending ? "正在初始化班表、申請與簽核…" : undefined} />
       <div role="status" aria-atomic="true" className={styles.result}>
-        {message && <p className={`notice ${message.error ? "error" : "info"}`}>{message.text}</p>}
+        {message && <Notice tone={message.error ? "error" : "done"} text={message.text} />}
       </div>
       <div className={styles.groups}>
         {initializationSummary(counts).map((group) => {

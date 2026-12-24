@@ -15,6 +15,7 @@ import { formatLeaveDuration, formatLeaveHours } from "../lib/leave-request"
 import {
   durationLabel, presetSegments, rangeLabel, rosterEntrySummary, rosterHours, rosterShiftChoices,
 } from "../lib/roster-calendar"
+import { Notice } from "./notice"
 import { isLeaveDayOff, isPlainDayOff, leavePlanProblem, wholeDays, type LeaveDayOff, type LeaveRoom } from "../lib/roster-days-off"
 import { rosterSegmentIssue, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { ShiftNoteField } from "./shift-note-field"
@@ -279,11 +280,11 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
           </Checkbox>
           <FieldLabel>覆蓋已排的日期</FieldLabel>
         </Field>}
-        {((error && !timeConflict) || dismissMessage) && <p id={errorId} className="notice error" role="alert"
-          ref={(node) => {
+        {((error && !timeConflict) || dismissMessage) && <Notice tone="error" id={errorId} role="alert"
+          text={(!timeConflict && error) || dismissMessage || ""} ref={(node) => {
             const view = node?.parentElement && scroller(node.parentElement)
             if (view) view.scrollTop = view.scrollHeight
-          }}>{(!timeConflict && error) || dismissMessage}</p>}
+          }} />}
       </div>
       <div className={styles.actionRow + " " + styles.formActions}>
         <DialogClose render={<Button focusableWhenDisabled />} className={batch ? buttons.basic : undefined} data-tone="neutral" disabled={saving}>
