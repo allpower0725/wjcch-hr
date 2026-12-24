@@ -227,6 +227,20 @@ export function personTotals(person: SheetPerson, row: SheetRow, month: string, 
   }
 }
 
+const leaves: Record<string, { label: string; total: "annual" | "comp"; unset: string }> = {
+  AL: { label: "特休", total: "annual", unset: "尚未設定特休起始餘額，請洽人事。" },
+  CL: { label: "補休", total: "comp", unset: "暫時無法取得補休餘額。" },
+}
+
+/** Why a person's 特休 or 補休 does not cover one more day of it. */
+export function leaveShortage(person: SheetPerson, row: SheetRow, code: string, month: string, longLeaves: LongLeave[] | null) {
+  const leave = leaves[code]
+  if (!leave) return undefined
+  const left = personTotals(person, row, month, longLeaves)[leave.total]
+  if (left === undefined) return { unset: true, message: leave.unset }
+  return left < leaveMinutes ? { unset: false, message: `${leave.label}可用 ${hourNumber(left)} 小時，不足一天。` } : undefined
+}
+
 /** Hours as the narrow columns hold them: 160, 7.5; nothing recorded reads 未設定 elsewhere. */
 export const hourNumber = (minutes: number) => String(Math.round(minutes / 6) / 10)
 

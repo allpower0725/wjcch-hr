@@ -3,7 +3,7 @@ import test from "node:test"
 import { parseApprovalPost } from "./roster-approval"
 import type { RosterDay, RosterEntry, RosterShiftType } from "./roster-draft"
 import {
-  adjustedTimes, blankDates, dateRuns, differences, fromChanges, inOrder, moved, parseSheetChanges, personTotals, sameEntry, sendProblem,
+  adjustedTimes, blankDates, dateRuns, differences, fromChanges, inOrder, leaveShortage, moved, parseSheetChanges, personTotals, sameEntry, sendProblem,
   sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText, withEdits, type SheetPerson, type UnitSheet,
 } from "./unit-sheet"
 import { openSheet, sheetReducer } from "./unit-sheet-state"
@@ -112,6 +112,18 @@ test("休假 leaves 特休 and 補休 out, and those two are counted down apart"
   const row = sheetRows([day(1, "01", D), day(1, "02", R), day(1, "03", AL), day(1, "04", CL), day(1, "05", CL)]).get(1)!
   assert.deepEqual(personTotals(person(1), row, month, null), { off: 1, workMinutes: 480, annual: 480, comp: -480 })
   assert.equal(personTotals(person(1, { annualLeave: { set: false } }), row, month, null).annual, undefined)
+})
+
+test("特休 and 補休 take a day only while one is left, 特休 only once it is set", () => {
+  const short = (code: string, days: RosterDay[], more: Partial<SheetPerson> = {}) =>
+    leaveShortage(person(1, more), sheetRows([day(1, "01", D), ...days]).get(1)!, code, month, null)
+  assert.equal(short("AL", [day(1, "03", AL)]), undefined)
+  assert.deepEqual(short("AL", [day(1, "03", AL), day(1, "04", AL)]), { unset: false, message: "特休可用 0 小時，不足一天。" })
+  assert.deepEqual(short("AL", [], { annualLeave: { set: false } }), { unset: true, message: "尚未設定特休起始餘額，請洽人事。" })
+  // 補休 is earned by overtime, so it needs no opening balance.
+  assert.equal(short("CL", []), undefined)
+  assert.deepEqual(short("CL", [], { compLeave: { openMinutes: 450 } }), { unset: false, message: "補休可用 7.5 小時，不足一天。" })
+  assert.equal(short("R", [], { annualLeave: { set: false } }), undefined)
 })
 
 test("staffing is the fewest people on at once, with the night shift that began the day before", () => {

@@ -37,7 +37,8 @@
 }
 
 .who {
-  color: var(--muted);
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -158,7 +159,7 @@
   color: var(--muted);
 }
 
-.card:hover {
+.card:not([aria-disabled="true"]):hover {
   border-color: var(--blue);
 }
 
@@ -166,6 +167,23 @@
   border-color: var(--blue);
   background: var(--blue-pale);
   box-shadow: 0 0 0 2px var(--blue);
+}
+
+.card[aria-disabled="true"] {
+  border-style: dashed;
+  background: #f3f6fa;
+  box-shadow: none;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.card[aria-disabled="true"] [data-face] {
+  opacity: 0.55;
+}
+
+.spent {
+  color: #82401f;
+  font-weight: 650;
 }
 
 .card:focus-visible {

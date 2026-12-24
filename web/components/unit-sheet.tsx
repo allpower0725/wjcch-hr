@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
 import { useRouter } from "next/navigation"
@@ -19,7 +19,7 @@ import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, editTotals, inOrder, moved, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText,
+  blankDates, differences, editTotals, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { openSheet, sheetReducer, type SheetCell } from "../lib/unit-sheet-state"
@@ -147,13 +147,17 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         closeButton={closeButton} board={board} rereading={rereading} reload={(reading) => void load(month, reading)} /> : <>
         <header className={styles.top}>
           <DialogTitle className={styles.title} tabIndex={-1} data-window-title>全單位排班</DialogTitle>
-          <span className={styles.who}>{unit.name}</span>{navigation}{closeButton}
+          {navigation}{closeButton}
         </header>
         {failure ? <div className={styles.failure} role="alert">
           <p className="notice error">{failure}</p>
           <Button className={buttons.basic} data-tone="neutral" onClick={() => void load(month, loaded && { keep: board.current?.edits })}>
             <RefreshCw size={17} aria-hidden="true" /><span>重新載入</span></Button>
-        </div> : <div className={styles.loading} role="status"><p>讀取全單位班表…</p><div aria-hidden="true" /></div>}
+        </div> : <>
+          <div className={styles.state} role="status"><Info size={18} aria-hidden="true" />
+            <span className={styles.who}>{unit.name}</span><span>讀取全單位班表…</span></div>
+          <div className={styles.loading} aria-hidden="true"><div /></div>
+        </>}
       </>}
       <AlertDialog open={asking !== undefined} onOpenChange={(open, details) => {
         if (open) return
@@ -213,6 +217,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const line = useRef<HTMLDivElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
   const stroke = useRef(0)
+  /** The sheet with every step so far, which one stroke needs before the page is drawn again. */
+  const latest = useRef(work)
   const popped = useRef<SheetCell[]>([])
   const stopDrag = useRef<() => void>(undefined)
   const ordering = useRef(Promise.resolve())
@@ -259,6 +265,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
   }, [board, unsaved, work.edits, picked])
   useEffect(() => () => stopDrag.current?.(), [])
+  useLayoutEffect(() => { latest.current = work }, [work])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(undefined), 4000)
@@ -284,13 +291,37 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
   }
 
+  /** Why the person's 特休 or 補休 does not reach this day; one that already holds it stays as it is. */
+  function shortage({ employeeId, date }: SheetCell, entry: RosterEntry | null) {
+    const person = people.find((item) => item.employeeId === employeeId)
+    const row = latest.current.rows.get(employeeId)
+    if (entry?.kind !== "off" || !person || !row || row.get(date)?.code === entry.code) return undefined
+    const short = leaveShortage(person, row, entry.code, month, longLeaves)
+    return short && `${person.name} ${short.message}`
+  }
+
+  /** What a 休假 card says when nobody in the unit can take another day of it. */
+  function usedUp(shift: RosterShiftType) {
+    if (shift.kind !== "off") return undefined
+    const short = people.map((person) => leaveShortage(person, work.rows.get(person.employeeId)!, shift.code, month, longLeaves))
+    if (!short.length || short.some((item) => !item)) return undefined
+    return short.every((item) => item!.unset) ? "未設定" : "餘額不足"
+  }
+
   function put(cells: SheetCell[], entry: RosterEntry | null, exact = false) {
-    const free = cells.filter((cell) => !refusal(cell, entry))
-    const first = cells.find((cell) => refusal(cell, entry))
-    if (first) tell(refusal(first, entry)!)
+    const step = { type: "put" as const, entry, stroke: stroke.current, exact }
+    const free: SheetCell[] = []
+    let reason: string | undefined
+    for (const cell of cells) {
+      const refused = refusal(cell, entry) ?? shortage(cell, entry)
+      if (refused) { reason ??= refused; continue }
+      free.push(cell)
+      latest.current = sheetReducer(latest.current, { ...step, cells: [cell] })
+    }
+    if (reason) tell(reason)
     if (!free.length) return
     popped.current = [...popped.current, ...free]
-    dispatch({ type: "put", cells: free, entry, stroke: stroke.current, exact })
+    dispatch({ ...step, cells: free })
     if (free.length === 1) setSpoken(`${nameOf(free[0].employeeId)} ${rosterDateLabel(free[0].date)}，${cellSummary(entry ?? undefined, shifts)}`)
   }
 
@@ -575,11 +606,20 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     const shown = cards.filter((shift) => shift.kind === kind)
     return <div className={styles.group} role="group" aria-label={title}>
       <h2 aria-hidden="true">{title}</h2>
-      {shown.map((shift) => <button type="button" key={shift.id} className={styles.card} data-card={shift.id} aria-pressed={picked?.id === String(shift.id)}
-        onPointerDown={(event) => dragCard(event, cardOf(shift))} onClick={() => pick(cardOf(shift))}>
-        <span data-face=""><ShiftChip tone={typeTone(shift)}>{shiftBadge(shift, false)}</ShiftChip></span>
-        {kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
-      </button>)}
+      {shown.map((shift) => {
+        const spent = usedUp(shift)
+        // A card in hand can still be put down.
+        const off = spent !== undefined && picked?.id !== String(shift.id)
+        return <button type="button" key={shift.id} className={styles.card} data-card={shift.id} aria-pressed={picked?.id === String(shift.id)}
+          aria-disabled={off || undefined} onPointerDown={(event) => { if (!off) dragCard(event, cardOf(shift)) }} onClick={() => {
+            if (!off) pick(cardOf(shift))
+            else tell(spent === "未設定" ? `全單位都尚未設定${shift.name}餘額，請洽人事。` : `沒有人的${shift.name}餘額足夠再排一天。`)
+          }}>
+          <span data-face=""><ShiftChip tone={typeTone(shift)}>{shiftBadge(shift, false)}</ShiftChip></span>
+          {kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
+          {spent && <span className={styles.spent}>{spent}</span>}
+        </button>
+      })}
       {kind === "off" && <button type="button" className={styles.card} data-card={eraser.id} aria-pressed={picked?.id === eraser.id}
         onPointerDown={(event) => dragCard(event, eraser)} onClick={() => pick(eraser)}>
         <span data-face="" className={styles.eraser}><Eraser size={19} aria-hidden="true" /></span><span>清除</span>
@@ -596,7 +636,6 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }}>
       <header className={styles.top}>
         <DialogTitle className={styles.title} tabIndex={-1} data-window-title>全單位排班</DialogTitle>
-        <span className={styles.who}>{sheet.unit.name}・{people.length} 人・未排 {blanks} 格</span>
         {navigation}
         <div className={styles.actions}>
           <Button className={buttons.basic} data-tone="neutral" disabled={!work.past.length} focusableWhenDisabled onClick={undo}>
@@ -612,7 +651,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         {closeButton}
       </header>
       <div className={styles.state} data-alert={version.alert || changed.length > 0 || conflict !== "" || undefined}>
-        <Info size={18} aria-hidden="true" /><strong>{version.title}</strong>
+        <Info size={18} aria-hidden="true" />
+        <span className={styles.who}>{sheet.unit.name}・{people.length} 人・未排 {blanks} 格</span>
+        <strong>{version.title}</strong>
         {version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
         {changed.length > 0 && <span>{sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 {changed.length} 人 {changedDays} 天<span className={styles.more}>，送出後才會送簽</span></span>}
         {conflict && <span className={styles.conflict} role="alert">{conflict}
