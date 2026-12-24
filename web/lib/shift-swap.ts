@@ -13,7 +13,14 @@ export type RosterChange = { employeeId: number; employee: string; date: string;
 
 export type SwapPerson = { employeeId: number; name: string; unit: string }
 
-/** The applicant's day on the chosen date, and the colleague's work days the applicant can take in exchange. */
+/** Who a 調班 is with: a colleague, or nobody when the shift moves to a day off of the applicant's own. */
+export type SwapChoice = SwapPerson | "own"
+export const ownDayLabel = "不找同仁，改到自己的休假日"
+
+/** How many of the unit work on a day before and after a shift moves to the applicant's own day off. */
+export type SwapStaffing = { date: string; before: number; after: number }
+
+/** The applicant's day on the chosen date, and the colleague's work days, or the applicant's own days off, to choose from. */
 export type SwapDates = { mine: DayLabel; dates: { date: string; day: DayLabel }[] }
 
 /** The changes a 調班 or a 代班人 would make, and the first rule it breaks. */
@@ -43,9 +50,11 @@ export type MonthHours = {
 /** One 調班 as the viewer may see it, from the applicant, the colleague or someone on its route. */
 export type SwapCase = Omit<CorrectionCase, "type" | "correction"> & {
   type: "shift_swap"
-  swap: { date: string; targetDate: string; target: SwapPerson; reason: string | null; changes: RosterChange[] }
+  swap: { date: string; targetDate: string; target: SwapPerson | null; reason: string | null; changes: RosterChange[] }
   /** Only for the managers on the route. */
   hours: MonthHours[] | null
+  /** Only for the managers on the route, and only when the shift moves to the applicant's own day off. */
+  staffing?: SwapStaffing[] | null
 }
 
 /** A 調班 as a card in 主管簽核. */
@@ -57,7 +66,7 @@ export type SwapCard = {
   unit: string
   date: string
   targetDate: string
-  target: string
+  target: string | null
   submittedAt: string
   closedAt: string | null
   status: LeaveStatus
@@ -97,7 +106,7 @@ export function withConfirmSteps(route: LeaveRoute, people: SwapPerson[]): Leave
   }
 }
 
-export type SwapForm = { date: string | null; targetId: number | null; targetDate: string | null; reason: string }
+export type SwapForm = { date: string | null; targetId: number | "own" | null; targetDate: string | null; reason: string }
 export type SwapProblems = Partial<Record<"date" | "target" | "targetDate" | "reason", string>>
 
 /** What is still missing or wrong on the 調班 form; the database checks everything again. */
@@ -106,7 +115,7 @@ export function swapProblems(form: SwapForm, today: string): SwapProblems {
   if (!form.date) problems.date = "請選擇調班日期。"
   else if (form.date < today) problems.date = "調班日期不能早於今天。"
   if (form.targetId === null) problems.target = "請選擇調班對象。"
-  if (!form.targetDate) problems.targetDate = "請選擇對象的日期。"
+  if (!form.targetDate) problems.targetDate = form.targetId === "own" ? "請選擇要改到哪一天。" : "請選擇對象的日期。"
   if (length(form.reason) > swapTextLimit) problems.reason = `說明最多 ${swapTextLimit} 字。`
   return problems
 }
@@ -127,11 +136,14 @@ export function confirmationSummary({ kind, applicant }: { kind: SwapConfirmatio
   return kind === "cancel" ? `${applicant.name} 要銷假，不用你代班了` : `${applicant.name} 請你代班`
 }
 
+/** Both days of a 調班: ↔ with the colleague's name, or → to a day off of the applicant's own. */
+export function swapTitle({ date, target, targetDate }: { date: string; target: string | null; targetDate: string }) {
+  return `調班 ${dayLabel(date)} ${target ? `↔ ${target}` : "→"} ${dayLabel(targetDate)}`
+}
+
 /** The title of a request in 我的申請: both days of a 調班, or the type and hours (days for 長假) of a leave or 銷假 with its 代班人. */
 export function applicationTitle(application: LeaveSummary) {
-  if (application.kind === "swap") {
-    return `調班 ${dayLabel(application.date)} ↔ ${application.target} ${dayLabel(application.targetDate)}`
-  }
+  if (application.kind === "swap") return swapTitle(application)
   const title = `${application.kind === "cancel" ? "銷假 " : ""}${leaveTypeLabels[application.type]} ${leaveAmountLabel(application)}`
   return application.substitute ? `${title} · 代班：${application.substitute}` : title
 }

@@ -44,6 +44,8 @@ test("the swap form says what is still missing", () => {
   assert.deepEqual(swapProblems({ date: null, targetId: null, targetDate: null, reason: "" }, today), {
     date: "請選擇調班日期。", target: "請選擇調班對象。", targetDate: "請選擇對象的日期。",
   })
+  assert.deepEqual(swapProblems({ ...filled, targetId: "own" }, today), {})
+  assert.deepEqual(swapProblems({ ...filled, targetId: "own", targetDate: null }, today), { targetDate: "請選擇要改到哪一天。" })
   assert.deepEqual(swapProblems({ ...filled, date: "2026-12-16" }, today), { date: "調班日期不能早於今天。" })
   assert.deepEqual(swapProblems({ ...filled, date: today }, today), {})
   assert.deepEqual(swapProblems({ ...filled, reason: "說".repeat(201) }, today), { reason: "說明最多 200 字。" })
@@ -81,6 +83,7 @@ test("a 調班 lists both dates and the colleague, and a leave its 代班人", (
     blockReason: null, confirming: true, declined: false } as const
   const swap: LeaveApplication = { ...base, kind: "swap", date: "2026-12-19", targetDate: "2026-12-21", target: "陳美玲" }
   assert.equal(applicationTitle(swap), "調班 12 月 19 日（六） ↔ 陳美玲 12 月 21 日（一）")
+  assert.equal(applicationTitle({ ...swap, target: null }), "調班 12 月 19 日（六） → 12 月 21 日（一）")
   const leave: LeaveApplication = { ...base, kind: "leave", type: "personal", startsAt: "2026-12-19T00:00:00Z",
     endsAt: "2026-12-19T08:00:00Z", minutes: 480, byDay: false, days: null, late: false, substitute: null }
   assert.equal(applicationTitle(leave), "事假 8 小時")

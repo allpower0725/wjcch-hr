@@ -696,3 +696,17 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_leave_cancellation.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `cancelCaseId`，不受影響。
 
 回復時先切回不含銷假的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-cancellation.sql`：還原十個函式與三個限制條件，刪除五個新函式、`hr.leave_cancellation` 與 journal 列。已有任何銷假申請時會拒絕執行，避免遺失更新前的請假內容。若也要回復長假，先執行這支。
+
+## 調班改到自己的休假日
+
+`20261228090000_allow_own_day_swaps` migration 讓員工不找同仁，把自己的班改到自己的休假日。不新增資料表、欄位、索引或函式，除 journal 列外不寫入資料；`CREATE OR REPLACE` 保留函式的擁有者與權限。規則見[開發規範 §3.3](../docs/development-requirements.md#33-臨時調班與請假)。
+
+- `hr.shift_swap`：`target_employee_id` 改為可空值，空值表示改到自己的休假日；限制 `shift_swap_own_day_check` 要求沒有對象時兩個日期不同。
+- `hr.shift_swap_plan`、`hr.roster_swap_changes`：沒有對象時檢查規則，並把兩天的內容整個對調，時段移到新的日期。
+- `hr.shift_swap_request`：`swapDates`、`swapQuote` 與 `swapSubmit` 可以不帶 `targetId`；`swapDates` 改列本人的休假日，送出後沒有確認關。
+- `hr.shift_swap_detail`：沒有對象時 `target` 為空，給路徑上主管的明細另有 `staffing`（兩天的單位上班人數）。
+- `hr.shift_swap_card`、`hr.leave_request_request`、`hr.roster_workspace_draft`：清單、申請與班表標示接受沒有對象的調班。
+
+資料庫測試在 `database/tests/test_own_day_swaps.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁一定會帶對象，不受影響。
+
+回復時先切回調班一定有對象的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-own-day-swaps.sql`，還原七個函式、限制與 `NOT NULL` 並刪除 journal 列。已有改到自己休假日的調班時會拒絕執行，需先處理。

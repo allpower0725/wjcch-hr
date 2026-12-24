@@ -149,7 +149,7 @@ export type LeaveApplication =
       /** The 代班人 whose days are put back (joined with 、). */
       substitute: string | null
     }
-  | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string }
+  | ApplicationBase & { kind: "swap"; date: string; targetDate: string; target: string | null }
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 /** What names a request, wherever it is listed. */
@@ -261,9 +261,10 @@ export type LeavePost =
   | { action: "leaveQuote"; startsAt: string; endsAt: string; substitutes?: LeaveCover[] }
   | { action: "leaveQuote"; byDay: true; firstDate: string; lastDate: string; substitutes?: LeaveCover[] }
   | { action: "swapPeople"; date: string }
-  | { action: "swapDates"; date: string; targetId: number }
-  | { action: "swapQuote"; date: string; targetId: number; targetDate: string }
-  | { action: "swapSubmit"; date: string; targetId: number; targetDate: string; reason?: string; previousCaseId?: string }
+  // Without targetId the shift moves to a day off of the applicant's own.
+  | { action: "swapDates"; date: string; targetId?: number }
+  | { action: "swapQuote"; date: string; targetId?: number; targetDate: string }
+  | { action: "swapSubmit"; date: string; targetId?: number; targetDate: string; reason?: string; previousCaseId?: string }
   | { action: "swapConfirm"; caseId: string }
   | { action: "swapDecline"; caseId: string; reason: string }
 
@@ -539,19 +540,21 @@ export function parseLeavePost(value: unknown): LeavePost | null {
     }
     case "swapDates": {
       const { date, targetId } = body
-      return allowedKeys(body, ["action", "date", "targetId"]) && validRosterDate(date) && personId(targetId)
-        ? { action: "swapDates", date, targetId } : null
+      return allowedKeys(body, ["action", "date", "targetId"]) && validRosterDate(date) && (targetId === undefined || personId(targetId))
+        ? { action: "swapDates", date, ...(targetId !== undefined && { targetId }) } : null
     }
     case "swapQuote":
     case "swapSubmit": {
       const { date, targetId, targetDate, previousCaseId } = body
       const keys = ["action", "date", "targetId", "targetDate", ...(body.action === "swapSubmit" ? ["reason", "previousCaseId"] : [])]
-      if (!allowedKeys(body, keys) || !validRosterDate(date) || !personId(targetId) || !validRosterDate(targetDate)) return null
-      if (body.action === "swapQuote") return { action: "swapQuote", date, targetId, targetDate }
+      if (!allowedKeys(body, keys) || !validRosterDate(date) || !validRosterDate(targetDate)) return null
+      if (targetId !== undefined && !personId(targetId)) return null
+      const days = { date, ...(targetId !== undefined && { targetId }), targetDate }
+      if (body.action === "swapQuote") return { action: "swapQuote", ...days }
       const reason = optionalText(body.reason)
       if (reason === null || (previousCaseId !== undefined && !approvalCaseId(previousCaseId))) return null
       return {
-        action: "swapSubmit", date, targetId, targetDate,
+        action: "swapSubmit", ...days,
         ...(reason && { reason }), ...(previousCaseId !== undefined && { previousCaseId }),
       }
     }

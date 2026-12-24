@@ -144,6 +144,8 @@ test("writes each kind's key facts", () => {
   const leave = composeEmail(batch(leaveItem), origin, now).text
   for (const fact of ["事假", "12/25（五）08:00–12:00", "4 小時", "李小華"]) assert.ok(leave.includes(fact), fact)
   assert.ok(composeEmail(batch(swapItem), origin, now).text.includes("12/25（五）王小明 ↔ 12/27（日）李小華"))
+  const ownDay = { ...swapItem, details: { ...swapItem.details, target: null } }
+  assert.ok(composeEmail(batch(ownDay), origin, now).text.includes("12/25（五）王小明 → 12/27（日）\n"))
   assert.ok(composeEmail(batch(profileItem), origin, now).text.includes("聯絡方式"))
   const correction = composeEmail(batch(correctionItem), origin, now).text
   assert.ok(correction.includes("12/17（四）") && correction.includes("補上班 08:05") && !correction.includes("補下班"))

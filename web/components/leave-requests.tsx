@@ -231,6 +231,7 @@ const descriptions: Record<Kind, string> = {
   leave: "只計算班表上的上班時段，兩頭班的休息與休假日不算。",
   swap: "交換整班，對方同意並經主管核准後生效，不扣假。",
 }
+const ownDayDescription = "把班改到自己的休假日，經主管核准後生效，不扣假。"
 const longDescription = "以整天計算，中間的休假日也算，可以請到還沒排班的月份。"
 const modes = [
   { value: "shift", label: "依班次", Icon: Clock3 },
@@ -269,6 +270,7 @@ export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, r
   const [kind, setKind] = useState<Kind>(previous?.kind ?? "leave")
   const wasLong = previous?.kind === "leave" && previous.byDay
   const [byDay, setByDay] = useState(wasLong)
+  const [ownDay, setOwnDay] = useState(false)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<{ caseId: string; text: string }>()
   const [formKey, setFormKey] = useState(0)
@@ -300,7 +302,8 @@ export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, r
         <div className={`${draft.dialogStack} ${styles.applicationStack}`}>
           {sent ? <Done title={`已${previous ? "重新" : ""}送出${nouns[kind]}`} text={sent.text} /> : <>
             <DialogTitle className={draft.dialogTitle}>{previous ? "修改後重新送出" : "新增申請"}</DialogTitle>
-            <DialogDescription className={draft.description}>{kind === "leave" && byDay ? longDescription : descriptions[kind]}</DialogDescription>
+            <DialogDescription className={draft.description}>{
+              kind === "leave" && byDay ? longDescription : kind === "swap" && ownDay ? ownDayDescription : descriptions[kind]}</DialogDescription>
             <div className={styles.kindBody}>
               {!previous && <RadioGroup className={shared.radioGroup} aria-label="申請類型" value={kind} disabled={sending}
                 onValueChange={(next) => {
@@ -319,7 +322,7 @@ export function LeaveDialog({ annual, comp, today, workDays, leaveDays, month, r
               </div>}
               {previous?.kind !== "leave" && <div className={styles.kindForm} hidden={kind !== "swap"}>
                 <SwapForm key={`${formKey}-${date ?? ""}`} today={today} workDays={workDays} route={route}
-                  prefillDate={date && date >= today ? date : undefined}
+                  prefillDate={date && date >= today ? date : undefined} onOwnDay={setOwnDay}
                   previous={previous?.kind === "swap" ? previous : undefined} sending={sending} setSending={setSending} onSent={onSent} />
               </div>}
             </div>

@@ -15,8 +15,8 @@ import { rosterIdentityHeader } from "../lib/admin-identity"
 import { dayLabel } from "../lib/attendance"
 import { trimLeaveText, type LeaveFailure, type LeavePost, type LeaveRoute, type MyLeaves } from "../lib/leave-request"
 import {
-  confirmationLabels, confirmationSummary, dayLabelText, declineProblem, declineTextLimit, swapProblems, swapTextLimit, withConfirmSteps, type RosterChange,
-  type SwapCase, type SwapConfirmation, type SwapDates, type SwapPerson, type SwapProblems, type SwapQuote,
+  confirmationLabels, confirmationSummary, dayLabelText, declineProblem, declineTextLimit, ownDayLabel, swapProblems, swapTextLimit, withConfirmSteps,
+  type RosterChange, type SwapCase, type SwapChoice, type SwapConfirmation, type SwapDates, type SwapPerson, type SwapProblems, type SwapQuote,
 } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { AttentionItem } from "./attention-items"
@@ -73,40 +73,42 @@ export function useLeaveRead<T extends object>(body: LeavePost | null) {
 
 const personLabel = (person: SwapPerson) => [person.name, person.unit].filter(Boolean).join("・")
 
-/** A colleague to swap with, searched by name among those of the applicant's unit the database offers for the date. */
-export function PersonPicker({ date, value, onChange, invalid }: {
+/** The combobox value of a choice: nobody, or the colleague's number. */
+const choiceId = (choice: SwapChoice | null) => choice === null ? null : choice === "own" ? choice : String(choice.employeeId)
+
+/**
+ * Who to swap with: nobody, which moves the shift to a day off of the applicant's own, or a colleague searched by name among
+ * those of the applicant's unit the database offers for the date.
+ */
+function PersonPicker({ date, people, loading, error, value, onChange, invalid }: {
   date: string | null
-  value: SwapPerson | null
-  onChange(person: SwapPerson | null): void
+  people?: SwapPerson[]
+  loading: boolean
+  error?: string
+  value: SwapChoice | null
+  onChange(choice: SwapChoice | null): void
   invalid?: string
 }) {
-  const people = useLeaveRead<{ people: SwapPerson[] }>(date ? { action: "swapPeople", date } : null)
-  const list = people.data?.people
-  const label = value?.name ?? ""
+  const label = value === "own" ? ownDayLabel : value?.name ?? ""
   const [query, setQuery] = useState(label)
   const [labelShown, setLabelShown] = useState(label)
   if (label !== labelShown) {
     setLabelShown(label)
     setQuery(label)
   }
-  // Someone who cannot take the new date is no longer a choice.
-  useEffect(() => {
-    if (value && list && !list.some((person) => person.employeeId === value.employeeId)) onChange(null)
-  }, [list, value, onChange])
 
   let placeholder = "輸入同仁姓名"
   if (!date) placeholder = "請先選擇調班日期"
-  else if (people.loading) placeholder = "正在載入同仁…"
-  else if (list && !list.length) placeholder = "單位內沒有可調班的同仁"
+  else if (loading) placeholder = "正在載入同仁…"
   return (
     <Field name="target" invalid={invalid ? true : undefined} className={shared.field} data-problem={invalid ? "" : undefined}>
       <FieldLabel className={panel.label}>調班對象<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
-      <Combobox value={value ? String(value.employeeId) : null} query={query} onQueryChange={setQuery} required
-        disabled={!list?.length} presentation="auto" itemToLabel={(id: string) => {
-          const person = list?.find((entry) => String(entry.employeeId) === id) ?? (value && String(value.employeeId) === id ? value : null)
-          return person?.name ?? ""
+      <Combobox value={choiceId(value)} query={query} onQueryChange={setQuery} required
+        disabled={!people} presentation="auto" itemToLabel={(id: string) => {
+          if (id === "own") return ownDayLabel
+          return people?.find((entry) => String(entry.employeeId) === id)?.name ?? (choiceId(value) === id ? label : "")
         }}
-        onValueChange={(id) => onChange(list?.find((entry) => String(entry.employeeId) === id) ?? null)}>
+        onValueChange={(id) => onChange(id === "own" ? id : people?.find((entry) => String(entry.employeeId) === id) ?? null)}>
         <div className={identityStyles.inputRow}>
           <ComboboxInput className={`${action.input} ${styles.person}`} placeholder={placeholder} />
           <ComboboxTrigger render={<Button />} type="button" className={action.action} aria-label="顯示可調班的同仁">
@@ -116,7 +118,11 @@ export function PersonPicker({ date, value, onChange, invalid }: {
         <ComboboxContent className={`${panel.options} ${identityStyles.results}`} sideOffset={6} collisionPadding={12}>
           <ComboboxEmpty className={identityStyles.empty}>沒有符合的同仁。</ComboboxEmpty>
           <ComboboxList>
-            {(list ?? []).map((person) => (
+            <ComboboxItem className={panel.option} value="own" label={ownDayLabel}>
+              <span className={panel.value}>{ownDayLabel}</span>
+              <ComboboxItemIndicator className={panel.indicator}><Check size={15} aria-hidden="true" /></ComboboxItemIndicator>
+            </ComboboxItem>
+            {(people ?? []).map((person) => (
               <ComboboxItem className={panel.option} key={person.employeeId} value={String(person.employeeId)}
                 label={person.name}>
                 <span className={panel.value}>{person.name}</span>
@@ -126,7 +132,7 @@ export function PersonPicker({ date, value, onChange, invalid }: {
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
-      {people.error && <p className={look.warning}>{people.error}</p>}
+      {error && <p className={look.warning}>{error}</p>}
       {invalid && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{invalid}</FieldError>}
     </Field>
   )
@@ -149,44 +155,57 @@ export function RosterChanges({ changes }: { changes: RosterChange[] }) {
   )
 }
 
-/** What a 調班 asks for, as its case shows it; the applicant is listed where the viewer may not be them. */
-export function SwapContent({ swap, applicant }: { swap: SwapCase["swap"]; applicant?: SwapCase["applicant"] }) {
+/** What a 調班 asks for, as its case shows it; the applicant is listed where the viewer may not be them, the staffing for managers. */
+export function SwapContent({ swap, applicant, staffing }: {
+  swap: SwapCase["swap"]
+  applicant?: SwapCase["applicant"]
+  staffing?: SwapCase["staffing"]
+}) {
   return (
     <dl className={look.facts}>
       {applicant && <div><dt>申請人</dt><dd>{personLabel({ employeeId: applicant.employeeId, name: applicant.name, unit: applicant.unit })}</dd></div>}
       <div><dt>調班日期</dt><dd>{dayLabel(swap.date)}</dd></div>
-      <div><dt>調班對象</dt><dd>{personLabel(swap.target)}</dd></div>
-      <div><dt>對象日期</dt><dd>{dayLabel(swap.targetDate)}</dd></div>
+      {swap.target && <div><dt>調班對象</dt><dd>{personLabel(swap.target)}</dd></div>}
+      <div><dt>{swap.target ? "對象日期" : "改到"}</dt><dd>{dayLabel(swap.targetDate)}</dd></div>
       <div><dt>班表變更</dt><dd>{swap.changes.length ? <RosterChanges changes={swap.changes} /> : "沒有"}</dd></div>
+      {staffing && <div><dt>上班人數</dt><dd><ul className={styles.changes}>
+        {staffing.map(({ date, before, after }) => <li key={date}>
+          {dayLabel(date)} <span>{before}</span>
+          <ArrowRight className={styles.changeArrow} size={16} aria-hidden="true" /><span className="sr-only">改為</span>
+          <strong>{after} 人</strong>
+        </li>)}
+      </ul></dd></div>}
       {swap.reason && <div><dt>調班說明</dt><dd>{swap.reason}</dd></div>}
     </dl>
   )
 }
 
-export type SwapPrevious = { caseId: string; date: string; target: SwapPerson; targetDate: string; reason: string | null }
+export type SwapPrevious = { caseId: string; date: string; target: SwapPerson | null; targetDate: string; reason: string | null }
 type Touchable = keyof SwapProblems
 
-/** The 調班 form: my work day, the colleague, their day, the changes the swap makes and the route it takes. */
-export function SwapForm({ today, workDays, route, prefillDate, previous, sending, setSending, onSent }: {
+/** The 調班 form: my work day, the colleague and their day or a day off of my own, the changes the swap makes and the route it takes. */
+export function SwapForm({ today, workDays, route, prefillDate, onOwnDay, previous, sending, setSending, onSent }: {
   today: string
   workDays: MyLeaves["workDays"]
   route: LeaveRoute | LeaveFailure
   /** The day 打卡紀錄 opened the page for, used when it is one of the work days. */
   prefillDate?: string
+  /** Told whether the shift moves to a day off of the applicant's own, which the dialog says it does. */
+  onOwnDay(own: boolean): void
   previous?: SwapPrevious
   sending: boolean
   setSending(value: boolean): void
   onSent(caseId: string, text: string): void
 }) {
   const identity = useRosterIdentity()
-  const [initial] = useState(() => ({
+  const [initial] = useState<{ date: string | null; target: SwapChoice | null; targetDate: string | null; reason: string }>(() => ({
     date: previous?.date ?? (workDays.some((entry) => entry.date === prefillDate) ? prefillDate! : null),
-    target: previous?.target ?? null,
+    target: previous ? previous.target ?? "own" : null,
     targetDate: previous?.targetDate ?? null,
     reason: previous?.reason ?? "",
   }))
   const [date, setDate] = useState<string | null>(initial.date)
-  const [target, setTarget] = useState<SwapPerson | null>(initial.target)
+  const [chosen, setChosen] = useState<SwapChoice | null>(initial.target)
   const [targetDate, setTargetDate] = useState<string | null>(initial.targetDate)
   const [reason, setReason] = useState(initial.reason)
   const [touched, setTouched] = useState<Partial<Record<Touchable, boolean>>>({})
@@ -195,26 +214,38 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
   const fields = useRef<HTMLDivElement>(null)
   const formError = useRef<HTMLParagraphElement>(null)
 
-  const dates = useLeaveRead<SwapDates>(date && target ? { action: "swapDates", date, targetId: target.employeeId } : null)
+  const people = useLeaveRead<{ people: SwapPerson[] }>(date ? { action: "swapPeople", date } : null)
+  const list = people.data?.people
+  // Someone who cannot take the new date is no longer a choice; with nobody to swap with, the only one is a day off of one's own.
+  const listed = chosen === null || chosen === "own" || !list || list.some((person) => person.employeeId === chosen.employeeId)
+  const target = (listed ? chosen : null) ?? (list?.length === 0 ? "own" : null)
+  const own = target === "own"
+  const withPerson = target && target !== "own" ? { targetId: target.employeeId } : {}
+  useEffect(() => onOwnDay(own), [own, onOwnDay])
+
+  const dates = useLeaveRead<SwapDates>(date && target ? { action: "swapDates", date, ...withPerson } : null)
   const offered = dates.data?.dates
-  // A day the colleague no longer offers for the chosen date and person is not a choice.
+  // A day no longer offered for the chosen date and person is not a choice.
   const pairDate = targetDate && offered?.some((entry) => entry.date === targetDate) ? targetDate : null
   const quote = useLeaveRead<SwapQuote>(date && target && pairDate
-    ? { action: "swapQuote", date, targetId: target.employeeId, targetDate: pairDate } : null)
-  const problems = swapProblems({ date, targetId: target?.employeeId ?? null, targetDate: pairDate, reason }, today)
+    ? { action: "swapQuote", date, ...withPerson, targetDate: pairDate } : null)
+  const problems = swapProblems({ date, targetId: own ? "own" : withPerson.targetId ?? null, targetDate: pairDate, reason }, today)
   const shown = (field: Touchable) => (attempted || touched[field]) ? problems[field] : undefined
   const blocked = quote.data?.problem ?? undefined
-  const dirty = date !== initial.date || target?.employeeId !== initial.target?.employeeId || targetDate !== initial.targetDate
+  const dirty = date !== initial.date || choiceId(chosen) !== choiceId(initial.target) || targetDate !== initial.targetDate
     || reason !== initial.reason
   const mine = workDays.map((entry) => ({ value: entry.date, label: `${dayLabel(entry.date)} ${dayLabelText(entry.day, entry.date)}` }))
   const theirs = (offered ?? []).map((entry) => ({
     value: entry.date,
     label: `${dayLabel(entry.date)} ${dayLabelText(entry.day, entry.date)}${entry.date === date ? "（同日互換）" : ""}`,
   }))
-  let theirsPlaceholder = "請選擇對象的日期"
+  let theirsPlaceholder = own ? "請選擇自己的休假日" : "請選擇對象的日期"
   if (!date || !target) theirsPlaceholder = "請先選擇調班日期與對象"
-  else if (dates.loading) theirsPlaceholder = "正在查詢對象的班表…"
-  else if (offered && offered.length === 0) theirsPlaceholder = `${target.name} 沒有可以交換的日子`
+  else if (dates.loading) theirsPlaceholder = own ? "正在查詢休假日…" : "正在查詢對象的班表…"
+  else if (offered && offered.length === 0) {
+    theirsPlaceholder = target === "own" ? "已生效班表上沒有可改的休假日" : `${target.name} 沒有可以交換的日子`
+  }
+  const quoteTitle = own ? "調整後的班表" : "交換後的班表"
 
   function touch(field: Touchable) {
     setTouched((now) => ({ ...now, [field]: true }))
@@ -242,17 +273,18 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
       focusFirstProblem()
       return
     }
-    if (!quote.data) return showError(quote.error ?? "正在確認交換後的班表，請稍候再送出。")
+    if (!quote.data) return showError(quote.error ?? `正在確認${quoteTitle}，請稍候再送出。`)
     if (quote.data.problem) return showError(quote.data.problem)
     const note = trimLeaveText(reason)
     setSending(true)
     const result = await postLeave<{ caseId: string }>({
-      action: "swapSubmit", date, targetId: target.employeeId, targetDate: pairDate,
+      action: "swapSubmit", date, ...withPerson, targetDate: pairDate,
       ...(note && { reason: note }), ...(previous && { previousCaseId: previous.caseId }),
     }, identity)
     setSending(false)
     if ("error" in result || !result.caseId) return showError("error" in result ? result.error : leaveUnavailable)
-    onSent(result.caseId, `${dayLabel(date)}與 ${target.name} ${dayLabel(pairDate)}的調班已送出，等 ${target.name} 同意後再由主管簽核。`
+    onSent(result.caseId, (target === "own" ? `${dayLabel(date)}的班改到 ${dayLabel(pairDate)}的申請已送出，由主管簽核。`
+      : `${dayLabel(date)}與 ${target.name} ${dayLabel(pairDate)}的調班已送出，等 ${target.name} 同意後再由主管簽核。`)
       + "可在「我的申請」查看進度。")
   }
 
@@ -266,19 +298,25 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
             setDate(next)
             touch("date")
           }} />
-        <PersonPicker date={date} value={target} invalid={shown("target")} onChange={(person) => {
-          setTarget(person)
-          if (person) touch("target")
-        }} />
-        <DaySelect name="targetDate" label="對象日期" items={theirs} value={pairDate} problem={shown("targetDate")}
+        <PersonPicker date={date} people={list} loading={people.loading} error={people.error} value={target} invalid={shown("target")}
+          onChange={(choice) => {
+            setChosen(choice)
+            // The same date means another thing once the shift no longer goes to a colleague, or does again.
+            if ((choice === "own") !== own) {
+              setTargetDate(null)
+              setTouched((now) => ({ ...now, targetDate: false }))
+            }
+            if (choice) touch("target")
+          }} />
+        <DaySelect name="targetDate" label={own ? "改到哪一天" : "對象日期"} items={theirs} value={pairDate} problem={shown("targetDate")}
           placeholder={theirsPlaceholder} onChange={(next) => {
             setTargetDate(next)
             touch("targetDate")
           }} />
         {dates.error && <p className={look.warning}>{dates.error}</p>}
         {pairDate && <div className={styles.quote} role="status" aria-live="polite">
-          <strong className={panel.label}>交換後的班表</strong>
-          {quote.loading && <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在確認交換後的班表…</p>}
+          <strong className={panel.label}>{quoteTitle}</strong>
+          {quote.loading && <p className={styles.quoteWait}><LoaderCircle className={styles.spin} size={16} aria-hidden="true" />正在確認{quoteTitle}…</p>}
           {quote.error && <p className={look.warning}>{quote.error}</p>}
           {quote.data && <RosterChanges changes={quote.data.changes} />}
           {blocked && <p className={look.warning}>{blocked}</p>}
@@ -294,7 +332,7 @@ export function SwapForm({ today, workDays, route, prefillDate, previous, sendin
             }} />
           {shown("reason") && <FieldError match className={shared.error}><CircleAlert size={16} aria-hidden="true" />{shown("reason")}</FieldError>}
         </Field>
-        <RoutePreview route={target && !("error" in route) ? withConfirmSteps(route, [target]) : route} />
+        <RoutePreview route={target && target !== "own" && !("error" in route) ? withConfirmSteps(route, [target]) : route} />
       </div>
       <div className={shared.formActions}>
         <DialogClose render={<Button focusableWhenDisabled />} className={buttons.basic} data-tone="neutral" disabled={sending}>

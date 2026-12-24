@@ -5,7 +5,7 @@ import {
   formatLeaveHours, leaveAmountLabel, leavePeriodLabel, leaveStatusLabels, leaveStatusTones, leaveTypeLabels, type LeaveCard, type LeaveCase,
 } from "../lib/leave-request"
 import { approvalRoleLabel } from "../lib/roster-approval"
-import { monthHoursRow, monthHoursText, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
+import { monthHoursRow, monthHoursText, swapTitle, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
 import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList, type ApprovalBadge } from "./approval-card-list"
 import { CancelContent } from "./leave-cancellation"
@@ -29,7 +29,9 @@ const descriptions = {
   },
   swap: {
     approve: "核准本關後送到下一關；所有必要簽核完成時兩人的班互換，產生新的生效班表。",
-    return: "退回後，申請人可以修改後重新送出，對象同仁需要再確認一次。",
+    returnSwap: "退回後，申請人可以修改後重新送出，對象同仁需要再確認一次。",
+    approveOwn: "核准本關後送到下一關；所有必要簽核完成時，班改到新的日期，產生新的生效班表。",
+    return: "退回後，申請人可以修改後重新送出。",
     reject: "駁回後案件結束並保留紀錄，申請人可以另提新申請。",
   },
   cancel: {
@@ -54,7 +56,7 @@ export function LeaveApprovals({ inbox }: { inbox: LeaveInbox }) {
 
 /** What a card asks for: both days of a 調班, the leave, or the leave a 銷假 gives back and what is left of it. */
 function cardText(card: InboxCard) {
-  if (card.kind === "swap") return `調班 ${dayLabel(card.date)} ↔ ${card.target} ${dayLabel(card.targetDate)}`
+  if (card.kind === "swap") return swapTitle(card)
   const { before, after } = card.kind === "cancel" ? cancelPeriods(card) : { before: leavePeriodLabel(card), after: "" }
   return `${leaveTypeLabels[card.type]} ${leaveAmountLabel(card)} · ${before}${after && ` → ${after}`}`
     + (card.substitute ? ` · 代班：${card.substitute}` : "")
@@ -85,9 +87,12 @@ function reviewOf(detail: LeaveCase | SwapCase | CancelCase) {
   const { name } = detail.applicant
   if (detail.type === "shift_swap") {
     const { swap } = detail
-    return { text: descriptions.swap, approveText: descriptions.swap.approve, noun: "調班簽核", title: "調班申請",
-      subject: `${name} ${dayLabel(swap.date)} 與 ${swap.target.name} ${dayLabel(swap.targetDate)}的調班`,
-      content: <SwapContent swap={swap} /> }
+    const { returnSwap, approveOwn, ...text } = descriptions.swap
+    const content = <SwapContent swap={swap} staffing={detail.staffing} />
+    if (!swap.target) return { text, approveText: approveOwn, noun: "調班簽核", title: "調班申請",
+      subject: `${name} ${dayLabel(swap.date)}改到 ${dayLabel(swap.targetDate)}的調班`, content }
+    return { text: { ...text, return: returnSwap }, approveText: text.approve, noun: "調班簽核", title: "調班申請",
+      subject: `${name} ${dayLabel(swap.date)} 與 ${swap.target.name} ${dayLabel(swap.targetDate)}的調班`, content }
   }
   if (detail.type === "leave_cancel") {
     const { cancel } = detail

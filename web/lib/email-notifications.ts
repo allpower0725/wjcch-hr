@@ -155,7 +155,9 @@ function factsOf(item: EmailItem): string[] {
     }
     case "shift_swap":
     case "swap_confirm":
-      return [`${rosterDateLabel(text(details.date))}${item.applicant ?? ""} ↔ ${rosterDateLabel(text(details.targetDate))}${text(details.target)}`]
+      // Without a colleague the shift moves to a day off of the applicant's own.
+      return [`${rosterDateLabel(text(details.date))}${item.applicant ?? ""} ${text(details.target) ? "↔" : "→"} ${
+        rosterDateLabel(text(details.targetDate))}${text(details.target)}`]
     case "profile_change":
       return [`申請修改：${profileSectionLabels[details.section as ProfileSection] ?? "個人資料"}`]
     case "roster_approve": {
