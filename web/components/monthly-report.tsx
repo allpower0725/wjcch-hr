@@ -7,11 +7,13 @@ import gsap from "gsap"
 import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { ChevronRight, Download, X } from "lucide-react"
 import { monthLabel } from "../lib/attendance"
 import { leaveTypeLabels } from "../lib/leave-request"
 import { codeCount, orderGroups, reportQuery, reportTotals, restOf, serviceNote, shiftColumns, shiftTotal, timeRanges, unrosteredNote,
-  type MonthlyReport, type PersonShift, type ReportGroup, type ReportPerson, type UnrosteredPerson } from "../lib/monthly-report"
+  type MonthlyReport, type PersonShift, type ReportGroup, type ReportPerson,
+  type ShiftColumn, type UnrosteredPerson } from "../lib/monthly-report"
 import type { MinuteRange } from "../lib/roster-calendar"
 import { shiftTone } from "../lib/roster-view"
 import { EmptyDayArt } from "./calendar-art"
@@ -27,10 +29,12 @@ import maintenance from "./employee-maintenance.module.css"
 import draft from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import shared from "./line-binding-admin.module.css"
+import tip from "./tip.module.css"
 import styles from "./monthly-report.module.css"
 
 gsap.registerPlugin(useGSAP)
 
+type RestColumns = ReturnType<typeof restOf>
 type Opened = { person: ReportPerson; unit: string }
 
 /** 月報與月結: how many of each shift everyone has in a month, a table for each unit with the codes over their times. */
@@ -38,6 +42,8 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
   const { today, month, unitId, units, firstMonth, lastMonth, unrostered } = report
   const groups = useMemo(() => orderGroups(report), [report])
   const totals = useMemo(() => reportTotals(groups), [groups])
+  // Every table on the page has the same ones, so they line up from unit to unit.
+  const rest = useMemo(() => restOf(groups.flatMap((group) => group.people)), [groups])
   const router = useRouter()
   const [navigating, startNavigation] = useTransition()
   const [downloading, setDownloading] = useState(false)
@@ -144,7 +150,7 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
         </div>
       )}
       {groups.map((group) => (
-        <UnitTable key={group.unitId} group={group} openPerson={(person, from) => {
+        <UnitTable key={group.unitId} group={group} rest={rest} openPerson={(person, from) => {
           invoker.current = from
           setOpened({ person, unit: group.unit })
           setOpen(true)
@@ -172,11 +178,31 @@ function Times({ times }: { times: MinuteRange[] }) {
   ))
 }
 
+/** A code over its column. Its times, and how many shifts had each, show while the pointer rests on it, or once pressed. */
+function CodeTimes({ column: { code, times } }: { column: ShiftColumn }) {
+  return (
+    <Popover openOnHover delay={150} closeDelay={120}>
+      <PopoverTrigger className={styles.code}>
+        <ShiftChip tone={chipTone(code, times[0].ranges)}>{code}</ShiftChip><span className="sr-only">，查看時段</span>
+      </PopoverTrigger>
+      <PopoverContent className={`${tip.tip} ${tip.popup} ${styles.codeTimes}`} side="top" sideOffset={8} collisionPadding={12}>
+        <PopoverTitle className="sr-only">{code} 的時段</PopoverTitle>
+        <ul>
+          {times.map(({ ranges, count }) => (
+            <li key={timeRanges(ranges).join()}>
+              <span><Times times={ranges} /></span>{times.length > 1 && <strong>{count} 班</strong>}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /** A unit's month: a table where it fits, and a card for each person, listing only what they have, where it does not. */
-function UnitTable({ group, openPerson }: { group: ReportGroup; openPerson(person: ReportPerson, from: HTMLElement): void }) {
+function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: RestColumns; openPerson(person: ReportPerson, from: HTMLElement): void }) {
   const { unitId, unit, people } = group
   const columns = shiftColumns(people)
-  const rest = restOf(people)
   const title = `report-unit-${unitId}`
   const sum = (count: (person: ReportPerson) => number) => people.reduce((all, person) => all + count(person), 0)
   return (
@@ -190,17 +216,7 @@ function UnitTable({ group, openPerson }: { group: ReportGroup; openPerson(perso
           <thead>
             <tr>
               <th scope="col" className={styles.nameColumn}>姓名</th>
-              {columns.map(({ code, times }) => (
-                <th key={code} scope="col">
-                  <ShiftChip tone={chipTone(code, times[0].ranges)}>{code}</ShiftChip>
-                  {times.map(({ ranges, count }) => (
-                    <span key={timeRanges(ranges).join()} className={styles.columnTimes}>
-                      {timeRanges(ranges).map((part) => <span key={part}>{part}</span>)}
-                      {times.length > 1 && <span className={styles.variant}>{count} 班</span>}
-                    </span>
-                  ))}
-                </th>
-              ))}
+              {columns.map((column) => <th key={column.code} scope="col"><CodeTimes column={column} /></th>)}
               <th scope="col" className={styles.total}>合計</th>
               {rest.map(([kind, label]) => <th key={kind} scope="col" className={styles.rest}>{label}</th>)}
             </tr>
