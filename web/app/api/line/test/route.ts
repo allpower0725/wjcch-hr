@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server"
-import { beginVerifiedLineBinding, bindingError, lineCookieOptions, lineResult as result } from "../../../../lib/line-binding-response"
+import { beginVerifiedLineBinding, bindingError, dropIdentitySwitch, lineCookieOptions, lineResult as result } from "../../../../lib/line-binding-response"
 import {
   confirmLineTest, endLineTest, isLinePilot, lineCookieNames, lineWebTokenHash,
   lineTestMode, matchLineTest, newLineWebToken,
@@ -7,6 +7,7 @@ import {
 import { localLineTestSubject } from "../../../../lib/line-test-scenarios"
 import { safeReturnPath, sessionSeconds } from "../../../../lib/prototype-auth"
 import { isRosterMode, rosterSwitchCookie, rosterSwitchRequest } from "../../../../lib/roster-db"
+import { cookieLife, isSharedComputer } from "../../../../lib/sign-in-device"
 
 function validDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/.test(value)) return false
@@ -60,7 +61,8 @@ export async function POST(request: NextRequest) {
 
         const response = result({ destination })
         response.cookies.set(names.binding, "", { ...cookieOptions, maxAge: 0 })
-        response.cookies.set(names.session, token.value, { ...cookieOptions, maxAge: sessionSeconds })
+        response.cookies.set(names.session, token.value, { ...cookieOptions, ...cookieLife(request.headers, { maxAge: sessionSeconds }) })
+        dropIdentitySwitch(request, response, mode)
         return response
       }
       case "cancel":
@@ -71,10 +73,12 @@ export async function POST(request: NextRequest) {
         if (input.action === "logout") {
           if (isRosterMode(mode) && request.cookies.has(rosterSwitchCookie(mode))) {
             await rosterSwitchRequest(mode, { action: "stop" }, undefined, true).catch(() => undefined)
-            response.cookies.set(rosterSwitchCookie(mode), "", { ...cookieOptions, maxAge: 0 })
+            dropIdentitySwitch(request, response, mode)
           }
           await endLineTest(mode, loginHash)
           response.cookies.set(names.session, "", { ...cookieOptions, maxAge: 0 })
+          // Leaves nothing of this person in a shared browser. "cache" is left out: pages are never stored, and it is slow.
+          if (isSharedComputer(request.headers)) response.headers.set("Clear-Site-Data", '"cookies", "storage"')
         }
         return response
       }

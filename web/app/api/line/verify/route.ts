@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { beginVerifiedLineBinding, bindingError } from "../../../../lib/line-binding-response"
+import { isLineUserId, verifyLineIdToken } from "../../../../lib/line-id-token"
 import { linePicture } from "../../../../lib/line-picture"
 import { lineTestMode } from "../../../../lib/line-test-db"
 import { localLineTunnelOrigin } from "../../../../lib/prototype-host"
 
-const lineVerifier = "https://api.line.me/oauth2/v2.1/verify"
 const tokenPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 
 function result(verified: boolean, status: number) {
@@ -34,34 +34,14 @@ export async function POST(request: NextRequest) {
     return result(false, 400)
   }
 
+  const claims = await verifyLineIdToken(token, channelId)
+  if (typeof claims === "number") return result(false, claims)
+  if (!verifiedMode) return result(true, 200)
+  if (!isLineUserId(claims.sub)) return result(false, 401)
+  const returnTo = body && typeof body === "object" && "returnTo" in body ? body.returnTo : undefined
   try {
-    const response = await fetch(lineVerifier, {
-      method: "POST",
-      body: new URLSearchParams({ id_token: token, client_id: channelId }),
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(6000),
-    })
-
-    if (response.status === 400 || response.status === 401) return result(false, 401)
-    if (!response.ok) return result(false, 502)
-
-    const claims = await response.json()
-    const verified = claims?.iss === "https://access.line.me"
-      && claims.aud === channelId
-      && typeof claims.sub === "string" && !!claims.sub
-      && typeof claims.exp === "number" && claims.exp > Date.now() / 1000
-
-    if (!verified) return result(false, 401)
-    if (!verifiedMode) return result(true, 200)
-    if (!/^U[0-9a-fA-F]{32}$/.test(claims.sub)) return result(false, 401)
-    const returnTo = body && typeof body === "object" && "returnTo" in body ? body.returnTo : undefined
-    try {
-      return await beginVerifiedLineBinding(request, verifiedMode, claims.sub, returnTo, linePicture(claims.picture))
-    } catch {
-      return bindingError(undefined)
-    }
+    return await beginVerifiedLineBinding(request, verifiedMode, claims.sub, returnTo, linePicture(claims.picture))
   } catch {
-    return result(false, 502)
+    return bindingError(undefined)
   }
 }

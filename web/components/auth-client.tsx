@@ -8,6 +8,7 @@ import { useGSAP } from "@gsap/react"
 import { bindingFailureLimit, bindingMinutes } from "../lib/binding-policy"
 import { lineTestScenarios, lineTunnelTestScenarios } from "../lib/line-test-scenarios"
 import { LoadingFeedback } from "./loading-state"
+import { announceSignOut, SessionWatch } from "./session-watch"
 
 gsap.registerPlugin(useGSAP)
 
@@ -275,20 +276,25 @@ export function LineBinding({ scenario, returnTo, database = false, verifiedAtte
   )
 }
 
-export function LogoutButton({ database = false }: { database?: boolean }) {
+/** 登出, and what ends a sign-in by itself. */
+export function LogoutButton({ database = false, employeeNo }: { database?: boolean; employeeNo: string }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
+
+  async function signOut() {
+    const { destination } = await requestAuth({ action: "logout" }, database ? databaseEndpoint : prototypeEndpoint)
+    if (!destination) throw new Error("Sign-out was refused")
+    announceSignOut()
+    window.location.assign(destination)
+  }
 
   async function logout() {
     if (pending) return
     setPending(true)
     setError(false)
     try {
-      const { destination } = await requestAuth({ action: "logout" }, database ? databaseEndpoint : prototypeEndpoint)
-      if (destination) {
-        window.location.assign(destination)
-        return
-      }
+      await signOut()
+      return
     } catch {
       // Keep the user on the current page so they can retry.
     }
@@ -303,6 +309,7 @@ export function LogoutButton({ database = false }: { database?: boolean }) {
         <LogOut size={17} aria-hidden="true" /><span className="logout-text">{pending ? "登出中…" : "登出"}</span>
       </Button>
       {error && <span className="logout-error" role="alert">登出失敗，請重試。</span>}
+      {database && <SessionWatch employeeNo={employeeNo} onSignOut={signOut} />}
     </div>
   )
 }

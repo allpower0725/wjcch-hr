@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import type { ProgressCard } from "../lib/approval-progress"
 import { parseHomeAttention, type HomeAttention } from "../lib/home-attention"
+import { backgroundHeader } from "../lib/session-policy"
 
 /** The least time between two reads, so switching back and forth between apps does not ask again each time. */
 const refreshGap = 30_000
@@ -25,7 +26,7 @@ export function HomeAttentionProvider({ enabled, children }: { enabled: boolean;
       last = Date.now()
       request?.abort()
       request = new AbortController()
-      fetch("/api/home-attention", { credentials: "same-origin", cache: "no-store", signal: request.signal })
+      fetch("/api/home-attention", { credentials: "same-origin", cache: "no-store", headers: backgroundHeader, signal: request.signal })
         .then((response) => (response.ok ? response.json() : undefined))
         .then((body: unknown) => {
           if (body !== undefined) setAttention(parseHomeAttention(body))

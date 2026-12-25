@@ -6,7 +6,7 @@ import { cache } from "react"
 import { cookies } from "next/headers"
 import { Pool } from "pg"
 import { queryCloudPilot } from "./cloud-pilot-db"
-import { lineCookieNames, lineWebTokenHash, type LineTestMode } from "./line-test-db"
+import { lineWebTokenHash, signedInHash, type LineTestMode } from "./line-test-db"
 import { rosterWorkspaceQuery } from "./roster-queries"
 import type { IdentitySwitch, IdentitySwitchView } from "./admin-identity"
 import { approvalCaseId, type ApprovalFailure } from "./roster-approval"
@@ -38,9 +38,7 @@ export function canUseRosterDrafts(mode: LineTestMode | undefined): mode is Rost
   return isRosterDraftMode(mode) || (mode === "cloud-pilot" && process.env.HR_ROSTER_CLOUD_DRAFTS === "1")
 }
 
-export async function rosterSessionHash(mode: RosterMode) {
-  return lineWebTokenHash((await cookies()).get(lineCookieNames(mode).session)?.value)
-}
+export const rosterSessionHash = (mode: RosterMode) => signedInHash(mode)
 
 export const rosterSwitchCookie = (mode: RosterMode) => mode === "local" ? "hr_roster_identity_switch" : "__Host-hr_roster_identity_switch"
 

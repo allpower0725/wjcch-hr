@@ -3,6 +3,7 @@ import type { IdentitySwitch } from "../../../../lib/admin-identity"
 import { lineCookieOptions } from "../../../../lib/line-binding-response"
 import { lineTestMode, newLineWebToken } from "../../../../lib/line-test-db"
 import { canUseRosterDrafts, rosterSwitchCookie, rosterSwitchRequest } from "../../../../lib/roster-db"
+import { cookieLife } from "../../../../lib/sign-in-device"
 
 export async function POST(request: NextRequest) {
   const mode = lineTestMode(request.headers)
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
     const result = await rosterSwitchRequest<IdentitySwitch>(mode, { action: "start", employeeId }, token.hash, true)
     if ("error" in result) return NextResponse.json({ error: result.error }, { status: result.status, headers })
     const response = NextResponse.json({ started: true }, { headers })
-    response.cookies.set(cookie, token.value, { ...options, expires: new Date(result.expiresAt) })
+    response.cookies.set(cookie, token.value, { ...options, ...cookieLife(request.headers, { expires: new Date(result.expiresAt) }) })
     return response
   } catch {
     return NextResponse.json({ error: "暫時無法切換驗收身分。" }, { status: 503, headers })

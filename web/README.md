@@ -100,6 +100,10 @@ Vercel 專案 `web` 以 `web/` 為建置目錄。[LIFF 入口](https://web-three
 
 Vercel 專案的 Production 環境設定 `HR_LINE_PILOT_HOST`、`LINE_LIFF_ID` 和 `LINE_LOGIN_CHANNEL_ID`，並將 `HR_LINE_PILOT_DATABASE_URL` 和 `HR_LINE_PILOT_DATABASE_CA` 設為伺服器端設定。資料庫 URL 使用正式 Supabase 的交易連線池以及專用角色 `hr_web_pilot`，憑證驗證保持啟用。網頁與 LINE 都使用相同域名和短效登入 Cookie。Preview 部署與其他主機名稱不會啟用正式名冊。
 
+電腦瀏覽器改走 LINE 網頁登入：`/api/line/login` 轉到 LINE，LINE 驗證後回到 `/api/line/callback`。Production 另需設定敏感環境變數 `LINE_LOGIN_CHANNEL_SECRET`（LINE Developers 該頻道的 Channel secret），並在同一頻道 LINE Login 分頁的 Callback URL 登錄 `https://<正式網域>/api/line/callback`。缺少 Channel secret 時，電腦登入頁會顯示「電腦登入尚未完成設定」。更換 Channel secret 或網域時，兩邊要一起更新並重新部署。手機與 LINE 內開啟仍使用 LIFF。
+
+閒置登出由資料庫的 `hr.line_login_identity` 判斷。`signedInHash`（`web/lib/line-test-db.ts`）在每個請求第一次查詢登入時更新聯繫時間，帶 `X-HR-Background: 1` 的請求除外。`SessionWatch`（`web/components/session-watch.tsx`）負責提醒、清畫面與分頁同步，以 `GET /api/session` 查詢剩餘時間，以 `POST /api/session` 繼續使用。
+
 先在隔離庫驗證並套用 `open_line_employee_enrollment` migration，再部署 Vercel 網頁。Vercel 專用角色 `hr_web_pilot` 僅可執行獲授權的函式。若需回復單人驗收，回復上一版 Vercel 部署和原本的 `HR_LINE_PILOT_SUBJECT_SHA256` 設定，並從維護備份還原登入與名冊函式。若 LINE Login 頻道已發布，應從應用程式控制存取。
 
 「身分切換」需先套用 `add_admin_identity_switch` migration，再更新網頁部署。每次操作以原 LINE 登入工作階段、管理者授權和驗收對象核對權限。正式案件或班表版本可從 `hr.admin_identity_switch_action` 依月份、單位及案件編號追查。回復時先停用新版入口並結束作用中的切換，保留稽核資料供核對。

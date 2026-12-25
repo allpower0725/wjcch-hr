@@ -292,6 +292,10 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 ## 月報與月結
 
+`20261231090000_add_login_idle_timeout` migration 讓登入在 30 分鐘沒有聯繫後失效。`hr.line_login_session` 新增 `last_contact_at`，既有登入從套用時起算；`hr.line_login_identity` 加上閒置條件，所有功能與身分切換一併生效；新增 `hr.login_contact`（更新聯繫時間）與 `hr.login_time_left`（查詢剩餘秒數，不更新），只授權 `hr_web_pilot`。不新增資料表、索引、檢視表或觸發器。
+
+資料庫測試在 `database/tests/test_login_idle_timeout.py`，使用合成資料。先套用資料庫，並在 30 分鐘內部署網頁：舊網頁不會更新聯繫時間，使用中的同仁會在 30 分鐘後被登出。回復時先切回舊網頁，再以 `psql -1` 執行 `database/tools/rollback-login-idle-timeout.sql`。
+
 `20261230090000_add_monthly_report` migration 提供每月班別統計。只新增一筆功能設定與兩個唯讀函式，不新增資料表、欄位、索引、限制條件、檢視表或觸發器，也不修改既有資料。計算規則見[開發需求](../docs/development-requirements.md#36-每月報表與異常管理)。
 
 - `hr.access_feature`：新增功能 `monthly_report`，預設開放院級與系統管理者，可個別指定。

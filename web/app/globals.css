@@ -112,6 +112,7 @@ p { text-wrap: pretty; }
   letter-spacing: 0.025em;
 }
 .entry-description { max-width: 29ch; margin-top: 18px; color: var(--muted); font-size: clamp(1rem, 1.38vw, 1.18rem); }
+.signed-out:not(:empty) { margin-top: 24px; }
 .entry-actions { margin-top: 32px; }
 .entry-actions .button { width: fit-content; padding-inline: 18px; }
 .entry-actions .form-note { margin-top: 12px; }

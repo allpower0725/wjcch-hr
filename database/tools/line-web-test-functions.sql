@@ -124,6 +124,6 @@ REVOKE ALL ON FUNCTION hr.line_web_test_begin(text, bytea), hr.line_web_test_mat
 FROM PUBLIC, hr_collector;
 GRANT EXECUTE ON FUNCTION hr.line_web_test_begin(text, bytea), hr.line_web_test_match(bytea, text, date),
   hr.line_web_test_confirm(bytea, bytea), hr.line_web_test_identity(bytea), hr.line_web_test_end(bytea),
-  hr.line_web_test_picture(bytea, text)
+  hr.line_web_test_picture(bytea, text), hr.login_contact(bytea), hr.login_time_left(bytea)
 TO hr_line_web_test;
 RESET ROLE;

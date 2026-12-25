@@ -3,12 +3,13 @@ import "server-only"
 import { createHash, randomBytes } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { Pool, type QueryResultRow } from "pg"
 import { cloudPilotEnabled, queryCloudPilot } from "./cloud-pilot-db"
 import { linePilotQueries } from "./line-pilot-queries"
 import type { Role } from "./features"
 import { isLocalPrototypeHost, localLineTunnelOrigin } from "./prototype-host"
+import { isBackgroundRequest, type SessionTimeLeft } from "./session-policy"
 
 export type LineTestMode = "local" | "tunnel" | "cloud" | "pilot" | "cloud-pilot"
 
@@ -103,6 +104,36 @@ export function lineWebTokenHash(value: string | undefined) {
   return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? createHash("sha256").update(value).digest() : undefined
 }
 
+const contacts = new WeakMap<object, Promise<unknown>>()
+
+/**
+ * The hash of the sign-in this request came with. Unless the page sent the request on its own, the first call records that
+ * the person contacted the server, which is what 閒置登出 counts from; every page and API route asks here first.
+ */
+export async function signedInHash(mode: LineTestMode) {
+  const jar = await cookies()
+  const hash = lineWebTokenHash(jar.get(lineCookieNames(mode).session)?.value)
+  // The older cloud test database has no idle time.
+  if (!hash || mode === "cloud" || isBackgroundRequest(await headers())) return hash
+  let contact = contacts.get(jar)
+  if (!contact) {
+    const sql = "SELECT hr.login_contact($1)"
+    contact = mode === "cloud-pilot" ? queryCloudPilot(sql, [hash]) : query(mode, sql, [hash])
+    contacts.set(jar, contact)
+  }
+  // Not recorded: the sign-in may end early, but the request itself still goes by whether the sign-in is current.
+  await contact.catch(() => { console.error("Sign-in contact was not recorded") })
+  return hash
+}
+
+/** How long the sign-in has left, or undefined when it is over. */
+export async function sessionTimeLeft(mode: Exclude<LineTestMode, "cloud">): Promise<SessionTimeLeft | undefined> {
+  const hash = await signedInHash(mode)
+  if (!hash) return
+  const sql = `SELECT employee_no AS "employeeNo", idle_seconds AS idle, session_seconds AS session FROM hr.login_time_left($1)`
+  return mode === "cloud-pilot" ? queryCloudPilot<SessionTimeLeft>(sql, [hash]) : query<SessionTimeLeft>(mode, sql, [hash])
+}
+
 export async function openLineTest(mode: LineTestMode, subject: string, hash: Buffer) {
   if (mode === "cloud-pilot") {
     return await queryCloudPilot<BindingRow>("SELECT * FROM hr.line_web_pilot_begin($1, $2)", [subject, hash])
@@ -155,7 +186,7 @@ export async function endLineTest(mode: LineTestMode, hash: Buffer | undefined) 
 }
 
 export async function currentLineTestIdentity(mode: LineTestMode) {
-  const hash = lineWebTokenHash((await cookies()).get(lineCookieNames(mode).session)?.value)
+  const hash = await signedInHash(mode)
   if (!hash) return
   const employee = mode === "cloud-pilot" ? await queryCloudPilot<IdentityRow>(
     "SELECT i.*, hr.line_web_pilot_staff_role($1) AS staff_role FROM hr.line_web_pilot_identity($1) AS i", [hash],

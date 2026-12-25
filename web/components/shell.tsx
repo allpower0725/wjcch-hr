@@ -76,7 +76,7 @@ export function AppShell({ children, employee, hosted = false, database = false,
           {employee && <div className="header-actions">
             <LineAccount />
             <AccountInfo employee={employee} />
-            <LogoutButton database={database} />
+            <LogoutButton database={database} employeeNo={employee.employeeNo} />
           </div>}
         </div>
       </header>

@@ -7,6 +7,7 @@ import { HomeAnnouncementBoard } from "./home-announcements"
 import { HomeScene } from "./home-scene"
 import { HomeServices } from "./home-services"
 import { PortalLink } from "./loading-state"
+import { SignedOutNotice } from "./session-watch"
 import { AppShell, type PortalEmployee } from "./shell"
 import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, overtimeFeature, profileFeature,
   emailLogFeature, monthlyReportFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, unitAttendanceFeature, type Feature } from "../lib/features"
@@ -54,6 +55,7 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
               {feature ? "使用已綁定的 LINE 身分開啟「" + feature.title + "」。" : "使用 LINE 帳號登入人資工作台，使用院內班表服務。"}
             </p>
           </div>
+          <SignedOutNotice />
           <div className="entry-actions" data-reveal>
             <PortalLink className="button primary" href={lineEntry}>
               <MessageCircle size={20} aria-hidden="true" /> {hosted ? "使用 LINE 驗證" : "模擬從 LINE 進入"} <ArrowRight size={19} aria-hidden="true" />
