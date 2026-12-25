@@ -155,7 +155,7 @@ def test_inactive_approver_blocks_the_case(isolated_db):
     assert review(conn, org.chief, case, "approve", 1)["status"] == 403
     assert state(conn, case) == ("submitted", False)
     seen = view(conn, org.staff, case)
-    assert seen["blockReason"] == "目前關卡的簽核人已失效，需由管理者處理。"
+    assert seen["blockReason"] == "簽核人已失效，請取回後重新送出。"
     assert view(conn, org.head, case)["canReview"] is False
 
 

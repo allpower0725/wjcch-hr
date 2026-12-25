@@ -10,7 +10,7 @@ import { Textarea } from "@ui-sdk/react/textarea"
 import { CalendarMinus, CalendarX2, CircleAlert, FilePen, LoaderCircle, Send, X } from "lucide-react"
 import { dayLabel } from "../lib/attendance"
 import {
-  cancelGaps, cancelPeriods, cancelWays, lastDayProblem, stayingShifts, type CancelBody, type CancelCase, type CancelQuote,
+  cancelGaps, cancelPeriods, cancelSince, cancelWays, lastDayProblem, stayingShifts, type CancelBody, type CancelCase, type CancelQuote,
   type CancelTarget,
 } from "../lib/leave-cancellation"
 import {
@@ -20,8 +20,9 @@ import {
 import { confirmationSummary, withConfirmSteps } from "../lib/shift-swap"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { Choice, LongDay, QuoteShift, WithdrawAction } from "./leave-requests"
+import { DropAction, OnlyDrop } from "./drop-request"
 import { LoadingFeedback, PortalLink } from "./loading-state"
-import { NextStep, ResultView, type Message } from "./message"
+import { NextStep, ResultView, type Fact, type Message } from "./message"
 import { RoutePreview } from "./punch-corrections"
 import { leaveUnavailable, postLeave, RosterChanges, SwapDecision, useLeaveRead } from "./shift-swaps"
 import { Notice } from "./notice"
@@ -51,7 +52,7 @@ function keptDate({ byDay, startsAt, endsAt, beforeShifts }: CancelBody) {
 
 /**
  * 申請銷假 on an approved leave, and what can be done with a 銷假 case: the applicant withdraws it before a manager acted
- * or changes and sends it again after a return; a 代班人 agrees to have their day put back, or declines.
+ * or changes and sends it again or cancels it after a return; a 代班人 agrees to have their day put back, or declines.
  */
 export function CancelActions({ detail, route, today }: {
   detail: LeaveCase | CancelCase
@@ -61,7 +62,11 @@ export function CancelActions({ detail, route, today }: {
   const router = useRouter()
   const [moving, startMove] = useTransition()
   const [notice, setNotice] = useState("")
+  const identity = useRosterIdentity()
   const { caseId } = detail
+  const refresh = () => startMove(() => router.refresh())
+  const facts: Fact[] = detail.type === "leave" ? [] : [["假別", detail.cancel.type && leaveTypeLabels[detail.cancel.type]],
+    ["原請假", cancelPeriods(detail.cancel).before], ["改為", cancelPeriods(detail.cancel).after]]
   const show = (id: string) => startMove(() => router.push(`/leave?case=${id}`))
   let dialog
   if (detail.type === "leave") {
@@ -78,10 +83,11 @@ export function CancelActions({ detail, route, today }: {
     <div className={look.actions}>
       <LoadingFeedback message={moving ? "正在開啟銷假申請…" : undefined} />
       <div className={styles.status} role="status">{notice && <Notice tone="done" text={notice} />}</div>
+      {detail.type === "leave_cancel" && detail.canDrop && !detail.canResubmit && <OnlyDrop />}
       {dialog}
-      {detail.type === "leave_cancel" && detail.canWithdraw &&
-        <WithdrawAction caseId={caseId} kind="cancel" facts={[["假別", detail.cancel.type && leaveTypeLabels[detail.cancel.type]],
-          ["原請假", cancelPeriods(detail.cancel).before], ["改為", cancelPeriods(detail.cancel).after]]} onDone={() => startMove(() => router.refresh())} />}
+      {detail.type === "leave_cancel" && detail.canWithdraw && <WithdrawAction caseId={caseId} kind="cancel" facts={facts} onDone={refresh} />}
+      {detail.type === "leave_cancel" && detail.canDrop && <DropAction noun="銷假申請" endpoint="/api/leave" facts={facts} kept="原請假照常有效"
+        onDone={refresh} post={() => postLeave<object>({ action: "leaveWithdraw", caseId, returned: true }, identity)} />}
       {detail.type === "leave_cancel" && detail.canConfirm && <SwapDecision caseId={caseId} kind="cancel"
         subject={confirmationSummary({ kind: "cancel", applicant: detail.applicant })} onDone={setNotice} />}
     </div>
@@ -95,7 +101,7 @@ function CancelDialog({ target, route, today, previous, onDone }: {
   previous?: Previous
   onDone(caseId: string): void
 }) {
-  const possible = cancelWays(target, today)
+  const possible = cancelWays(target, today, previous && cancelSince({ ...target, ...previous }))
   const first: Way = possible.early && (!possible.full || previous?.lastDate) ? "early" : "full"
   const [open, setOpen] = useState(false)
   const [way, setWay] = useState(first)
@@ -159,7 +165,9 @@ function CancelForm({ open, target, route, today, previous, way, first, setWay, 
 }) {
   const identity = useRosterIdentity()
   const { byDay } = target
-  const choices = byDay ? [] : stayingShifts(target.shifts, today)
+  // One sent again can go back to the day it began with.
+  const since = previous && cancelSince({ ...target, ...previous })
+  const choices = byDay ? [] : stayingShifts(target.shifts, today, since)
   const initial = {
     lastDate: byDay || choices.some((shift) => shift.date === previous?.lastDate) ? previous?.lastDate ?? null : null,
     reason: previous?.reason ?? "",
@@ -173,11 +181,12 @@ function CancelForm({ open, target, route, today, previous, way, first, setWay, 
   const formError = useRef<HTMLParagraphElement>(null)
 
   const early = way === "early"
-  const dateProblem = !early ? undefined : byDay ? lastDayProblem(lastDate, target, today) : lastDate ? undefined : "請選擇最後請假的班次。"
+  const dateProblem = !early ? undefined : byDay ? lastDayProblem(lastDate, target, today, since) : lastDate ? undefined : "請選擇最後請假的班次。"
   const reasonProblem = Array.from(trimLeaveText(reason)).length > leaveTextLimit ? `銷假說明最多 ${leaveTextLimit} 字。` : undefined
   const shownDate = attempted || touched.lastDate ? dateProblem : undefined
   const shownReason = attempted || touched.reason ? reasonProblem : undefined
-  const request = { cancelCaseId: target.caseId, ...(early && lastDate && { lastDate }) }
+  const request = { cancelCaseId: target.caseId, ...(early && lastDate && { lastDate }),
+    ...(previous && { previousCaseId: previous.caseId }) }
   const { data: quote, error: quoteError, loading } = useLeaveRead<CancelQuote>(!open || dateProblem ? null : { action: "leaveQuote", ...request })
   const dirty = way !== first || lastDate !== initial.lastDate || reason !== initial.reason
   const people = quote?.people ?? []
@@ -200,8 +209,7 @@ function CancelForm({ open, target, route, today, previous, way, first, setWay, 
     }
     const note = trimLeaveText(reason)
     setSending(true)
-    const result = await postLeave<{ caseId: string }>({ action: "leaveSubmit", ...request, ...(note && { reason: note }),
-      ...(previous && { previousCaseId: previous.caseId }) }, identity)
+    const result = await postLeave<{ caseId: string }>({ action: "leaveSubmit", ...request, ...(note && { reason: note }) }, identity)
     setSending(false)
     if ("error" in result || !result.caseId) {
       setError("error" in result ? result.error : leaveUnavailable)

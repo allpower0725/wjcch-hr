@@ -28,6 +28,7 @@ import type { ApprovalStep } from "../lib/roster-approval"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { DropAction } from "./drop-request"
 import { ConfirmHead, NextStep, ResultView, type Fact, type Message } from "./message"
 import { PeriodNav } from "./period-nav"
 import { Notice } from "./notice"
@@ -511,7 +512,7 @@ export function OvertimeCorrectionContent({ correction }: { correction: Overtime
   )
 }
 
-/** The applicant's actions on a correction: withdraw it before anyone acted, or change and send again after a return. */
+/** The applicant's actions on a correction: withdraw it before anyone acted, or change and send again, or cancel, after a return. */
 export function CorrectionCaseActions({ detail, current, route, resubmitBlock }: {
   detail: CorrectionCase | OvertimeCorrectionCase
   current?: CorrectionShift
@@ -520,7 +521,8 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
 }) {
   const router = useRouter()
   const [moving, startMove] = useTransition()
-  if (!detail.canWithdraw && !detail.canResubmit) return null
+  const identity = useRosterIdentity()
+  if (!detail.canWithdraw && !detail.canDrop) return null
   const asked = detail.type === "punch_correction" ? requestedEnds(detail.correction, detail.correction.date)
     : askedOvertimeEnds(detail.correction, detail.correction.overtime.startsAt)
   const facts: Fact[] = [[detail.type === "punch_correction" ? "日期" : "加班日期", dayLabel(detail.correction.date)],
@@ -532,6 +534,9 @@ export function CorrectionCaseActions({ detail, current, route, resubmitBlock }:
       {detail.canResubmit && current && <CorrectionDialog item={current} route={route}
         previous={{ ...(detail.type === "punch_correction" ? detail.correction : { ...detail.correction, shift: current.shift }), caseId: detail.caseId }}
         onDone={(caseId) => startMove(() => router.push(`/corrections?case=${caseId}`))} />}
+      {detail.canDrop && <DropAction noun="補打卡申請" endpoint="/api/corrections" facts={facts}
+        post={() => postCorrection({ action: "correctionWithdraw", caseId: detail.caseId, returned: true }, identity)}
+        onDone={() => startMove(() => router.refresh())} />}
       {detail.canResubmit && !current && <>
         <Button className={buttons.basic} data-tone="primary" disabled focusableWhenDisabled aria-describedby="resubmit-block">
           <FilePen size={18} aria-hidden="true" /><span>修改後重新送出</span>

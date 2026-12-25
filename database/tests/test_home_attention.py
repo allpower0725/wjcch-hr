@@ -201,14 +201,14 @@ def test_leave_counts_confirmations_and_returned_requests(isolated_db):
     review(conn, org.head, int(swap), "return", 2, "請改日期")
     assert count(conn, me, "leave") == 1
 
-    # A returned leave counts while it can be sent again: from 7 days ago on, for 30 days after the return.
+    # A returned leave counts while it can be sent again: for 30 days after the return, whenever it began.
     an_hour_ago = datetime.now(TAIPEI) - timedelta(hours=1)
     leave_row(conn, me, "personal", 480, "returned", starts=at(today() - timedelta(days=6), 8), closed_at=an_hour_ago)
     assert count(conn, me, "leave") == 2
     leave_row(conn, me, "personal", 480, "returned", starts=at(today() - timedelta(days=8), 8), closed_at=an_hour_ago)
     leave_row(conn, me, "personal", 480, "returned", closed_at=datetime.now(TAIPEI) - timedelta(days=31))
     leave_row(conn, me, "personal", 480, "rejected", closed_at=an_hour_ago)
-    assert count(conn, me, "leave") == 2
+    assert count(conn, me, "leave") == 3
 
 
 def test_leave_lists_confirmations_first_and_returned_requests_with_the_reason(isolated_db):

@@ -760,3 +760,22 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_own_day_swaps.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁一定會帶對象，不受影響。
 
 回復時先切回調班一定有對象的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-own-day-swaps.sql`，還原七個函式、限制與 `NOT NULL` 並刪除 journal 列。已有改到自己休假日的調班時會拒絕執行，需先處理。
+
+## 退回的申請與請假、調班的限制
+
+`20270106090000_clear_leave_and_swap_dead_ends` migration 讓退回的申請可以取消，並補上請假、調班、代班與加班之間的檢查。不新增資料表、欄位、索引、檢視表或觸發器，除 journal 列外不寫入資料；沿用的函式保留擁有者與權限。規則見[開發規範 §3.3](../docs/development-requirements.md#33-臨時調班與請假)。
+
+- 限制條件：`hr.approval_case` 的狀態加 `dropped`（已取消），`hr.approval_case_event` 的動作加 `cancel`（取消申請）。
+- 新增的內部函式（擁有者 `hr`，不授權給其他角色）：
+  - `hr.approval_case_stalled`：目前關卡的簽核人是否已失效。
+  - `hr.roster_shift_conflict`：某段班次是否落在本人的請假期間內，或和加班重疊。
+  - `hr.roster_case_incoming`：處理中的調班、代班會換來的班。
+- 調整的函式：
+  - `hr.approval_case_review`、`hr.approval_case_view`、`hr.approval_updates`、`hr.home_attention_items`：取消申請、簽核人失效時取回、對方不同意後重新送出，以及首頁件數。
+  - `hr.leave_request_request`、`hr.overtime_request_request`、`hr.punch_correction_request`、`hr.profile_change_request`：取回帶 `returned: true` 時為取消申請；`leaves` 接受 `previousCaseId`，重新送出時可選到原本的開始日。
+  - `hr.leave_request_detail`、`hr.leave_cancel_detail`、`hr.leave_cancel_request`、`hr.leave_cancel_plan`：重新送出的期限；`leave_cancel_plan` 多一個參數，刪除後重建。
+  - `hr.shift_swap_detail`、`hr.shift_swap_plan`、`hr.shift_swap_request`、`hr.substitute_plan`、`hr.overtime_quote`、`hr.roster_case_apply`、`hr.roster_unit_sheet_check`：班次、請假與加班的互相檢查，以及核准時檢查對方是否在職。
+
+資料庫測試在 `database/tests/test_request_dead_ends.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `returned` 與 `previousCaseId`，不受影響。
+
+回復時先切回沒有取消申請的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-dead-ends.sql`，還原 19 個函式與兩個限制，刪除三個新函式與 journal 列。舊限制不認得「已取消」，這些案件改為「已取回」；對方不同意且還沒重新送出的案件改回「已駁回」，其他資料不變。

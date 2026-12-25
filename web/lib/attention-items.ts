@@ -17,7 +17,9 @@ import { applicationTitle } from "./shift-swap"
 export type CorrectionAttention = { date: string; overtime?: { startsAt: string; endsAt: string } }
 
 /** A request of 請假/調班 returned to the applicant that can still be sent again. */
-export type ReturnedLeave = LeaveSummary & { caseId: string; reason: string | null }
+export type ReturnedLeave = LeaveSummary & { caseId: string; reason: string | null
+  /** A colleague did not agree, rather than a manager returning it. */
+  declined?: boolean }
 /** Also what a colleague asks this person to agree to, which the page has in full as a SwapConfirmation. */
 export type LeaveAttention = { kind: "confirm"; caseId: string } | ReturnedLeave
 

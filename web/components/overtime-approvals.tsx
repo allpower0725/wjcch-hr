@@ -1,6 +1,6 @@
 import { ClipboardCheck, Timer } from "lucide-react"
 import { compensationLabels, formatMinutes, overtimePeriod, type OvertimeCard, type OvertimeCase } from "../lib/overtime"
-import { correctionStatusLabels, correctionStatusTones } from "../lib/punch-correction"
+import { blockText, correctionStatusLabels, correctionStatusTones } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalCardList, type ApprovalBadge } from "./approval-card-list"
 import { OvertimeSections, UsageNotice } from "./overtime-content"
@@ -49,7 +49,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
       <>{overtimePeriod(card.startsAt, card.endsAt)} · {formatMinutes(card.minutes)}</>,
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
-    warning: card.status === "submitted" ? card.blockReason : null,
+    warning: card.status === "submitted" ? blockText(card.blockReason) : null,
   }))} />
 }
 

@@ -8,7 +8,7 @@ import { validRosterDate } from "./roster-draft"
 
 /** in and out of the shift, or out1 and in1 around its first break, and so on. */
 export type CorrectionEnd = PointKey
-export type CorrectionStatus = "submitted" | "approved" | "returned" | "rejected" | "withdrawn"
+export type CorrectionStatus = "submitted" | "approved" | "returned" | "rejected" | "withdrawn" | "dropped"
 export type CorrectionFailure = { status: number; error: string }
 
 /**
@@ -96,6 +96,8 @@ export type CorrectionCase = {
   hospitalRecipient: HospitalRecipient | null
   canWithdraw: boolean
   canResubmit: boolean
+  /** 取消申請: returned to the applicant and not sent again, however long ago. */
+  canDrop: boolean
   /** The colleague asked to agree to a 調班 or to cover a shift can agree or decline while their step waits. */
   canConfirm?: boolean
   canDecline?: boolean
@@ -135,11 +137,13 @@ export type OvertimeCorrectionCard = Omit<CorrectionCard, "shift" | "breaks"> & 
 export const isOvertimeCard = (card: CorrectionCard | OvertimeCorrectionCard): card is OvertimeCorrectionCard => "overtime" in card
 
 type PostedBreak = { no: number; outAt?: string; inAt?: string }
+/** On a withdrawal: the request was returned, and 取消申請 closes it for good. */
+export type Returned = { returned?: true }
 type PostedTimes = { inAt?: string; outAt?: string; breaks?: PostedBreak[] }
 
 export type CorrectionPost =
   | { action: "correctionSubmit"; date: string; overtimeCaseId?: string; reason: string; previousCaseId?: string } & PostedTimes
-  | { action: "correctionWithdraw"; caseId: string }
+  | { action: "correctionWithdraw"; caseId: string } & Returned
 
 export type CorrectionRequest = CorrectionPost
   | { action: "corrections"; month: string }
@@ -156,11 +160,20 @@ export type ApprovalCaseRequest =
 
 export const correctionStatusLabels: Record<CorrectionStatus, string> = {
   submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回",
+  dropped: "已取消",
 }
 
 export const correctionStatusTones: Record<CorrectionStatus, Tone> = {
   submitted: "notice", approved: "ok", returned: "issue", rejected: "issue", withdrawn: "neutral",
+  dropped: "neutral",
 }
+
+/**
+ * Why a request on 主管簽核 stands still. The cards say an administrator has to deal with a manager who left; the applicant
+ * can, by taking the request back.
+ */
+export const blockText = (reason: string | null) => reason === "目前關卡的簽核人已失效，需由管理者處理。"
+  ? "簽核人已失效，請申請人取回後重新送出。" : reason
 
 export const correctionReasonLimit = 200
 
@@ -417,12 +430,19 @@ function parsePostedBreaks(value: unknown): PostedBreak[] | null {
   return breaks
 }
 
+/** 取回, or 取消申請 on a returned request. */
+export function parseWithdraw<A extends string>(action: A, body: Record<string, unknown>): { action: A; caseId: string } & Returned | null {
+  const { caseId, returned } = body
+  if (!allowed(body, ["action", "caseId", "returned"]) || !approvalCaseId(caseId) || (returned !== undefined && returned !== true)) return null
+  return { action, caseId, ...(returned && { returned }) }
+}
+
 /** A request from the 補打卡 page, or null when it is not one the API sends on. */
 export function parseCorrectionPost(value: unknown): CorrectionPost | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
   if (body.action === "correctionWithdraw") {
-    return allowed(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "correctionWithdraw", caseId: body.caseId } : null
+    return parseWithdraw("correctionWithdraw", body)
   }
   if (body.action !== "correctionSubmit" || !allowed(body, ["action", "date", "overtimeCaseId", "inAt", "outAt", "breaks", "reason",
     "previousCaseId"])) return null

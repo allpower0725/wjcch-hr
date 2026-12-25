@@ -1,6 +1,6 @@
 import { Award, ClipboardCheck, ContactRound, GraduationCap, type LucideProps } from "lucide-react"
 import type { ComponentType } from "react"
-import { correctionStatusLabels, correctionStatusTones } from "../lib/punch-correction"
+import { blockText, correctionStatusLabels, correctionStatusTones } from "../lib/punch-correction"
 import { profileSectionLabels, type ProfileCard, type ProfileCase, type ProfileInbox, type ProfileSection } from "../lib/profile-change"
 import { approvalRoleLabel } from "../lib/roster-approval"
 import { ApprovalEvents } from "./approval-events"
@@ -43,7 +43,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
       `修改${profileSectionLabels[card.section]}`,
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
-    warning: card.status === "submitted" ? card.blockReason : null,
+    warning: card.status === "submitted" ? blockText(card.blockReason) : null,
   }))} />
 }
 

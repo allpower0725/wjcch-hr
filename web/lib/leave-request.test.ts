@@ -45,6 +45,12 @@ test("only the three leave posts pass, with their text trimmed", () => {
   assert.equal(parseLeavePost(null), null)
 })
 
+test("a returned request can be cancelled, and sent again with its earlier days", () => {
+  assert.deepEqual(parseLeavePost({ action: "leaveWithdraw", caseId: "9", returned: true }), { action: "leaveWithdraw", caseId: "9", returned: true })
+  assert.equal(parseLeavePost({ action: "leaveWithdraw", caseId: "9", returned: "yes" }), null)
+  assert.equal(parseLeavePost({ action: "swapConfirm", caseId: "9", returned: true }), null)
+})
+
 test("the leave form says what is wrong with each field", () => {
   assert.deepEqual(leaveProblems(form(), now, today), {})
   assert.deepEqual(leaveProblems(form({ type: "" }), now, today), { type: "請選擇假別。" })
@@ -55,6 +61,13 @@ test("the leave form says what is wrong with each field", () => {
     { startsAt: "請選擇開始時間。", endsAt: "請選擇結束時間。" })
   assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-03T08:00", endsAt: "2026-12-03T12:00", lateReason: "忘了" }), now, today),
     { startsAt: "只能補申請 7 天內的請假。" })
+  // One sent again can go back to the day it started, and never less than seven days.
+  const early = (startsAt: string, since: string) => leaveProblems(form({ startsAt, endsAt: startsAt.replace("08:00", "12:00"), lateReason: "忘了" }),
+    now, today, [], since)
+  assert.deepEqual(early("2026-11-20T08:00", "2026-11-20"), {})
+  assert.deepEqual(early("2026-11-19T08:00", "2026-11-20"), { startsAt: "開始日最早只能選原本的開始日。" })
+  assert.deepEqual(early("2026-12-04T08:00", "2026-12-20"), {})
+  assert.deepEqual(early("2026-12-03T08:00", "2026-12-20"), { startsAt: "只能補申請 7 天內的請假。" })
   assert.deepEqual(leaveProblems(form({ reason: "說".repeat(201) }), now, today), { reason: "請假說明最多 200 字。" })
   assert.deepEqual(leaveProblems(form({ startsAt: "2026-12-11T08:00", endsAt: "2026-12-11T12:00" }), now, today),
     { lateReason: "請填寫補申請原因。" })

@@ -121,6 +121,11 @@ export function withConfirmSteps(route: LeaveRoute, people: SwapPerson[]): Leave
 export type SwapForm = { date: string | null; targetId: number | "own" | null; targetDate: string | null; reason: string }
 export type SwapProblems = Partial<Record<"date" | "target" | "targetDate" | "reason", string>>
 
+/** The dates whose shift, given away or taken over, has already begun: the case can still be approved, but only on paper. */
+export const begunShifts = (changes: RosterChange[], now = Date.now()) => [...new Set(changes
+  .filter((change) => [change.before, change.after].some((day) =>
+    day?.kind === "work" && day.start && Date.parse(day.start) <= now)).map((change) => change.date))]
+
 /** What is still missing or wrong on the 調班 form; the database checks everything again. */
 export function swapProblems(form: SwapForm, today: string): SwapProblems {
   const problems: SwapProblems = {}

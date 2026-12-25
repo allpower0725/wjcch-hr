@@ -35,6 +35,7 @@ import { AttentionItem, AttentionList } from "./attention-items"
 import { EmptyDayArt } from "./calendar-art"
 import { LeaveCalendar } from "./leave-calendar"
 import { LoadingFeedback, PortalLink } from "./loading-state"
+import { DropAction, OnlyDrop } from "./drop-request"
 import { ConfirmHead, NextStep, ResultView, type Message } from "./message"
 import { RoutePreview } from "./punch-corrections"
 import {
@@ -165,8 +166,8 @@ const applicationIcons = { leave: ClipboardList, swap: ArrowLeftRight, cancel: C
 function ReturnedItem({ item }: { item: ReturnedLeave }) {
   const { title, period } = returnedLeaveText(item)
   return (
-    <AttentionItem icon={applicationIcons[item.kind]} title={title} badges={[{ label: "已退回", tone: "issue" }]}
-      meta={period || undefined} reason={item.reason}
+    <AttentionItem icon={applicationIcons[item.kind]} title={title} badges={[{ label: item.declined ? "對方不同意" : "已退回", tone: "issue" }]}
+      meta={period || undefined} reason={item.reason} reasonLabel={item.declined ? "不同意的原因" : undefined}
       action={
         <Button className={buttons.basic} data-tone="primary" aria-label={`修改後重新送出，${title}`}
           render={<PortalLink href={`/leave?case=${item.caseId}`} />}>
@@ -183,13 +184,14 @@ function ApplicationItem({ item }: { item: LeaveApplication }) {
   const title = applicationTitle(item)
   const Icon = applicationIcons[item.kind]
   const waiting = item.status === "submitted" ? waitingText(item.assignee, item.confirming) : ""
+  const declined = item.declined && item.status !== "dropped"
   return (
-    <li className={look.item} data-tone={item.declined ? "issue" : undefined}>
+    <li className={look.item} data-tone={declined ? "issue" : undefined}>
       <span className={look.itemIcon}><Icon size={20} aria-hidden="true" /></span>
       <div className={look.itemBody}>
         <h3 className={look.itemTitle}>{title}</h3>
         <ul className={look.badges}>
-          {item.declined ? <li className={look.badge} data-tone="issue">對方不同意</li>
+          {declined ? <li className={look.badge} data-tone="issue">對方不同意</li>
             : <li className={look.badge} data-tone={leaveStatusTones[item.status]}>{leaveStatusLabels[item.status]}</li>}
           {!swap && item.byDay && <li className={look.badge} data-tone="neutral">長假</li>}
           {item.kind === "leave" && item.late && <li className={look.badge} data-tone="neutral">補申請</li>}
@@ -414,6 +416,8 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
   const identity = useRosterIdentity()
   const id = useId()
   const allDays = leaveDays ?? []
+  // One sent again can go back to the day it started.
+  const since = previous && taipeiStamp(previous.startsAt).slice(0, 10)
   // A leave starts on a work day of the month and may end on any later work day.
   const startDays = allDays.filter((day) => day.date.startsWith(month + "-"))
   const [initial] = useState(() => initialValues(startDays, allDays, date, previous))
@@ -433,7 +437,7 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
   }
   const now = new Date()
   const dayProblems = longLeaveProblems({ type: form.type, firstDate: values.firstDay ?? "", lastDate: values.lastDay ?? "",
-    reason: values.reason, lateReason: values.lateReason }, today)
+    reason: values.reason, lateReason: values.lateReason }, today, since)
   const span = byDay ? `day|${values.firstDay}|${values.lastDay}` : `${form.startsAt}|${form.endsAt}`
   const quotable = byDay ? !dayProblems.startsAt && !dayProblems.endsAt
     : leaveStamp(form.startsAt) && leaveStamp(form.endsAt) && form.endsAt > form.startsAt
@@ -456,7 +460,7 @@ function LeaveForm({ annual, comp, today, route, leaveDays, month, rostered, dat
     && leaveEndChoices(day, values.start ?? undefined).length) : []
   // A start or end off the half hour is fine when it is the start or end of a shift, as the choices offer it.
   const allowed = [...startChoices, ...endChoices].map((item) => item.stamp)
-  const problems = byDay ? dayProblems : leaveProblems(form, now, today, allowed)
+  const problems = byDay ? dayProblems : leaveProblems(form, now, today, allowed, since)
   if (!problems.type) {
     const minutes = quote?.minutes ?? 0
     const balanceIssue = values.type === "annual" ? annualProblem(annual, minutes)
@@ -904,8 +908,8 @@ export function LeaveContent({ leave, applicant, cancellations = [] }: {
 }
 
 /**
- * The actions on a leave or 調班 case: the applicant withdraws it before anyone acted, or changes and sends it again after
- * a return; the colleague asked to swap or cover agrees or declines while it waits for them.
+ * The actions on a leave or 調班 case: the applicant withdraws it before anyone acted, or changes and sends it again or
+ * cancels it after a return; the colleague asked to swap or cover agrees or declines while it waits for them.
  */
 export function LeaveCaseActions({ detail, annual, comp, today, workDays, leaveDays, month, route }: {
   detail: LeaveCase | SwapCase
@@ -922,22 +926,28 @@ export function LeaveCaseActions({ detail, annual, comp, today, workDays, leaveD
   const [moving, startMove] = useTransition()
   const [notice, setNotice] = useState("")
   const kind: Kind = detail.type === "shift_swap" ? "swap" : "leave"
+  const identity = useRosterIdentity()
+  const refresh = () => startMove(() => router.refresh())
+  const about: Pick<Message, "facts" | "move"> = detail.type === "shift_swap" ? { move: swapMove(detail.swap) }
+    : { facts: [["假別", detail.leave.type && leaveTypeLabels[detail.leave.type]], ["時間", leavePeriodLabel(detail.leave)]] }
+  // A colleague who declined is not asked again unless chosen again.
   const previous = !detail.canResubmit ? undefined : detail.type === "shift_swap"
-    ? { kind: "swap" as const, caseId: detail.caseId, ...detail.swap }
+    ? { kind: "swap" as const, caseId: detail.caseId, ...detail.swap, declined: detail.steps.some((step) => step.status === "declined") }
     : detail.leave.type && {
       kind: "leave" as const, caseId: detail.caseId, type: detail.leave.type, byDay: detail.leave.byDay, startsAt: detail.leave.startsAt,
       endsAt: detail.leave.endsAt, reason: detail.leave.reason, lateReason: detail.leave.lateReason,
-      substitutes: detail.leave.substitutes.map(({ date, employeeId }) => ({ date, employeeId })),
+      substitutes: detail.leave.substitutes.filter(({ status }) => status !== "declined").map(({ date, employeeId }) => ({ date, employeeId })),
     }
   return (
     <div className={look.actions}>
       <LoadingFeedback message={moving ? `正在開啟${nouns[kind]}…` : undefined} />
       <div className={styles.status} role="status">{notice && <Notice tone="done" text={notice} />}</div>
-      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} {...(detail.type === "shift_swap" ? { move: swapMove(detail.swap) }
-        : { facts: [["假別", detail.leave.type && leaveTypeLabels[detail.leave.type]], ["時間", leavePeriodLabel(detail.leave)]] })}
-        onDone={() => startMove(() => router.refresh())} />}
+      {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} kind={kind} {...about} onDone={refresh} />}
+      {detail.canDrop && !detail.canResubmit && <OnlyDrop past={detail.type === "shift_swap" ? "調班日期已過" : undefined} />}
       {previous && annual && comp && today && workDays && <LeaveDialog annual={annual} comp={comp} today={today} workDays={workDays} leaveDays={leaveDays} month={month}
         route={route} previous={previous} onDone={(caseId) => startMove(() => router.push(`/leave?case=${caseId}`))} />}
+      {detail.canDrop && <DropAction noun={nouns[kind]} endpoint="/api/leave" {...about} onDone={refresh}
+        post={() => postLeave<object>({ action: "leaveWithdraw", caseId: detail.caseId, returned: true }, identity)} />}
       {detail.canConfirm && <SwapDecision caseId={detail.caseId} kind={kind === "swap" ? "swap" : "substitute"}
         subject={confirmationSummary({ kind: kind === "swap" ? "swap" : "substitute", applicant: detail.applicant })} onDone={setNotice} />}
     </div>

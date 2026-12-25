@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { cancelGaps, cancelPeriods, cancelWays, lastDayProblem, stayingShifts } from "./leave-cancellation"
+import { cancelGaps, cancelPeriods, cancelSince, cancelWays, lastDayProblem, stayingShifts } from "./leave-cancellation"
 import { parseLeavePost, type LeaveShift } from "./leave-request"
 
 const today = "2026-12-22"
@@ -23,6 +23,18 @@ test("a leave is given back whole while all of it is recent, and early while a l
   assert.deepEqual(cancelWays(byDay("2026-12-15", "2027-02-01"), today), { full: true, early: true })
   assert.deepEqual(cancelWays(byDay("2026-12-14", "2027-02-01"), today), { full: false, early: true })
   assert.deepEqual(cancelWays(byDay("2026-12-22", "2026-12-23"), today), { full: true, early: false })
+})
+
+test("a returned 銷假 can go back to the day it began with", () => {
+  assert.equal(cancelSince({ startsAt: "2026-11-20T08:00:00+08:00", lastDate: null }), "2026-11-20")
+  assert.equal(cancelSince({ startsAt: "2026-11-20T08:00:00+08:00", lastDate: "2026-11-30" }), "2026-12-01")
+  assert.deepEqual(cancelWays(byShift("2026-12-01", "2026-12-02"), today), { full: false, early: false })
+  assert.deepEqual(cancelWays(byShift("2026-12-01", "2026-12-02"), today, "2026-12-01"), { full: true, early: true })
+  assert.deepEqual(cancelWays(byShift("2026-12-15", "2026-12-16"), today, "2026-12-20"), { full: true, early: true })
+  const leave = byDay("2026-11-01", "2027-02-01")
+  assert.notEqual(lastDayProblem("2026-11-30", leave, today), undefined)
+  assert.equal(lastDayProblem("2026-11-30", leave, today, "2026-12-01"), undefined)
+  assert.notEqual(lastDayProblem("2026-11-29", leave, today, "2026-12-01"), undefined)
 })
 
 test("the last day of 長假 that stays is inside it, before its last day and not too long ago", () => {

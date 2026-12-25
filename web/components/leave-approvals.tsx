@@ -4,8 +4,9 @@ import { cancelPeriods, type CancelCard, type CancelCase } from "../lib/leave-ca
 import {
   formatLeaveHours, leaveAmountLabel, leavePeriodLabel, leaveStatusLabels, leaveStatusTones, leaveTypeLabels, type LeaveCard, type LeaveCase,
 } from "../lib/leave-request"
+import { blockText } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
-import { monthHoursRow, monthHoursText, swapTitle, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
+import { begunShifts, monthHoursRow, monthHoursText, swapTitle, type MonthHours, type SwapCard, type SwapCase } from "../lib/shift-swap"
 import { ApprovalEvents } from "./approval-events"
 import { ApprovalCardList, type ApprovalBadge } from "./approval-card-list"
 import { CancelContent } from "./leave-cancellation"
@@ -79,7 +80,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
       cardText(card),
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
-    warning: card.status === "submitted" ? card.blockReason : null,
+    warning: card.status === "submitted" ? blockText(card.blockReason) : null,
   }))} />
 }
 
@@ -117,10 +118,18 @@ function reviewOf(detail: LeaveCase | SwapCase | CancelCase) {
       [leave.byDay ? "天數" : "時數", leaveAmountLabel(leave)]] as Fact[] }
 }
 
+/** What to check before a 調班 or 代班 whose shift has begun is approved: the roster would change after the fact. */
+function begunText(detail: LeaveCase | SwapCase | CancelCase) {
+  if (detail.status !== "submitted" || detail.type === "leave_cancel") return undefined
+  const dates = begunShifts(detail.type === "shift_swap" ? detail.swap.changes : detail.leave.substitutes.map((item) => item.change))
+  return dates.length ? `${dates.map(dayLabel).join("、")}的班已經開始或結束，請先確認當天實際由誰上班。` : undefined
+}
+
 /** One leave request, 調班 or 銷假 as someone on its route sees it, with the review actions when it is their turn. */
 export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase | CancelCase }) {
   const { caseId, position, applicant } = detail
   const { text, approveText, subject, facts, noun, title, content } = reviewOf(detail)
+  const begun = begunText(detail)
   const review = (decision: "approve" | "return" | "reject") =>
     ({ action: "approvalReview", caseId, decision, position: position ?? 0, reason: "" }) as const
   return <>
@@ -134,9 +143,10 @@ export function LeaveReviewCase({ detail }: { detail: LeaveCase | SwapCase | Can
       <p className={styles.note}>送出 <time dateTime={detail.submittedAt}>{timestamp.format(new Date(detail.submittedAt))}</time>
         {detail.status === "submitted" && detail.assignee && ` · 目前簽核人 ${detail.assignee}`}</p>
       {detail.blockReason && <p className={styles.warning}>{detail.blockReason}</p>}
+      {begun && detail.canReview && <p className={styles.warning}>{begun}</p>}
       {position !== null && (detail.canReview || detail.canReturn || detail.canReject) && <div className={approval.actions}>
         {detail.canReview && <ApprovalAction request={review("approve")} endpoint="/api/approvals" noun={noun} outlined
-          description={approveText} needsHospitalAction={detail.needsHospitalAction}
+          description={begun ? `**${begun}**${approveText}` : approveText} needsHospitalAction={detail.needsHospitalAction}
           hospitalRecipient={detail.hospitalRecipient} subject={subject} facts={facts} />}
         {detail.canReturn && <ApprovalAction request={review("return")} endpoint="/api/approvals" noun={noun} outlined
           description={text.return} subject={subject} facts={facts} />}

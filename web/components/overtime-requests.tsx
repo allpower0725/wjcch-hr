@@ -27,6 +27,7 @@ import { LoadingFeedback, PortalLink } from "./loading-state"
 import { PeriodNav } from "./period-nav"
 import { OvertimeArt } from "./overtime-art"
 import { CompensationBadge, UsageMeter, UsageMeters, UsageNotice } from "./overtime-content"
+import { DropAction, OnlyDrop } from "./drop-request"
 import { ConfirmHead, NextStep, ResultView, type Fact, type Message } from "./message"
 import { RoutePreview } from "./punch-corrections"
 import { TimePart } from "./shift-segment-fields"
@@ -497,7 +498,7 @@ function TimeField({ name, label, value, problem, onChange }: {
   )
 }
 
-/** The applicant's actions on a request: withdraw it before anyone acted, or change and send again after a return. */
+/** The applicant's actions on a request: withdraw it before anyone acted, or change and send again, or cancel, after a return. */
 export function OvertimeCaseActions({ detail, days, exempt, route }: {
   detail: OvertimeCase
   days: OvertimeDay[]
@@ -506,16 +507,21 @@ export function OvertimeCaseActions({ detail, days, exempt, route }: {
 }) {
   const router = useRouter()
   const [moving, startMove] = useTransition()
-  if (!detail.canWithdraw && !detail.canResubmit) return null
+  const identity = useRosterIdentity()
+  if (!detail.canWithdraw && !detail.canDrop) return null
   const { startsAt, endsAt, compensation, reason, workDate, shift } = detail.overtime
   const known = days.some((day) => day.date === workDate) || !shift ? days : [...days, { ...shift, date: workDate }]
   return (
     <div className={look.actions}>
       <LoadingFeedback message={moving ? "正在開啟加班申請…" : undefined} />
       {detail.canWithdraw && <WithdrawAction caseId={detail.caseId} facts={overtimeFacts(detail.overtime)} onDone={() => startMove(() => router.refresh())} />}
+      {detail.canDrop && !detail.canResubmit && <OnlyDrop />}
       {detail.canResubmit && <OvertimeDialog days={known} exempt={exempt} route={route}
         previous={{ caseId: detail.caseId, startsAt, endsAt, compensation, reason }}
         onDone={(caseId) => startMove(() => router.push(`/overtime?case=${caseId}`))} />}
+      {detail.canDrop && <DropAction noun="加班申請" endpoint="/api/overtime" facts={overtimeFacts(detail.overtime)}
+        post={() => postOvertime<object>({ action: "overtimeWithdraw", caseId: detail.caseId, returned: true }, identity)}
+        onDone={() => startMove(() => router.refresh())} />}
     </div>
   )
 }

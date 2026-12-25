@@ -1,5 +1,5 @@
 import { clock, dayLabel, type Tone } from "./attendance"
-import type { CorrectionCase, CorrectionFailure, CorrectionRoute, CorrectionStatus } from "./punch-correction"
+import { parseWithdraw, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus, type Returned } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
 import { offsetDate } from "./roster-calendar"
 import { validRosterDate } from "./roster-draft"
@@ -36,12 +36,12 @@ export const isLeaveType = (value: unknown): value is LeaveType => leaveTypes.so
 
 export const leaveStatusLabels: Record<LeaveStatus, string> = {
   submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回",
-  cancelled: "已銷假",
+  dropped: "已取消", cancelled: "已銷假",
 }
 
 export const leaveStatusTones: Record<LeaveStatus, Tone> = {
   submitted: "notice", approved: "ok", returned: "issue", rejected: "issue", withdrawn: "neutral",
-  cancelled: "neutral",
+  dropped: "neutral", cancelled: "neutral",
 }
 
 export const leaveTextLimit = 200
@@ -255,9 +255,9 @@ export type LeavePost =
       previousCaseId?: string; substitutes?: LeaveCover[] }
   | { action: "leaveSubmit"; type: LeaveType; byDay: true; firstDate: string; lastDate: string; reason?: string; lateReason?: string;
       previousCaseId?: string; substitutes?: LeaveCover[] }
-  | ({ action: "leaveQuote" } & CancelRequest)
+  | ({ action: "leaveQuote"; previousCaseId?: string } & CancelRequest)
   | ({ action: "leaveSubmit"; reason?: string; previousCaseId?: string } & CancelRequest)
-  | { action: "leaveWithdraw"; caseId: string }
+  | { action: "leaveWithdraw"; caseId: string } & Returned
   | { action: "leaveQuote"; startsAt: string; endsAt: string; substitutes?: LeaveCover[] }
   | { action: "leaveQuote"; byDay: true; firstDate: string; lastDate: string; substitutes?: LeaveCover[] }
   | { action: "swapPeople"; date: string }
@@ -272,7 +272,8 @@ export type LeavePost =
 export const leaveReads = new Set<LeavePost["action"]>(["leaveQuote", "swapPeople", "swapDates", "swapQuote"])
 
 export type LeaveRequest = LeavePost
-  | { action: "leaves"; month: string; date?: string }
+  // previousCaseId: the returned leave being sent again, whose days can be further back.
+  | { action: "leaves"; month: string; date?: string; previousCaseId?: string }
   | { action: "leaveRoute" }
   | { action: "leaveCase"; caseId: string }
 
@@ -393,20 +394,28 @@ const length = (value: string) => Array.from(value).length
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10)
 
+/** Why a leave cannot start that long ago: seven days back, or the day a returned one started when that is earlier. */
+function tooEarly(date: string, today: string, since?: string) {
+  const week = addDays(today, -7)
+  if (since && since < week) return date < since ? "開始日最早只能選原本的開始日。" : undefined
+  return date < week ? "只能補申請 7 天內的請假。" : undefined
+}
+
 export type LeaveForm = { type: string; startsAt: string; endsAt: string; reason: string; lateReason: string }
 export type LeaveProblems = Partial<Record<keyof LeaveForm, string>>
 
 /**
  * What is wrong with the leave form as filled so far, by field; the database checks everything again. Times sit on the
- * half hour unless they are in allowed, the start or end of a shift that is off the grid.
+ * half hour unless they are in allowed, the start or end of a shift that is off the grid. since: the day a returned leave
+ * being sent again started, which it can go back to.
  */
-export function leaveProblems(form: LeaveForm, now: Date, today: string, allowed: string[] = []): LeaveProblems {
+export function leaveProblems(form: LeaveForm, now: Date, today: string, allowed: string[] = [], since?: string): LeaveProblems {
   const problems: LeaveProblems = {}
   const onGrid = (value: string) => leaveStamp(value) && (["00", "30"].includes(value.slice(14)) || allowed.includes(value))
   if (!isLeaveType(form.type)) problems.type = "請選擇假別。"
   if (!form.startsAt) problems.startsAt = "請選擇開始時間。"
   else if (!onGrid(form.startsAt)) problems.startsAt = "請以半小時為單位選擇時間。"
-  else if (form.startsAt.slice(0, 10) < addDays(today, -7)) problems.startsAt = "只能補申請 7 天內的請假。"
+  else if (tooEarly(form.startsAt.slice(0, 10), today, since)) problems.startsAt = tooEarly(form.startsAt.slice(0, 10), today, since)
   if (!form.endsAt) problems.endsAt = "請選擇結束時間。"
   else if (!onGrid(form.endsAt)) problems.endsAt = "請以半小時為單位選擇時間。"
   else if (leaveStamp(form.startsAt) && stampTime(form.endsAt) <= stampTime(form.startsAt)) problems.endsAt = "結束時間要晚於開始時間。"
@@ -425,12 +434,12 @@ export type LongLeaveForm = { type: string; firstDate: string; lastDate: string;
 export const longLeaveYears = 2
 
 /** What is wrong with the form for 長假, under the same names as leaveProblems: startsAt is its first day, endsAt its last. */
-export function longLeaveProblems(form: LongLeaveForm, today: string): LeaveProblems {
+export function longLeaveProblems(form: LongLeaveForm, today: string, since?: string): LeaveProblems {
   const problems: LeaveProblems = {}
   const { firstDate, lastDate } = form
   if (!isLeaveType(form.type) || countedLeave(form.type)) problems.type = "請選擇假別。"
   if (!validRosterDate(firstDate)) problems.startsAt = "請選擇開始日。"
-  else if (firstDate < addDays(today, -7)) problems.startsAt = "只能補申請 7 天內的請假。"
+  else if (tooEarly(firstDate, today, since)) problems.startsAt = tooEarly(firstDate, today, since)
   if (!validRosterDate(lastDate)) problems.endsAt = "請選擇結束日。"
   else if (validRosterDate(firstDate)) {
     if (lastDate < firstDate) problems.endsAt = "結束日不能早於開始日。"
@@ -493,12 +502,12 @@ function parseDays({ byDay, firstDate, lastDate }: Record<string, unknown>) {
 function parseCancelPost(body: Record<string, unknown>): LeavePost | null {
   const { action, cancelCaseId, lastDate, previousCaseId } = body
   if (!approvalCaseId(cancelCaseId) || (lastDate !== undefined && !validRosterDate(lastDate))) return null
-  const target = { cancelCaseId, ...(lastDate !== undefined && { lastDate }) }
-  if (action === "leaveQuote") return allowedKeys(body, ["action", "cancelCaseId", "lastDate"]) ? { action, ...target } : null
+  if (previousCaseId !== undefined && !approvalCaseId(previousCaseId)) return null
+  const target = { cancelCaseId, ...(lastDate !== undefined && { lastDate }), ...(previousCaseId !== undefined && { previousCaseId }) }
+  if (action === "leaveQuote") return allowedKeys(body, ["action", "cancelCaseId", "lastDate", "previousCaseId"]) ? { action, ...target } : null
   if (action !== "leaveSubmit" || !allowedKeys(body, ["action", "cancelCaseId", "lastDate", "reason", "previousCaseId"])) return null
   const reason = optionalText(body.reason)
-  if (reason === null || (previousCaseId !== undefined && !approvalCaseId(previousCaseId))) return null
-  return { action, ...target, ...(reason && { reason }), ...(previousCaseId !== undefined && { previousCaseId }) }
+  return reason === null ? null : { action, ...target, ...(reason && { reason }) }
 }
 
 /**
@@ -519,8 +528,9 @@ export function parseLeavePost(value: unknown): LeavePost | null {
   if (substitutes === null) return null
   switch (body.action) {
     case "leaveWithdraw":
+      return parseWithdraw("leaveWithdraw", body)
     case "swapConfirm":
-      return allowedKeys(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: body.action, caseId: body.caseId } : null
+      return allowedKeys(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "swapConfirm", caseId: body.caseId } : null
     case "swapDecline": {
       if (!allowedKeys(body, ["action", "caseId", "reason"]) || !approvalCaseId(body.caseId) || typeof body.reason !== "string") return null
       const reason = trimLeaveText(body.reason)

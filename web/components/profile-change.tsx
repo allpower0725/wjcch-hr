@@ -29,6 +29,7 @@ import {
   type ProfileSection, type SectionValue,
 } from "../lib/profile-change"
 import { LoadingFeedback } from "./loading-state"
+import { DropAction } from "./drop-request"
 import { ConfirmHead, ResultView } from "./message"
 import { ProfileDiff, type DiffBody } from "./profile-diff"
 import { Notice } from "./notice"
@@ -151,6 +152,7 @@ export function ProfileRequestStrip({ section, view }: { section: ProfileSection
       </div>}
       {request.status === "returned" && request.canResubmit && <div className={styles.stripActions}>
         <ChangeDialog section={section} view={view} previous={request} />
+        <DropRequest section={section} caseId={request.caseId} />
       </div>}
     </div>
   )
@@ -678,6 +680,16 @@ function RequestView({ section, request, view }: { section: ProfileSection; requ
       </DialogContent>
     </Dialog>
   )
+}
+
+function DropRequest({ section, caseId }: { section: ProfileSection; caseId: string }) {
+  const { feedback, refresh } = useRefresh("正在更新個人資料…")
+  return <>
+    {feedback}
+    <DropAction noun="修改申請" endpoint="/api/profile" facts={[["修改項目", profileSectionLabels[section]]]} kept="原本的資料不變"
+      closeTone="neutral" finalFocus={`#${profileHeadings[section]}`} onDone={refresh}
+      post={() => postProfile({ action: "profileWithdraw", caseId, returned: true })} />
+  </>
 }
 
 function WithdrawAction({ section, caseId }: { section: ProfileSection; caseId: string }) {

@@ -89,7 +89,8 @@ export default async function LeavePage({ searchParams }: PageProps<"/leave">) {
     // Sending a returned request again checks the balances and the route as they stand now; a leave starts again in its month.
     const cancelling = detail.type === "leave_cancel" ? detail.canResubmit : detail.type === "leave" && detail.canCancel
     const [list, route] = await Promise.all([
-      detail.canResubmit && !cancelling ? read<MyLeaves>(mode, { action: "leaves", month }) : undefined,
+      detail.canResubmit && !cancelling ? read<MyLeaves>(mode, { action: "leaves", month,
+        ...(detail.type === "leave" && { previousCaseId: caseId }) }) : undefined,
       detail.canResubmit || cancelling ? read<LeaveRoute>(mode, { action: "leaveRoute" }) : undefined,
     ])
     const current = list && !("error" in list) ? list : undefined
@@ -142,7 +143,7 @@ function LeaveDetail({ detail, annual, comp, today, workDays, leaveDays, month, 
   route: LeaveRoute | LeaveFailure
   listError?: string
 }) {
-  const declined = detail.events.some((event) => event.action === "decline")
+  const declined = detail.status !== "dropped" && detail.events.some((event) => event.action === "decline")
   // A leave given back whole was closed when it was approved; its 銷假 has the later date.
   const closed = detail.status === "cancelled" ? "approved" : detail.status
   const confirming = detail.steps.some((step) => step.current && step.action === "confirm")

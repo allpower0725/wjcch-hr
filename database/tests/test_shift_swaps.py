@@ -98,7 +98,7 @@ def test_managers_wait_for_confirmation(isolated_db):
     assert review(conn, org.staff, case, "withdraw") == {"status": 409, "error": "案件已有簽核動作，無法取回。"}
 
 
-def test_decline_closes_the_case(isolated_db):
+def test_decline_sends_the_case_back(isolated_db):
     conn = isolated_db
     org = Org(conn)
     case = open_confirmed(conn, org.staff, org.other)
@@ -107,12 +107,13 @@ def test_decline_closes_the_case(isolated_db):
     assert review(conn, org.other, case, "decline", 1, "　 ") == missing
     assert review(conn, org.other, case, "decline", 1, "x" * 501) == missing
     assert review(conn, org.other, case, "decline", 1, "那天有事") == {"caseId": str(case), "effective": False}
-    assert state(conn, case) == ("rejected", True)
+    assert state(conn, case) == ("returned", True)
     assert steps(conn, case)[0] == (1, org.other, "confirm", "declined")
     assert case_events(conn, case)[-1] == (1, org.other, "decline", "那天有事")
     assert inbox(conn, org.head)["waiting"] == []
     assert view(conn, org.head, case) is None
-    assert view(conn, org.staff, case)["status"] == "rejected"
+    seen = view(conn, org.staff, case)
+    assert (seen["status"], seen["canResubmit"], seen["canDrop"]) == ("returned", True, True)
 
 
 def test_only_the_target_confirms(isolated_db):
@@ -214,11 +215,11 @@ def test_parallel_confirmations(isolated_db):
     assert view(conn, org.head, case)["canReview"] is True
     assert review(conn, org.head, case, "approve", 3)["effective"] is False
 
-    # One decline ends the case, whoever agreed before.
+    # One decline sends the case back, whoever agreed before.
     declined = open_confirmed(conn, org.staff, plain, org.other)
     review(conn, plain, declined, "confirm", 1)
     assert review(conn, org.other, declined, "decline", 2, "那天有事")["effective"] is False
-    assert state(conn, declined) == ("rejected", True)
+    assert state(conn, declined) == ("returned", True)
     assert review(conn, plain, declined, "decline", 1, "改變心意") == {"status": 409, "error": "案件已處理，請重新載入。"}
 
     # Withdrawn after one colleague agreed, the case closes and nobody is left to answer.
@@ -804,7 +805,7 @@ def test_swap_submit_and_confirm(isolated_db):
     assert leave(conn, third, "swapDecline", caseId=declined) == {"status": 422, "error": "請填寫不同意的原因，最多 500 字。"}
     assert leave(conn, third, "swapDecline", caseId=declined, reason="那天有事") == {"caseId": declined, "effective": False}
     row = application(conn, me, later, declined)
-    assert (row["status"], row["declined"]) == ("rejected", True)
+    assert (row["status"], row["declined"]) == ("returned", True)
 
 
 def test_substitute_rules(isolated_db):

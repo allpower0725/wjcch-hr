@@ -289,6 +289,15 @@ def test_withdraw_return_resubmit_and_reject(isolated_db):
     assert shown(my_profile(conn, login)["requests"]["contact"], "status", "reason", "canResubmit") == {
         "status": "rejected", "reason": "號碼有誤", "canResubmit": False}
     assert stored_contact(conn, org.staff) == contact()
+
+    # 取消申請: a returned one can be dropped instead of sent again.
+    fifth = submit(conn, login, "contact", contact(mobilePhone="0987654321"))["caseId"]
+    assert ask(conn, login, "profileWithdraw", caseId=fifth, returned=True)["status"] == 409
+    decide(conn, org.chief, fifth, "return", "請填市話")
+    assert my_profile(conn, login)["requests"]["contact"]["canResubmit"] is True
+    assert ask(conn, login, "profileWithdraw", caseId=fifth, returned=True) == {"caseId": fifth, "effective": False}
+    assert case_state(conn, fifth) == ("dropped", True)
+    assert my_profile(conn, login)["requests"]["contact"] is None
     assert "caseId" in submit(conn, login, "contact", contact(mobilePhone="0987654321"))
     assert ask(conn, login, "profileWithdraw", caseId="abc") == {"status": 404, "error": "找不到這件個人資料申請。"}
     assert ask(conn, login, "profileSend") == {"status": 400, "error": "請檢查個人資料申請操作。"}

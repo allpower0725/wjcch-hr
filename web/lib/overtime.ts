@@ -1,6 +1,8 @@
 import { clock, dayLabel, dayPunches, type MyAttendance, type MyAttendanceResult, type Tone } from "./attendance"
 import { taipeiStamp } from "./leave-request"
-import { trimCorrectionReason, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus } from "./punch-correction"
+import {
+  parseWithdraw, trimCorrectionReason, type CorrectionCase, type CorrectionFailure, type CorrectionRoute, type CorrectionStatus, type Returned,
+} from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
 import { offsetDate, offsetMonth } from "./roster-calendar"
 import { validRosterDate } from "./roster-draft"
@@ -133,7 +135,7 @@ export type OvertimeCard = {
 export type OvertimePost =
   | { action: "overtimeQuote"; startsAt: string; endsAt: string; previousCaseId?: string }
   | { action: "overtimeSubmit"; startsAt: string; endsAt: string; compensation: Compensation; reason: string; previousCaseId?: string }
-  | { action: "overtimeWithdraw"; caseId: string }
+  | { action: "overtimeWithdraw"; caseId: string } & Returned
 
 export type OvertimeRequest = OvertimePost
   | { action: "overtimes"; month: string }
@@ -463,7 +465,7 @@ export function parseOvertimePost(value: unknown): OvertimePost | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
   if (body.action === "overtimeWithdraw") {
-    return allowed(body, ["action", "caseId"]) && approvalCaseId(body.caseId) ? { action: "overtimeWithdraw", caseId: body.caseId } : null
+    return parseWithdraw("overtimeWithdraw", body)
   }
   const { startsAt, endsAt, compensation, reason, previousCaseId } = body
   if (!overtimeStamp(startsAt) || !overtimeStamp(endsAt)) return null

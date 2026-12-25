@@ -4,7 +4,7 @@ import {
   type EmployeeSaveError, type LicenseInput, type ManagerRole,
 } from "./employee-maintenance"
 import type { MyProfile } from "./profile"
-import type { CorrectionCase, CorrectionStatus } from "./punch-correction"
+import { parseWithdraw, type CorrectionCase, type CorrectionStatus, type Returned } from "./punch-correction"
 import { approvalCaseId } from "./roster-approval"
 
 /** The parts of 個人資料 an employee may ask to change; each is a request of its own. */
@@ -21,7 +21,7 @@ export type LicenseValue = LicenseInput & { name?: string }
 export type SectionValue = { contact: ContactValue; education: EducationInput[]; licenses: LicenseValue[] }
 
 /** A request's state as 個人資料 shows it; a withdrawn request is not shown. */
-export type ProfileStatus = Exclude<CorrectionStatus, "withdrawn">
+export type ProfileStatus = Exclude<CorrectionStatus, "withdrawn" | "dropped">
 export const profileStatusLabels: Record<ProfileStatus, string> = {
   submitted: "審核中", approved: "已生效", returned: "已退回", rejected: "未通過",
 }
@@ -63,7 +63,7 @@ export type ProfileChangeState = {
 export type ProfileSubmit = {
   [S in ProfileSection]: { action: "profileSubmit"; section: S; value: SectionValue[S]; note?: string; previousCaseId?: string }
 }[ProfileSection]
-export type ProfilePost = ProfileSubmit | { action: "profileWithdraw"; caseId: string }
+export type ProfilePost = ProfileSubmit | { action: "profileWithdraw"; caseId: string } & Returned
 export type ProfileFailure = EmployeeSaveError
 
 /** What a request asked, as 主管簽核 shows it. */
@@ -190,7 +190,7 @@ function parseContact(value: unknown): ContactValue | undefined {
 export function parseProfilePost(value: unknown): ProfilePost | null {
   if (!record(value)) return null
   if (value.action === "profileWithdraw") {
-    return allowed(value, ["action", "caseId"]) && approvalCaseId(value.caseId) ? { action: "profileWithdraw", caseId: value.caseId } : null
+    return parseWithdraw("profileWithdraw", value)
   }
   if (value.action !== "profileSubmit" || !allowed(value, ["action", "section", "value", "note", "previousCaseId"])) return null
   const { section, note, previousCaseId } = value

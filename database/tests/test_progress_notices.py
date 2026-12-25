@@ -131,9 +131,10 @@ def test_colleagues_answers_are_told(isolated_db):
     ward.day_shift(third, later)
     swap = swap_submit(conn, me, later, third, later)["caseId"]
     assert "error" not in leave(conn, third, "swapDecline", caseId=swap, reason="當天有事")
-    # Newest first; the colleagues are told nothing of what they did.
-    assert told(conn, me, "leave")[0] == ("shift_swap", "declined", None, None, "當天有事")
-    assert len(updates(conn, me, "leave")) == 2
+    # It waits for the applicant to change it, which says so and why; the colleagues are told nothing of what they did.
+    [waiting] = [item for item in items(conn, me, "leave") if item["kind"] != "update"]
+    assert (waiting["caseId"], waiting["declined"], waiting["reason"]) == (swap, True, "當天有事")
+    assert [update["caseId"] for update in updates(conn, me, "leave")] == [case]
     assert updates(conn, cover, "leave") == [] == updates(conn, third, "leave")
 
 

@@ -2,7 +2,7 @@ import { ClipboardCheck, Fingerprint, Timer } from "lucide-react"
 import { dayLabel, shiftName } from "../lib/attendance"
 import { overtimeDate, overtimePeriod } from "../lib/overtime"
 import {
-  askedEnds, askedOvertimeEnds, correctionStatusLabels, correctionStatusTones, endsText, isOvertimeCard, requestedEnds,
+  askedEnds, askedOvertimeEnds, blockText, correctionStatusLabels, correctionStatusTones, endsText, isOvertimeCard, requestedEnds,
   type ApprovalInbox, type CorrectionCase, type OvertimeCorrectionCase,
 } from "../lib/punch-correction"
 import { approvalRoleLabel } from "../lib/roster-approval"
@@ -53,7 +53,7 @@ function CardList({ id, title, cards, empty, status }: { id: string; title: stri
         : <>{dayLabel(card.date)} {shiftName(card.shift)} · <Ends texts={requestedEnds(card, card.date)} separator="、" /></>,
       <><time dateTime={card.submittedAt}>{timestamp.format(new Date(card.submittedAt))}</time> 送出</>,
     ],
-    warning: card.status === "submitted" ? card.blockReason : null,
+    warning: card.status === "submitted" ? blockText(card.blockReason) : null,
   }))} />
 }
 

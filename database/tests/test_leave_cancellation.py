@@ -282,13 +282,13 @@ def test_the_substitute_agrees_and_gets_the_day_back(isolated_db):
     assert after == hours
 
 
-def test_a_declining_substitute_ends_it(isolated_db):
+def test_a_declining_substitute_sends_it_back(isolated_db):
     conn = isolated_db
     org = Org(conn)
     day, case = covered(conn, org)
     given = cancel(conn, org.staff, case)["caseId"]
     assert leave(conn, org.other, "swapDecline", caseId=given, reason="已安排好")["effective"] is False
-    assert (state(conn, int(given))[0], state(conn, int(case))[0]) == ("rejected", "approved")
+    assert (state(conn, int(given))[0], state(conn, int(case))[0]) == ("returned", "approved")
     assert spans(snapshot(conn, org.other, day))
     assert case_of(conn, org.staff, case)["canCancel"] is True
 

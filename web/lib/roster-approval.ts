@@ -269,7 +269,7 @@ export const approvalStatusLabels: Record<string, string> = {
 }
 export const approvalActionLabels: Record<string, string> = {
   submit: "送出", withdraw: "取回", approve: "核准", return: "退回", reject: "駁回", effective: "生效", notify: "知會",
-  reopen: "重開上層關卡", replace: "已由新版取代", confirm: "同意", decline: "不同意",
+  reopen: "重開上層關卡", replace: "已由新版取代", confirm: "同意", decline: "不同意", cancel: "取消申請",
   memberSubmit: "送出班表", memberWithdraw: "取回", aggregate: "送出單位班表", returnMember: "退回",
   unitSave: "儲存", unitSend: "送出簽核", unitOrder: "調整順序",
 }

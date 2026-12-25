@@ -3,8 +3,8 @@ import test from "node:test"
 
 import type { LeaveApplication, LeaveRoute } from "./leave-request"
 import { approvalStepLabel } from "./roster-approval"
-import { applicationTitle, confirmationSummary, dayLabelText, declineProblem, monthHoursText, sourceLabel, waitingText, monthHoursRow, rosterSourceHref, swapProblems, withConfirmSteps,
-  type MonthHours, type SwapConfirmation } from "./shift-swap"
+import { applicationTitle, begunShifts, confirmationSummary, dayLabelText, declineProblem, monthHoursText, sourceLabel, waitingText, monthHoursRow, rosterSourceHref, swapProblems, withConfirmSteps,
+  type MonthHours, type RosterChange, type SwapConfirmation } from "./shift-swap"
 
 test("a roster day reads as its shift and times, or as the day off", () => {
   assert.equal(dayLabelText({ kind: "work", code: "A", name: "白班", start: "2026-12-14T08:00:00+08:00",
@@ -21,6 +21,18 @@ test("a roster day reads as its shift and times, or as the day off", () => {
     end: "2026-12-25T00:00:00+08:00" }, "2026-12-24"), "E班 16:00–次日 00:00")
   assert.equal(dayLabelText({ kind: "work", code: null, name: null, start: "2026-12-14T08:00:00+08:00",
     end: "2026-12-14T14:00:00+08:00" }, "2026-12-14"), "班次 08:00–14:00")
+})
+
+test("a manager is told of the days whose shift has begun", () => {
+  const day = (date: string, kind: "work" | "off") => ({ kind, code: null, name: null,
+    start: kind === "work" ? `${date}T08:00:00+08:00` : null, end: null })
+  const change = (date: string, before: "work" | "off", after: "work" | "off") =>
+    ({ date, before: day(date, before), after: day(date, after) }) as unknown as RosterChange
+  // A shift moved off its day, one a colleague takes over, and a day off that stays one.
+  const changes = [change("2026-12-14", "work", "off"), change("2026-12-16", "off", "work"), change("2026-12-13", "off", "off")]
+  assert.deepEqual(begunShifts(changes, Date.parse("2026-12-14T07:59:00+08:00")), [])
+  assert.deepEqual(begunShifts(changes, Date.parse("2026-12-14T08:00:00+08:00")), ["2026-12-14"])
+  assert.deepEqual(begunShifts(changes, Date.parse("2026-12-17T00:00:00+08:00")), ["2026-12-14", "2026-12-16"])
 })
 
 test("the colleague's confirmation comes before the managers", () => {

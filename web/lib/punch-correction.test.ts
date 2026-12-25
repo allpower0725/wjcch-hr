@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { AttendanceShift } from "./attendance"
-import { askedEnds, askedOvertimeEnds, correctionBounds, correctionEnds, correctionPoints, correctionProblems, correctionStatusLabels,
+import { askedEnds, blockText, askedOvertimeEnds, correctionBounds, correctionEnds, correctionPoints, correctionProblems, correctionStatusLabels,
   correctionTimeNote, endsText, judgedEnds, overtimeCorrection, parseCorrectionPost, parseApprovalCasePost,
   postedTimes, requestedEnds, resolveCorrectionEnd, resolveCorrectionTime, taipeiClock, type CorrectionInput, type OvertimeCorrectionItem } from "./punch-correction"
 
@@ -105,9 +105,18 @@ test("only well formed corrections reach the database", () => {
   assert.equal(parseCorrectionPost({ ...submit, previousCaseId: "0" }), null)
   assert.equal(parseCorrectionPost({ action: "correctionWithdraw", caseId: "x" }), null)
   assert.equal(parseCorrectionPost({ action: "correctionWithdraw", caseId: "9", reason: "" }), null)
+  assert.equal(parseCorrectionPost({ action: "correctionWithdraw", caseId: "9", returned: false }), null)
+  assert.deepEqual(parseCorrectionPost({ action: "correctionWithdraw", caseId: "9", returned: true }),
+    { action: "correctionWithdraw", caseId: "9", returned: true })
   assert.equal(parseCorrectionPost({ action: "corrections", month: "2026-12" }), null)
   assert.equal(parseCorrectionPost(null), null)
   assert.equal(parseCorrectionPost([submit]), null)
+})
+
+test("a request whose manager left says who can take it back", () => {
+  assert.equal(blockText("目前關卡的簽核人已失效，需由管理者處理。"), "簽核人已失效，請申請人取回後重新送出。")
+  assert.equal(blockText("其他原因"), "其他原因")
+  assert.equal(blockText(null), null)
 })
 
 test("each end of a listed shift says what it needs", () => {
@@ -124,7 +133,7 @@ test("each end of a listed shift says what it needs", () => {
     { end: "out", label: "下班缺卡", tone: "issue" },
   ])
   assert.deepEqual(correctionStatusLabels, {
-    submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回",
+    submitted: "簽核中", approved: "已核准", returned: "已退回", rejected: "已駁回", withdrawn: "已取回", dropped: "已取消",
   })
 })
 

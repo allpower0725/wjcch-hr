@@ -182,7 +182,9 @@ export function SwapContent({ swap, applicant, staffing }: {
   )
 }
 
-export type SwapPrevious = { caseId: string; date: string; target: SwapPerson | null; targetDate: string; reason: string | null }
+export type SwapPrevious = { caseId: string; date: string; target: SwapPerson | null; targetDate: string; reason: string | null
+  /** The colleague did not agree, so another one has to be chosen. */
+  declined?: boolean }
 type Touchable = keyof SwapProblems
 
 /** The 調班 form: my work day, the colleague and their day or a day off of my own, the changes the swap makes and the route it takes. */
@@ -201,9 +203,10 @@ export function SwapForm({ today, workDays, route, prefillDate, onOwnDay, previo
 }) {
   const identity = useRosterIdentity()
   const [initial] = useState<{ date: string | null; target: SwapChoice | null; targetDate: string | null; reason: string }>(() => ({
-    date: previous?.date ?? (workDays.some((entry) => entry.date === prefillDate) ? prefillDate! : null),
-    target: previous ? previous.target ?? "own" : null,
-    targetDate: previous?.targetDate ?? null,
+    // A day no longer worked, or begun since, has to be chosen anew.
+    date: workDays.find((entry) => entry.date === (previous?.date ?? prefillDate))?.date ?? null,
+    target: previous && !previous.declined ? previous.target ?? "own" : null,
+    targetDate: previous && !previous.declined ? previous.targetDate : null,
     reason: previous?.reason ?? "",
   }))
   const [date, setDate] = useState<string | null>(initial.date)
@@ -447,7 +450,7 @@ export function SwapDecision({ caseId, kind, subject, onDone }: {
         <Check size={18} aria-hidden="true" /><span>同意</span>
       </Button>
       <DeclineAction caseId={caseId} subject={subject} disabled={busy}
-        onDone={() => finish("已回覆不同意。這件申請已結束。")} />
+        onDone={() => finish("已回覆不同意。這件申請已退回申請人。")} />
       {error && <Notice tone="error" role="alert" text={error} />}
     </div>
   )
@@ -501,10 +504,10 @@ function DeclineAction({ caseId, subject, disabled, onDone }: { caseId: string; 
 
   let content: ReactNode
   if (done) content = <ResultView message={{ tone: "back", title: "已回覆不同意",
-    text: <><strong>這件申請已結束</strong>，申請人會看到你的原因</> }} />
+    text: <><strong>這件申請已退回申請人</strong>，對方會看到你的原因</> }} />
   else content = <>
     <ConfirmHead icon={Ban} message={{ tone: "bad", title: "確認不同意", facts: [["申請", subject]],
-      text: <p>送出後<strong>這件申請結束</strong>，申請人會看到你的原因。</p> }} />
+      text: <p>送出後<strong>這件申請退回申請人</strong>，對方會看到你的原因。</p> }} />
     <form className={draft.form} method="post" action="/api/leave" onSubmit={send} noValidate aria-busy={sending}>
       <div className={`${draft.fields} ${shared.fields}`} inert={sending}>
         {error && <Notice tone="error" ref={formError} tabIndex={-1} role="alert" text={error} />}

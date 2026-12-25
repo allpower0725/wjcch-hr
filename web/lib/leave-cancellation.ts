@@ -1,5 +1,5 @@
 import {
-  leavePeriodLabel, longLeaveDates, type CancelPeriod, type LeaveCase, type LeaveRequestBody, type LeaveShift, type LeaveStatus, type LeaveSummary,
+  leavePeriodLabel, longLeaveDates, taipeiStamp, type CancelPeriod, type LeaveCase, type LeaveRequestBody, type LeaveShift, type LeaveStatus, type LeaveSummary,
   type LeaveType,
 } from "./leave-request"
 import { offsetDate } from "./roster-calendar"
@@ -70,29 +70,37 @@ export function applicationPeriod(application: LeaveSummary) {
   return `${before} → ${after}`
 }
 
-/** Days given back can be at most this many days ago. */
-const cancelDays = 7
+/** The first day that can be given back: seven days ago, or the one a returned 銷假 began with when that is earlier. */
+function earliest(today: string, since?: string) {
+  const week = offsetDate(today, -7)
+  return since && since < week ? since : week
+}
+
+/** The day a 銷假 begins with: the one after the last that stays, or the first of the leave. */
+export const cancelSince = ({ startsAt, lastDate }: { startsAt: string; lastDate: string | null }) =>
+  lastDate ? offsetDate(lastDate, 1) : taipeiStamp(startsAt).slice(0, 10)
 
 /** The shifts a leave by shift can stop at, first to last: not its last one, and the next one not too long ago. */
-export function stayingShifts(shifts: LeaveShift[], today: string) {
-  const limit = offsetDate(today, -cancelDays)
+export function stayingShifts(shifts: LeaveShift[], today: string, since?: string) {
+  const limit = earliest(today, since)
   return shifts.filter((_, index) => index + 1 < shifts.length && shifts[index + 1].date >= limit)
 }
 
 /** Which ways a leave can be given back today: all of it, or only its later part. */
-export function cancelWays({ byDay, startsAt, endsAt, shifts }: Pick<CancelTarget, "byDay" | "startsAt" | "endsAt" | "shifts">, today: string) {
-  const limit = offsetDate(today, -cancelDays)
-  if (!byDay) return { full: !shifts.length || shifts[0].date >= limit, early: stayingShifts(shifts, today).length > 0 }
+export function cancelWays({ byDay, startsAt, endsAt, shifts }: Pick<CancelTarget, "byDay" | "startsAt" | "endsAt" | "shifts">, today: string, since?: string) {
+  const limit = earliest(today, since)
+  if (!byDay) return { full: !shifts.length || shifts[0].date >= limit, early: stayingShifts(shifts, today, since).length > 0 }
   const { first, last } = longLeaveDates({ startsAt, endsAt })
   return { full: first >= limit, early: last > first && last >= limit }
 }
 
 /** What is wrong with the day chosen as the last one of 長假 that stays; the database checks it again. */
-export function lastDayProblem(value: string | null, { startsAt, endsAt }: { startsAt: string; endsAt: string }, today: string) {
+export function lastDayProblem(value: string | null, { startsAt, endsAt }: { startsAt: string; endsAt: string }, today: string,
+  since?: string) {
   if (!value || !validRosterDate(value)) return "請選擇最後請假日。"
   const { first, last } = longLeaveDates({ startsAt, endsAt })
   if (value < first || value >= last) return "最後請假日要在原請假期間內，並早於原結束日。"
-  const limit = offsetDate(today, -cancelDays)
+  const limit = earliest(today, since)
   if (offsetDate(value, 1) < limit) return `只能取消 ${Number(limit.slice(5, 7))} 月 ${Number(limit.slice(8))} 日以後的請假。`
   return undefined
 }
