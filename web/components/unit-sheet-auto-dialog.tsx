@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
-import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input"
+import { NumberInput, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input"
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from "@ui-sdk/react/progress"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
@@ -24,6 +24,7 @@ import type { RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import { editedRow, toChanges, withEdits, type SheetPerson, type SheetRow } from "../lib/unit-sheet"
 import type { FilledCells, SheetCell, SheetWork } from "../lib/unit-sheet-state"
+import { NumberControl } from "./number-control"
 import { ConfirmHead } from "./message"
 import { Notice } from "./notice"
 import { ShiftChip, typeTone } from "./shift-chip"
@@ -337,7 +338,7 @@ function Count({ label, value, min = 0, max, step = 1, change }: {
 }) {
   return (
     <NumberInput className={styles.count} locale="zh-TW" value={value} min={min} max={max} step={step} format={{ maximumFractionDigits: 1 }} onValueChange={change}>
-      <NumberInputGroup className={styles.countGroup}><NumberInputControl className={styles.countInput} aria-label={label} aria-invalid={value === null || undefined} aria-describedby={value === null ? issueId : undefined} /></NumberInputGroup>
+      <NumberInputGroup className={styles.countGroup}><NumberControl className={styles.countInput} aria-label={label} aria-invalid={value === null || undefined} aria-describedby={value === null ? issueId : undefined} /></NumberInputGroup>
     </NumberInput>
   )
 }
@@ -380,7 +381,7 @@ function MonthRow({ person, rule, row, shifts, least, most, planned, days, chang
           : <NumberInput className={styles.stepper} locale="zh-TW" value={days} min={least} max={most} onValueChange={(value) => { if (value !== null) change(value) }}>
             <NumberInputGroup className={styles.stepperGroup}>
               <NumberInputDecrement className={styles.step} aria-label={`${person.name}減少 1 天`}><Minus size={18} aria-hidden="true" /></NumberInputDecrement>
-              <NumberInputControl className={styles.stepperInput} aria-label={`${person.name}本月休假天數`} />
+              <NumberControl className={styles.stepperInput} aria-label={`${person.name}本月休假天數`} />
               <NumberInputIncrement className={styles.step} aria-label={`${person.name}增加 1 天`}><Plus size={18} aria-hidden="true" /></NumberInputIncrement>
             </NumberInputGroup>
           </NumberInput>}</td>

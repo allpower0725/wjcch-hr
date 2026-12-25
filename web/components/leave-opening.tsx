@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Button } from "@ui-sdk/react/button"
 import { DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
-import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input"
+import { NumberInput, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { CircleAlert, Minus, Plus, Save, X } from "lucide-react"
 import { clock } from "../lib/attendance"
@@ -14,6 +14,7 @@ import {
 } from "../lib/employee-maintenance"
 import { formatLeaveDuration, formatLeaveHours, trimLeaveText } from "../lib/leave-request"
 import { rosterDateLabel } from "../lib/roster-calendar"
+import { NumberControl } from "./number-control"
 import { Notice } from "./notice"
 import buttons from "./action-button.module.css"
 import shared from "./line-binding-admin.module.css"
@@ -139,7 +140,7 @@ function Amount({ name, value, max, step, largeStep, unit, placeholder, autoFocu
         <NumberInputDecrement className={styles.hoursStep} aria-label={`減少 ${step} ${unit}`}>
           <Minus size={18} aria-hidden="true" />
         </NumberInputDecrement>
-        <NumberInputControl className={`${draft.note} ${styles.hoursInput}`} placeholder={placeholder} autoFocus={autoFocus} onBlur={onBlur} />
+        <NumberControl className={`${draft.note} ${styles.hoursInput}`} placeholder={placeholder} autoFocus={autoFocus} onBlur={onBlur} />
         <NumberInputIncrement className={styles.hoursStep} aria-label={`增加 ${step} ${unit}`}>
           <Plus size={18} aria-hidden="true" />
         </NumberInputIncrement>
