@@ -62,10 +62,6 @@
   padding: 0;
 }
 
-.later.later {
-  border-style: dashed;
-}
-
 .state {
   display: flex;
   flex-wrap: wrap;

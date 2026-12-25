@@ -1,4 +1,4 @@
-"""Exercise 自動排班: which units may use it and who, what a setting is suggested from, settings kept without overwriting someone
+"""Exercise 自動排班: every unit may use it and who, what a setting is suggested from, settings kept without overwriting someone
 else's, drafts kept as they were made, and that none of it touches a roster, with synthetic units in wjcch_db_test."""
 
 from datetime import timedelta
@@ -16,10 +16,6 @@ SETTING = {"spans": [{"start": 480, "end": 960, "need": [2, 2, 2, 2, 2, 1, 1, 1]
 RUN = {"setting": {**SETTING, "preferences": {"short": 1000}}, "daysOff": {"1": 9}, "kept": [], "result": [], "shortages": [], "milliseconds": 1200}
 
 
-def open_unit(conn, unit, is_open=True):
-    conn.execute("INSERT INTO hr.roster_auto_setting(department_id, is_open) VALUES (%s, %s)", (unit, is_open))
-
-
 def read(conn, actor, unit, month, history=True):
     return ask_sheet(conn, actor, "autoRead", unit, month, history=history)
 
@@ -35,17 +31,12 @@ def rosters(conn):
     """).fetchone()
 
 
-def test_a_unit_uses_it_once_opened(isolated_db):
+def test_every_unit_may_use_it(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    # Without a row, and with one that is closed.
-    assert read(conn, org.head, org.unit, month) == {"open": False}
-    open_unit(conn, org.unit, False)
-    assert read(conn, org.head, org.unit, month) == {"open": False}
-    assert keep(conn, org.head, org.unit, month, 0)["status"] == 403
-    assert ask_sheet(conn, org.head, "autoRun", org.unit, month, run=RUN)["status"] == 403
-    conn.execute("UPDATE hr.roster_auto_setting SET is_open = true WHERE department_id = %s", (org.unit,))
+    # Nothing is kept for the unit until its first setting is saved.
+    assert conn.execute("SELECT count(*) FROM hr.roster_auto_setting WHERE department_id = %s", (org.unit,)).fetchone() == (0,)
     assert read(conn, org.head, org.unit, month, history=False) == {"open": True}
     found = read(conn, org.head, org.unit, month)
     assert (found["open"], found["revision"], found["setting"], found["filled"], found["history"]) == (True, 0, None, None, [])
@@ -56,7 +47,6 @@ def test_only_whoever_sends_the_unit(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    open_unit(conn, org.unit)
     for actor in (org.staff, org.chief, org.executive, make_admin(conn)):
         for history in (True, False):
             assert read(conn, actor, org.unit, month, history)["status"] == 403
@@ -80,7 +70,8 @@ def test_a_setting_is_not_overwritten_unseen(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    open_unit(conn, org.unit)
+    # Someone else's first setting is on nobody's screen yet either.
+    assert keep(conn, org.head, org.unit, month, 1)["status"] == 409
     assert keep(conn, org.head, org.unit, month, 0) == {"revision": 1}
     assert keep(conn, org.head, org.unit, month, 0, {**SETTING, "maxRun": 7})["status"] == 409
     found = read(conn, org.head, org.unit, month)
@@ -97,7 +88,6 @@ def test_a_setting_is_not_overwritten_unseen(isolated_db):
 def test_it_is_suggested_from_rosters_in_force_before_the_month(isolated_db):
     conn = isolated_db
     org = Org(conn)
-    open_unit(conn, org.unit)
     month = next_month()
     following = (month + timedelta(days=32)).replace(day=1)
     night = [(1440, 1920)]
@@ -122,7 +112,6 @@ def test_every_draft_is_kept_and_no_roster_changes(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    open_unit(conn, org.unit)
     before = rosters(conn)
     first = [{"employeeId": org.staff, "date": month.isoformat(), "code": "A"}]
     second = [{"employeeId": org.staff, "date": month.isoformat(), "code": "R"}]
@@ -143,7 +132,6 @@ def test_a_reset_clears_the_drafts_and_keeps_the_setting(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    open_unit(conn, org.unit)
     assert keep(conn, org.head, org.unit, month, 0) == {"revision": 1}
     ask_sheet(conn, org.head, "autoRun", org.unit, month, run=RUN)
     login = sign_in(conn, make_admin(conn))
@@ -160,7 +148,6 @@ def test_a_switched_administrator_is_recorded(isolated_db):
     conn = isolated_db
     org = Org(conn)
     month = next_month()
-    open_unit(conn, org.unit)
     login = sign_in(conn, make_admin(conn))
     token, key = start(conn, login, org.head)
     as_head = lambda action, **fields: switch_request(conn, login, token, action, unitId=org.unit, month=text(month), **fields)

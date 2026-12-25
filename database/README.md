@@ -431,12 +431,12 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 `20261229090000_add_auto_roster` migration 保存單位的自動排班設定與每次的草稿。計算在網站主機執行，資料庫只負責讀取、權限與保存。除開放「呼吸照護組」的 1 列與 journal 列外不寫入資料，不改動班表；規則見[開發規範 §3.2](../docs/development-requirements.md#32-班表設定與生效)。
 
-- `hr.roster_auto_setting`：每單位一列，`is_open` 決定是否開放，`revision` 避免互相覆蓋設定。`hr.roster_auto_run`：每次執行一列，保存當時的設定、偏好數值、休假天數、已排、排入、人力不足處與計算時間。兩張表都啟用 RLS，不授權給其他角色。
+- `hr.roster_auto_setting`：每單位一列，第一次儲存設定時新增，`revision` 避免互相覆蓋設定。`hr.roster_auto_run`：每次執行一列，保存當時的設定、偏好數值、休假天數、已排、排入、人力不足處與計算時間。兩張表都啟用 RLS，不授權給其他角色。
 - 限制條件（只放寬）：`admin_identity_switch_action` 的動作加 `autoSetting`、`autoRun`。
 - 新增 3 個函式：`roster_auto_read`、`roster_auto_setting_save`、`roster_auto_run_save`。只有可送出該單位班表的人能使用，由 `roster_approval_request` 呼叫，不開放網頁角色直接使用。
 - 取代 3 個函式，名稱、參數與權限不變：`roster_approval_request`、`admin_identity_switch_request`、`admin_initialize_roster`。
 
-開放其他單位：由資料庫管理者新增或更新 `roster_auto_setting` 的 `is_open`。沒有這一列的單位視為尚未開放。
+`20270102090000_open_auto_roster_to_all_units` migration 取消逐單位開放：刪除 `roster_auto_setting.is_open`，並取代 `roster_auto_read`、`roster_auto_setting_save`、`roster_auto_run_save`，名稱、參數與權限不變。不改動班表、設定與草稿。先更新資料庫，再推送網頁；舊網頁可以使用新函式。回復：先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-open-auto-roster.sql`，恢復為只開放呼吸照護組，已儲存的設定與草稿保留。
 
 套用順序：須在 `20261227090000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試（`database/tests/test_auto_roster.py`），核對正式環境 3 個被取代函式與 migration 的基礎相同，套用前後的班表、送出與案件筆數相同，再寫入 journal，最後推送網頁。舊網頁可以使用新函式，但資料初始化須等網頁更新後才能執行。
 

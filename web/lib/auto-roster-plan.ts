@@ -17,8 +17,7 @@ import { cellKey, type FilledCells, type SheetCell } from "./unit-sheet-state"
 
 export type AutoEmployment = { employeeId: number; from: string | null; to: string | null }
 /** What the database keeps for a unit's month; history is each day of its rosters in force in the six months before. */
-export type AutoRead = { open: false } | {
-  open: true
+export type AutoRead = {
   revision: number
   setting: unknown
   employment: AutoEmployment[]
@@ -30,6 +29,8 @@ export type AutoView = {
   revision: number
   setting: AutoSetting
   suggested: boolean
+  /** There are rosters in force in the six months before to suggest it from. */
+  known: boolean
   employment: AutoEmployment[]
   filled: AutoFilled[]
   /** The days off and the holidays 全院行事曆 has for the month. */
@@ -54,13 +55,13 @@ export const autoShifts = (shifts: RosterShiftType[]): AutoShift[] => shifts
   .filter((shift) => shift.kind === "work" && shift.selectable && shift.defaults.length)
   .map((shift) => ({ code: shift.code, ranges: shift.defaults }))
 
-const historyDays = (read: AutoRead & { open: true }): AutoDay[] => read.history.map(([employeeId, date, code, starts, ends]) =>
+const historyDays = (read: AutoRead): AutoDay[] => read.history.map(([employeeId, date, code, starts, ends]) =>
   ({ employeeId, date, code, ranges: starts.map((start, index) => ({ start, end: ends[index] })) }))
 
-export function autoView(sheet: UnitSheet, read: AutoRead & { open: true }, holidays: ReadonlySet<string>): AutoView {
+export function autoView(sheet: UnitSheet, read: AutoRead, holidays: ReadonlySet<string>): AutoView {
   const saved = read.setting === null ? null : parseAutoSetting(read.setting) ?? null
   const { setting, suggested } = completeSetting(saved, sheet.people.map((person) => person.employeeId), autoShifts(sheet.shifts), historyDays(read), holidays)
-  return { revision: read.revision, setting, suggested, employment: read.employment, filled: read.filled ?? [],
+  return { revision: read.revision, setting, suggested, known: read.history.length > 0, employment: read.employment, filled: read.filled ?? [],
     daysOff: monthStats(sheet.month, [...holidays]).off, holidays: [...holidays] }
 }
 
@@ -69,6 +70,10 @@ export function autoPlans(setting: Pick<AutoSetting, "people">, employeeId: numb
   const person = setting.people.find((item) => item.employeeId === employeeId)
   return person !== undefined && person.mode !== "skip" && person.codes.length > 0
 }
+
+/** Whom a run leaves out though they are not set to be: no shift is chosen for them yet. */
+export const withoutShifts = (setting: Pick<AutoSetting, "people">) => new Set(setting.people
+  .filter((person) => person.mode !== "skip" && !person.codes.length).map((person) => person.employeeId))
 
 type Month = Pick<UnitSheet, "month" | "longLeaves">
 /** The dates of the month each person is there for. */
@@ -104,7 +109,7 @@ const dayOf = (employeeId: number, date: string, entry: RosterEntry): AutoDay =>
 /** The month as the solver takes it: the sheet with the head's changes, the rosters before it, and the days to fill. */
 export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: {
   sheet: UnitSheet
-  read: AutoRead & { open: true }
+  read: AutoRead
   setting: AutoSetting
   holidays: ReadonlySet<string>
   changes: SheetChange[]

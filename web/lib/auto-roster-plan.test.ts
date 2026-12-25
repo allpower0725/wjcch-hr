@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { AutoSetting } from "./auto-roster"
 import {
-  autoInput, autoView, blanksToFill, daysOffShort, filledCells, filledEntry, parseAutoPost, refillable, sheetShortages, type AutoRead,
+  autoInput, autoView, blanksToFill, daysOffShort, filledCells, filledEntry, parseAutoPost, refillable, sheetShortages, withoutShifts, type AutoRead,
 } from "./auto-roster-plan"
 import type { RosterDay, RosterShiftType } from "./roster-draft"
 import { sheetRows, shiftEntry, toChanges, withEdits, type SheetPerson, type UnitSheet } from "./unit-sheet"
@@ -30,13 +30,13 @@ const sheet = (more: Partial<UnitSheet> = {}): UnitSheet => ({
 const setting: AutoSetting = { spans: [{ start: 480, end: 960, need: [1, 1, 1, 1, 1, 1, 1, 1] }], maxRun: 5, minRest: 660, people: [
   { employeeId: 1, mode: "rotate", codes: ["D", "N"] }, { employeeId: 2, mode: "fixed", codes: ["D"] }, { employeeId: 3, mode: "skip", codes: ["D"] }] }
 const employment = [1, 2, 3].map((employeeId) => ({ employeeId, from: null as string | null, to: null as string | null }))
-const read = (more: Partial<AutoRead & { open: true }> = {}): AutoRead & { open: true } =>
-  ({ open: true, revision: 1, setting, employment, filled: null, history: [], ...more })
+const read = (more: Partial<AutoRead> = {}): AutoRead =>
+  ({ revision: 1, setting, employment, filled: null, history: [], ...more })
 const none = new Set<string>()
 
 test("the window opens with the unit's setting, or one suggested when there is none", () => {
   const view = autoView(sheet(), read(), new Set([date(1)]))
-  assert.deepEqual([view.suggested, view.setting, view.daysOff], [false, setting, 9])
+  assert.deepEqual([view.suggested, view.known, view.setting, view.daysOff], [false, false, setting, 9])
   const history = Array.from({ length: 28 }, (_, index) => [1, `2027-02-${String(index + 1).padStart(2, "0")}`, "D", [480], [960]] as [number, string, string, number[], number[]])
   const suggested = autoView(sheet(), read({ setting: null, history }), none)
   assert.equal(suggested.suggested, true)
@@ -80,7 +80,7 @@ test("a run is one step, and going back also takes back what counts as filled", 
 })
 
 test("the solver gets the sheet with its changes, the month before it and the lately worked shifts", () => {
-  const history: (AutoRead & { open: true })["history"] = [[1, "2026-12-01", "D", [480], [960]], [1, "2027-02-27", "N", [1440], [1920]], [1, "2027-02-28", "R", [], []]]
+  const history: (AutoRead)["history"] = [[1, "2026-12-01", "D", [480], [960]], [1, "2027-02-27", "N", [1440], [1920]], [1, "2027-02-28", "R", [], []]]
   const changes = toChanges(withEdits(new Map(), sheetRows(sheet().days), [{ employeeId: 1, date: date(8), entry: shiftEntry(D) }]))
   const { input, kept } = autoInput({ sheet: sheet(), read: read({ history }), setting, holidays: none, changes, daysOff: { 1: 8 } })
   const [first, second, third] = input.people
@@ -107,6 +107,13 @@ test("days off still missing are told for those whose days are filled", () => {
   const rows = openSheet(sheet({ days: [day(1, date(2), RQ), day(1, date(3), R), day(2, date(3), D)] })).rows
   assert.deepEqual([...daysOffShort(rows, setting, { 1: 5, 2: 3, 3: 8 })], [[1, 3], [2, 3]])
   assert.deepEqual([...daysOffShort(rows, setting, { 1: 2, 2: 0 })], [])
+})
+
+test("a unit without rosters names everyone who still needs a shift", () => {
+  const view = autoView(sheet(), read({ revision: 0, setting: null }), none)
+  assert.deepEqual([view.suggested, view.known, [...withoutShifts(view.setting)]], [true, false, [1, 2, 3]])
+  const people = [{ ...setting.people[0], codes: [] }, setting.people[1], { ...setting.people[2], codes: [] }]
+  assert.deepEqual([...withoutShifts({ people })], [1])
 })
 
 test("a filled cell gets the shift's own times", () => {

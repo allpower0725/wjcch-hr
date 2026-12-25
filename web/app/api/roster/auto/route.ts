@@ -16,7 +16,6 @@ import { editedRow, fromChanges, sheetRows, withEdits, type UnitSheet } from "..
 export const maxDuration = 60
 
 const refuse = (error: string, status: number, more?: object) => NextResponse.json({ error, ...more }, { status })
-const closed = "可參考的班表資料不足，自動排班暫時還不能使用。"
 
 /** The unit's month, what is kept for 自動排班, and the holidays; or why there is none. */
 async function readMonth(mode: RosterMode, unitId: number, month: string) {
@@ -28,7 +27,6 @@ async function readMonth(mode: RosterMode, unitId: number, month: string) {
   ])
   if ("error" in sheet) return { error: sheet.error, status: sheet.status }
   if ("error" in read) return { error: read.error, status: read.status }
-  if (!read.open) return { error: closed, status: 403 }
   if (!hospital || !("holidays" in hospital)) return { error: "暫時無法讀取全院行事曆的假日，請稍後再試。", status: 503 }
   return { sheet, read, holidays: new Set(hospital.holidays.map((holiday) => holiday.date)) }
 }

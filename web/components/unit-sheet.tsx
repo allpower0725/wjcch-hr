@@ -42,7 +42,7 @@ gsap.registerPlugin(useGSAP)
 
 /** keep: changes to hold on to over a new reading; notice: what to say once it is there. */
 type Reading = { keep?: SheetEdits; notice?: string }
-type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; auto: boolean; version: number }
+type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; version: number }
 /** Answers a request to close: true when the window stays open, to ask first or to let go of a picked card. */
 type Guard = RefObject<(() => boolean) | null>
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -102,7 +102,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         { signal: controller.signal })
       const result = await response.json().catch(() => null)
       if (!response.ok || !result?.sheet) throw new Error(result?.error || "暫時無法讀取全單位班表，請稍後再試。")
-      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, auto: result.auto === true, ...reading, version: (before?.version ?? 0) + 1 }))
+      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, ...reading, version: (before?.version ?? 0) + 1 }))
       setRereading(false)
     } catch (problem) {
       if (controller.signal.aborted) return
@@ -704,10 +704,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         <div className={styles.actions}>
           <Button className={buttons.basic} data-tone="neutral" disabled={!work.past.length} focusableWhenDisabled onClick={undo}>
             <Undo2 size={18} aria-hidden="true" /><span>復原</span></Button>
-          {loaded.auto ? <Button ref={autoButton} className={buttons.basic} data-tone="neutral" onClick={() => setArranging(true)}>
+          <Button ref={autoButton} className={buttons.basic} data-tone="neutral" onClick={() => setArranging(true)}>
             <WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></Button>
-            : <button type="button" className={`${buttons.basic} ${styles.later}`} data-tone="neutral" aria-disabled="true"
-              onClick={() => tell("可參考的班表資料不足，自動排班暫時還不能使用。")}><WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></button>}
           <Button className={`${buttons.basic} ${styles.export}`} data-tone="primary" disabled={exporting} focusableWhenDisabled onClick={() => void exportSheet()}>
             <Download size={18} aria-hidden="true" /><span>匯出 Excel</span></Button>
           <Button className={buttons.basic} data-tone="primary" disabled={!unsaved || saving} focusableWhenDisabled onClick={() => void save()}>

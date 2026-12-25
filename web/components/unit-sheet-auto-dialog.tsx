@@ -16,7 +16,7 @@ import {
   type AutoSetting, type AutoSpan,
 } from "../lib/auto-roster"
 import {
-  autoPlans, autoShifts, blanksToFill, filledCells, plainDaysOff, plannable, refillable, type AutoPost, type AutoView,
+  autoPlans, autoShifts, blanksToFill, filledCells, plainDaysOff, plannable, refillable, withoutShifts, type AutoPost, type AutoView,
 } from "../lib/auto-roster-plan"
 import { periodText } from "../lib/period"
 import { dayMinutes, monthDates } from "../lib/roster-calendar"
@@ -169,8 +169,14 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
     })
   }
 
+  const missing = (setting: Pick<AutoSetting, "people">) => {
+    const ids = withoutShifts(setting)
+    return people.filter((person) => ids.has(person.employeeId)).map((person) => person.name)
+  }
+  const unchosen = view ? missing(view.setting) : []
+  const choosing = draft ? missing(draft) : []
   const notReady = !view ? undefined : view.suggested ? "單位設定尚未儲存，請先確認並儲存。" : dirty ? "單位設定有未儲存的變更，請先儲存。"
-    : plan && !plan.blanks ? "沒有需要補排的空白格。" : undefined
+    : plan && !plan.blanks && unchosen.length < people.length ? "沒有需要補排的空白格。" : undefined
   return (
     <Dialog open dismissible={!pending} onOpenChange={(open, details) => {
       if (open) return
@@ -204,6 +210,8 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
               <TabsPanel className={styles.panel} value="month">
                 {saved && <Notice tone="done" role="status" text="單位設定已儲存。" />}
                 {notReady && <Notice tone="info" text={notReady} />}
+                {!view.suggested && !dirty && unchosen.length > 0 && <Notice tone="info" more="請到單位設定選擇"
+                  text={`尚未選可上班別，不會自動排入：${unchosen.join("、")}。`} />}
                 <dl className={styles.facts}>
                   <div><dt>保留已排</dt><dd>{plan.kept} 格</dd></div>
                   <div><dt>自動補排</dt><dd>{plan.blanks} 格</dd></div>
@@ -220,7 +228,8 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
                 </Section>
               </TabsPanel>
               <TabsPanel className={styles.panel} value="unit">
-                {view.suggested && <Notice tone="info" text="以下依最近 6 個月的班表帶入。" more="確認後儲存，才能開始排班" />}
+                {view.suggested && <Notice tone="info" more="儲存後才能開始排班"
+                  text={view.known ? "以下依最近 6 個月的班表帶入，請確認。" : "最近 6 個月沒有已生效的班表。請填寫各時段需要人數，並選擇每人可上班別。"} />}
                 <Section title="各時段需要人數" action={<Button className={buttons.basic} data-tone="neutral" disabled={draft.spans.length >= autoLimits.spans}
                   onClick={() => setSpan("new")}><Plus size={18} aria-hidden="true" /><span>新增時段</span></Button>}>
                   <div className={styles.scroll}>
@@ -258,7 +267,9 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
             </>}
           </div>
           <footer className={styles.footer}>
-            {tab === "unit" && issue && <Notice id={issueId} className={styles.issue} tone="error" role="alert" text={issue} />}
+            {tab === "unit" && (issue ? <Notice id={issueId} className={styles.issue} tone={dirty ? "error" : "info"} role={dirty ? "alert" : undefined} text={issue} />
+              : choosing.length > 0 && <Notice className={styles.issue} tone="info"
+                text={`尚未選可上班別：${choosing.slice(0, 3).join("、")}${choosing.length > 3 ? `等 ${choosing.length} 人` : ""}。`} />)}
             {pending === "run" && <Progress className={styles.progress} value={null}>
               <ProgressLabel>排班計算中，約需 10 秒</ProgressLabel>
               <ProgressTrack className={styles.track}><ProgressIndicator className={styles.indicator} /></ProgressTrack>
@@ -266,7 +277,7 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
             <Button className={buttons.basic} data-tone="neutral" disabled={pending !== undefined} onClick={leave}>
               <X size={17} aria-hidden="true" /><span>取消</span></Button>
             {tab === "month"
-              ? <Button className={buttons.basic} data-tone="primary" data-fill="" disabled={!view || pending !== undefined || notReady !== undefined}
+              ? <Button className={buttons.basic} data-tone="primary" data-fill="" disabled={!plan?.blanks || pending !== undefined || notReady !== undefined}
                 focusableWhenDisabled onClick={run}><WandSparkles size={18} aria-hidden="true" /><span>{pending === "run" ? "排班中…" : "開始排班"}</span></Button>
               : <Button className={buttons.basic} data-tone="primary" data-fill="" disabled={pending !== undefined || issue !== undefined || (!dirty && !view?.suggested)}
                 focusableWhenDisabled onClick={save}><Check size={18} aria-hidden="true" /><span>{pending === "save" ? "儲存中…" : "儲存設定"}</span></Button>}
