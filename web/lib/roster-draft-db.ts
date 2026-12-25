@@ -65,11 +65,13 @@ export async function readRosterUnitView(mode: RosterMode, employeeNo: string, u
 
 function draftWriteParams(edit: RosterEdit) {
   const segments = edit.entry?.segments ?? []
+  const duty = edit.entry?.duty
   return [
     edit.unitId, edit.employeeId, edit.month + "-01", edit.revision, edit.dates, edit.entry?.kind ?? null,
     segments.map((segment) => rosterMinutes(segment.start, segment.startNextDay)),
     segments.map((segment) => rosterMinutes(segment.end, segment.endNextDay)),
-    edit.legacy ? null : edit.entry?.code ?? null, edit.entry?.note ?? null,
+    // 值班 goes with the shift's code, as B+DUTY, which no code can hold itself.
+    edit.legacy || !edit.entry ? null : edit.entry.code + (duty ? `+${duty.code}` : ""), edit.entry?.note ?? null,
   ]
 }
 

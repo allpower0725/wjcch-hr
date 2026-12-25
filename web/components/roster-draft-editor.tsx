@@ -15,10 +15,11 @@ import type { RosterHolidays } from "../lib/hospital-calendar"
 import { rosterAttention } from "../lib/attention-items"
 import type { PageAttention } from "../lib/attention-items-db"
 import {
-  dateWeekday, dayMinutes, groupRosterDays, monthDates, offsetDate, rosterDateLabel, rosterEntrySummary, shortRosterDate,
+  dateWeekday, dayMinutes, dutyName, groupRosterDays, monthDates, offsetDate, rosterDateLabel, rosterEntrySummary, shortRosterDate,
   hasCarriedWork, weekDates, weekdayName, workWindow, type RosterView,
 } from "../lib/roster-calendar"
 import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-off"
+import { dutyBadge, dutyNeighbours, dutyNotice } from "../lib/duty"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays } from "../lib/long-leave"
 import { inOrder } from "../lib/unit-sheet"
@@ -267,6 +268,17 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   const editorTargets = (overwrite: boolean) =>
     batch === "add" && !overwrite ? editorDates.filter((date) => !personDays?.has(date)) : editorDates
 
+  /** The first thing to look at about 值班 once the editor's dates hold this day. */
+  function dutyIssue(entry: RosterEntry, overwrite: boolean) {
+    const dates = editorTargets(overwrite)
+    const dayOf = (date: string) => dates.includes(date) ? entry : awayOn(date) ? undefined : personDays?.get(date)
+    for (const date of new Set(dates.flatMap(dutyNeighbours))) {
+      const duty = dayOf(date)?.duty
+      const issue = duty && dutyNotice(dayOf, date, dutyName(duty, current.shifts))
+      if (issue) return dates.length > 1 || date !== dates[0] ? `${shortRosterDate(date)} 的${issue}` : issue
+    }
+  }
+
   /** The next day of the month that can take a shift; 長假 days are passed over. */
   const nextEditable = (date: string) => monthDays.find((day) => day > date && !awayOn(day))
 
@@ -396,6 +408,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
                         {away && <span className={styles.dayBadge} data-kind="off" data-shift="L">假</span>}
                         {badge && (!away || entry) && <span className={styles.dayBadge} data-kind={entry?.kind ?? "empty"} data-shift={entry?.code}>
                           {badge}</span>}
+                        {entry?.duty && <span className={styles.dayBadge} data-kind="duty">{dutyBadge(dutyName(entry.duty, current.shifts))}</span>}
                         <span className={styles.dayCount} data-filled={count > 0}>
                           {draft ? <>{count}<span className={styles.dayCountTotal}>/{overviewPeople.length}</span></> : "—"}
                         </span>
@@ -503,7 +516,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
               batch={batch === "add"} clearOnly={!batch && Boolean(awayOn(editorDates[0]))}
               canContinue={!batch && nextEditable(editorDates[0]) !== undefined}
               daysOff={{ allowed: holidays?.daysOff, planned: employee ? plannedDaysOff(current.days, employee.employeeId, month) : 0 }}
-              leave={leaveChoice}
+              leave={leaveChoice} dutyIssue={dutyIssue}
               markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveFromEditor} dismissMessage={dismissMessage} />}
           </div>
         </DialogContent>

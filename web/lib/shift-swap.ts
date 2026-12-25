@@ -7,7 +7,9 @@ import type { RosterSource } from "./roster-draft"
 export type { RosterSource } from "./roster-draft"
 
 /** A roster day as the 請假/調班 page shows it: the shift with its first start and last end, or the day off. */
-export type DayLabel = { kind: "work" | "off"; code: string | null; name: string | null; start: string | null; end: string | null }
+export type DayLabel = { kind: "work" | "off"; code: string | null; name: string | null; start: string | null; end: string | null
+  /** The 值班 that goes with the day. */
+  duty?: { code: string; name: string } }
 
 /** One day a 調班 or 代班 changes: whose day, which date, and the day before and after. */
 export type RosterChange = { employeeId: number; employee: string; date: string; before: DayLabel; after: DayLabel }
@@ -95,10 +97,11 @@ export function shiftTimesText(start: string, end: string, date: string) {
     : `${clock(start, date)}–${clock(end, date)}`
 }
 
-/** 白班 08:00–17:00, 大夜 22:00–次日 06:00, or the day off's name. */
+/** 白班 08:00–17:00, 大夜 22:00–次日 06:00, or the day off's name, and 「＋ 值班」 when the day has one. */
 export function dayLabelText(day: DayLabel, date: string) {
-  if (day.kind === "off" || !day.start || !day.end) return day.name ?? day.code ?? "休假"
-  return `${day.name ?? day.code ?? "班次"} ${shiftTimesText(day.start, day.end, date)}`
+  const duty = day.duty ? ` ＋ ${day.duty.name}` : ""
+  if (day.kind === "off" || !day.start || !day.end) return (day.name ?? day.code ?? "休假") + duty
+  return `${day.name ?? day.code ?? "班次"} ${shiftTimesText(day.start, day.end, date)}${duty}`
 }
 
 /** The route of a 調班 or a leave with 代班人: the colleagues agree first, in the order given, then the managers in theirs. */

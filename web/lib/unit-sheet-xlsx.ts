@@ -1,12 +1,13 @@
 import type { Cell, Row, SheetData, SheetOptions } from "write-excel-file/browser"
+import { dutyBadge } from "./duty"
 import { longLeaveOn } from "./long-leave"
 import {
-  dateWeekday, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges, weekdayName,
+  dateWeekday, dutyName, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges, weekdayName,
 } from "./roster-calendar"
 import type { RosterEntry } from "./roster-draft"
 import { shiftBadge, shiftTone, type ShiftTone } from "./roster-view"
 import {
-  adjustedTimes, hourNumber, personTotals, sameEntry, staffingSpans, type SheetCalendar, type SheetPerson, type SheetRow, type UnitSheet,
+  adjustedTimes, hourNumber, personTotals, sameEntry, staffingSpans, type dutyCounts, type SheetCalendar, type SheetPerson, type SheetRow, type UnitSheet,
 } from "./unit-sheet"
 
 /** 全單位排班 as it stands on the screen, changes not saved included. */
@@ -19,6 +20,8 @@ export type SheetExport = {
   reference: ReadonlyMap<number, SheetRow>
   calendar: SheetCalendar | null
   counts: number[][]
+  /** How often each person has 值班 and how many have it each day, where the unit has any. */
+  duties?: ReturnType<typeof dutyCounts>
   short: ReadonlyMap<string, string>
   offShort: ReadonlyMap<number, number>
   /** What the line under the title says, a part each. */
@@ -37,6 +40,7 @@ const tones: Record<ShiftTone, { backgroundColor?: string; textColor: string }> 
   annual: { backgroundColor: "#F9D8C9", textColor: "#82401F" },
   comp: { textColor: "#82401F" },
   away: { backgroundColor: "#F8E7E4", textColor: "#893A38" },
+  duty: { backgroundColor: "#E9E1F7", textColor: "#57408A" },
 }
 const line = { borderColor: "#9FB3C8", borderStyle: "thin" } as const
 const changedLine = { borderColor: "#E08A5C", borderStyle: "thick" } as const
@@ -54,10 +58,10 @@ export const sheetFileName = ({ unit, month }: Pick<UnitSheet, "unit" | "month">
   `全單位班表_${unit.name.replace(/[\\/:*?"<>|]/g, "_")}_${month.replace("-", "")}.xlsx`
 
 /** One sheet: the month with its totals and staffing, then the shifts' times and the days with times or a note of their own. */
-export function sheetExport({ sheet, people, rows, reference, calendar, counts, short, offShort, notes, at }: SheetExport) {
+export function sheetExport({ sheet, people, rows, reference, calendar, counts, duties, short, offShort, notes, at }: SheetExport) {
   const { unit, month, shifts, longLeaves } = sheet
   const dates = monthDates(month)
-  const span = dates.length + 5
+  const span = dates.length + (duties ? 6 : 5)
   const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
   const dayFill = (date: string, holiday: string, weekend: string, other?: string) =>
     holidays.has(date) ? holiday : dateWeekday(date) % 6 === 0 ? weekend : other
@@ -71,7 +75,8 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     const away = !entry && longLeaveOn(longLeaves ?? undefined, person.employeeId, date)
     const tone = entry ? toneOf(entry) : away ? tones.away : undefined
     return {
-      value: entry ? shiftBadge(entry, false) : away ? "假" : undefined, type: String, fontWeight: "bold", ...middle,
+      // One cell holds one colour, so 值班 is a second line under the shift's.
+      value: entry ? `${shiftBadge(entry, false)}${entry.duty ? `\n${dutyBadge(dutyName(entry.duty, shifts))}` : ""}` : away ? "假" : undefined, type: String, fontWeight: "bold", ...middle, ...entry?.duty && { wrap: true },
       backgroundColor: dayFill(date, "#FDF1EC", "#EFF6FD"), ...tone && Object.fromEntries(Object.entries(tone).filter(([, color]) => color)),
       ...!sameEntry(entry, reference.get(person.employeeId)?.get(date)) && changedLine,
     }
@@ -82,11 +87,13 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     const hours = (minutes: number | undefined): Cell => minutes === undefined ? { value: "未設定", type: String, ...base }
       : { value: Number(hourNumber(minutes)), type: Number, ...base, ...minutes < 0 && lacking }
     return [{ value: `${off}${calendar ? `/${calendar.daysOff}` : ""}`, type: String, ...base, ...offShort.has(person.employeeId) && lacking },
-      hours(workMinutes), hours(annual), hours(comp)]
+      hours(workMinutes), ...duties ? [{ value: duties.people.get(person.employeeId) ?? 0, type: Number, ...base }] : [], hours(annual), hours(comp)]
   }
 
   const used = new Set(people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => rosterShiftFor(entry, shifts)?.id)))
   const timed = shifts.filter((shift) => shift.kind === "work" && shift.defaults.length > 0 && (shift.selectable || used.has(shift.id)))
+  const heldDuty = new Set(people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => entry.duty?.code)))
+  const dutyTypes = shifts.filter((shift) => shift.kind === "duty" && shift.defaults.length > 0 && (shift.selectable || heldDuty.has(shift.code)))
   const own = people.flatMap(({ person }) => dates.flatMap((date): Row[] => {
     const entry = rowOf(person).get(date)
     const times = adjustedTimes(entry, shifts)
@@ -102,23 +109,28 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     [{ value: "人員", type: String, height: 34, backgroundColor: "#E0EDFC", ...heading },
       ...dates.map((date): Cell => ({ value: `${Number(date.slice(8))}\n${weekdayName(date)}`, type: String,
         backgroundColor: dayFill(date, "#F9DCD0", "#DFECFA", "#F0F6FD"), ...heading })),
-      ...["休假\n天", "工時\n小時", "特休\n小時", "補休\n小時"].map((value): Cell => ({ value, type: String, backgroundColor: "#E0EDFC", ...heading }))],
+      ...["休假\n天", "工時\n小時", ...duties ? ["值班\n次"] : [], "特休\n小時", "補休\n小時"].map((value): Cell => ({ value, type: String, backgroundColor: "#E0EDFC", ...heading }))],
     ...people.map(({ person }, index): Row => [
-      { value: names[index], type: String, height: 22, fontWeight: "bold", alignVertical: "center", ...line }, ...cells(person), ...totals(person)]),
+      { value: names[index], type: String, height: [...rowOf(person).values()].some((entry) => entry.duty) ? 34 : 22, fontWeight: "bold", alignVertical: "center", ...line }, ...cells(person), ...totals(person)]),
     ...staffingSpans.map(({ label, hours }, index): Row => [
       { value: `${label} ${hours}`, type: String, backgroundColor: "#F0F6FD", fontWeight: "bold", ...line },
       ...counts[index].map((value, day): Cell => ({ value, type: Number, backgroundColor: "#F0F6FD", fontWeight: "bold", ...middle,
         ...short.has(`${index}/${dates[day]}`) && lacking }))]),
-    ...timed.length ? [[], wide("班別時段", { fontWeight: "bold" }), ...timed.map((shift): Row => [
-      { value: shift.code, type: String, fontWeight: "bold", ...middle, ...tones[shiftTone(shift.kind, shift.code, shift.defaults)] },
-      { value: shift.defaults.map(rangeLabel).join("、"), type: String, columnSpan: span - 1 }, ...fill(span - 2)])] : [],
+    ...duties ? [[{ value: "值班", type: String, backgroundColor: "#F0F6FD", textColor: "#57408A", fontWeight: "bold", ...line },
+      ...duties.days.map((value): Cell => ({ value, type: Number, fontWeight: "bold", ...middle,
+        ...value ? { backgroundColor: "#F0F6FD", textColor: "#57408A" } : lacking }))] as Row] : [],
+    ...timed.length || dutyTypes.length ? [[], wide("班別時段", { fontWeight: "bold" }), ...timed.map((shift): Row => [
+      { value: shift.code, type: String, fontWeight: "bold", ...middle, ...tones[shiftTone("work", shift.code, shift.defaults)] },
+      { value: shift.defaults.map(rangeLabel).join("、"), type: String, columnSpan: span - 1 }, ...fill(span - 2)]),
+    ...dutyTypes.map((shift): Row => [{ value: dutyBadge(shift.name), type: String, fontWeight: "bold", ...middle, ...tones.duty },
+      { value: `${shift.name}　${shift.defaults.map(rangeLabel).join("、")}`, type: String, columnSpan: span - 1 }, ...fill(span - 2)])] : [],
     ...own.length ? [[], wide("微調時段與備註", { fontWeight: "bold" }), ...own] : [],
   ]
   const code = Math.max(3, ...people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => textWidth(shiftBadge(entry, false)))))
   const options: SheetOptions<Blob> = {
     sheet: monthTitle, orientation: "landscape", stickyRowsCount: 4, stickyColumnsCount: 1,
     columns: [{ width: Math.min(30, Math.max(13, ...names.map((name) => textWidth(name) + 2))) },
-      ...dates.map(() => ({ width: code + 2 })), ...fill(4).map(() => ({ width: 8 }))],
+      ...dates.map(() => ({ width: code + 2 })), ...fill(duties ? 5 : 4).map(() => ({ width: 8 }))],
   }
   return { data, options }
 }

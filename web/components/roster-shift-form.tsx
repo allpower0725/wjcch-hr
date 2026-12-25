@@ -17,7 +17,9 @@ import {
 } from "../lib/roster-calendar"
 import { Notice } from "./notice"
 import { isLeaveDayOff, isPlainDayOff, leavePlanProblem, wholeDays, type LeaveDayOff, type LeaveRoom } from "../lib/roster-days-off"
-import { rosterSegmentIssue, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { rosterSegmentIssue, type RosterDuty, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { withDuty } from "../lib/duty"
+import { DutyField } from "./duty-field"
 import { ShiftNoteField } from "./shift-note-field"
 import { keyedSegments, plainSegments, ShiftTimesSection, Tip } from "./shift-times-section"
 import buttons from "./action-button.module.css"
@@ -40,7 +42,7 @@ export type DaysOffCount = { allowed?: number; planned: number }
 /** The person's 特休 or 補休 for the dates being saved. */
 export type LeaveChoice = { set: false } | ({ set: true; dates: number } & LeaveRoom)
 
-export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, daysOff, leave, markDirty, save,
+export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, date, canContinue, daysOff, leave, dutyIssue, markDirty, save,
   dismissMessage }: {
   initial?: RosterEntry
   shifts: RosterShiftType[]
@@ -54,6 +56,8 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   daysOff: DaysOffCount
   /** By whether dates planned already are replaced; undefined while the balance is not known, and then only saving checks it. */
   leave(code: LeaveDayOff, overwrite: boolean): LeaveChoice | undefined
+  /** What to look at again about the 值班 of this day once it is saved. */
+  dutyIssue(entry: RosterEntry, overwrite: boolean): string | undefined
   markDirty(): void
   save(entry: RosterEntry | null, next: boolean, overwrite: boolean): Promise<string | undefined>
   dismissMessage: string
@@ -64,6 +68,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
   const [code, setCode] = useState(original?.code ?? null)
   const [segments, setSegments] = useState(() => (initial?.segments ?? []).map((segment, key) => ({ key, ...segment })))
   const [note, setNote] = useState(initial?.note ?? "")
+  const [duty, setDuty] = useState<RosterDuty | undefined>(original?.duty)
   const [overwrite, setOverwrite] = useState(false)
   const [error, setError] = useState("")
   const [missing, setMissing] = useState("")
@@ -170,6 +175,14 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
     return `可用 ${(shift.code === "CL" ? formatLeaveDuration : formatLeaveHours)(quota.minutes)}${days ? `（${days} 天）` : ""}`
   }
 
+  /** The day as the form has it. */
+  function drafted(): RosterEntry | undefined {
+    if (!selected) return
+    const details = { code: selected.code, shiftId: selected.id, note: note.trim() || null }
+    return withDuty<RosterEntry>(selected.kind === "off" ? { ...details, kind: "off", segments: [] }
+      : { ...details, kind: "work", segments: plainSegments(segments) }, duty)
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
@@ -188,10 +201,7 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
       setValidationAttempt((attempt) => attempt + 1)
       return
     }
-    const details = { code: selected.code, shiftId: selected.id, note: note.trim() || null }
-    const entry: RosterEntry = selected.kind === "off"
-      ? { ...details, kind: "off", segments: [] }
-      : { ...details, kind: "work", segments: plainSegments(segments) }
+    const entry = drafted()!
     const submitter = (event.nativeEvent as SubmitEvent).submitter
     setError("")
     const problem = await save(entry, submitter?.getAttribute("value") === "next", overwrite)
@@ -263,6 +273,9 @@ export function ShiftForm({ initial, shifts, saving, dirty, batch, clearOnly, da
             </section>
           })}
         </>}
+        {!clearOnly && area && <DutyField shifts={shifts} duty={duty} saved={original?.duty}
+          notice={duty && selected && !timeIssue ? dutyIssue(drafted()!, overwrite) : undefined}
+          change={(next) => { updateForm(); setDuty(next) }} />}
         {selected?.note && <Tip>{selected.note}</Tip>}
         {selected?.kind === "work" && (
           <ShiftTimesSection segments={segments} date={date} valid={!timeIssue} error={timeError} invalid={highlighted?.invalid}

@@ -6,6 +6,8 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { Check, Trash2, X } from "lucide-react"
 import { presetSegments, rosterDateLabel, rosterShiftFor } from "../lib/roster-calendar"
 import { rosterSegmentIssue, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { withDuty } from "../lib/duty"
+import { DutyField } from "./duty-field"
 import { shiftTimes } from "./shift-chip"
 import { ShiftNoteField } from "./shift-note-field"
 import { keyedSegments, plainSegments, ShiftTimesSection } from "./shift-times-section"
@@ -14,11 +16,13 @@ import styles from "./roster-draft.module.css"
 import dialog from "./shift-dialog.module.css"
 
 /** Someone's day in 全單位排班: the times and note of the shift on it, changed on the sheet only. */
-export function SheetCellDialog({ name, date, entry, shifts, apply, close, finalFocus }: {
+export function SheetCellDialog({ name, date, entry, shifts, dutyIssue, apply, close, finalFocus }: {
   name: string
   date: string
   entry: RosterEntry
   shifts: RosterShiftType[]
+  /** What to look at again about the 值班 of this day. */
+  dutyIssue(entry: RosterEntry): string | undefined
   apply(entry: RosterEntry | null): void
   close(): void
   finalFocus(): HTMLElement | null
@@ -27,14 +31,19 @@ export function SheetCellDialog({ name, date, entry, shifts, apply, close, final
   const working = entry.kind === "work"
   const [segments, setSegments] = useState(() => keyedSegments(entry.segments))
   const [note, setNote] = useState(entry.note ?? "")
+  const [duty, setDuty] = useState(entry.duty)
   const issue = working ? rosterSegmentIssue(segments) : undefined
   const title = working ? shift?.name.replace(/\s*班$/, "") === entry.code ? `${entry.code} 班` : `${entry.code} ${shift?.name ?? ""}` : shift?.name ?? entry.code
 
+  /** The day as the dialog has it. */
+  function drafted(): RosterEntry {
+    const trimmed = note.trim() || null
+    return withDuty<RosterEntry>(entry.kind === "work" ? { ...entry, note: trimmed, segments: plainSegments(segments) } : { ...entry, note: trimmed }, duty)
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (issue) return
-    const trimmed = note.trim() || null
-    apply(entry.kind === "work" ? { ...entry, note: trimmed, segments: plainSegments(segments) } : { ...entry, note: trimmed })
+    if (!issue) apply(drafted())
   }
 
   return (
@@ -54,6 +63,7 @@ export function SheetCellDialog({ name, date, entry, shifts, apply, close, final
               {working && <ShiftTimesSection segments={segments} date={date} valid={!issue} error={issue?.message} invalid={issue?.invalid}
                 outlined change={setSegments}
                 applyDefaults={shift?.defaults.length ? () => setSegments(keyedSegments(presetSegments(shift))) : undefined} />}
+              <DutyField shifts={shifts} duty={duty} saved={entry.duty} notice={duty && !issue ? dutyIssue(drafted()) : undefined} change={setDuty} />
               <ShiftNoteField note={note} change={setNote} />
             </div>
             <div className={`${dialog.footer} ${styles.formActions}`}>

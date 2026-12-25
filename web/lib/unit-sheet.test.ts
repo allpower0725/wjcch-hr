@@ -63,7 +63,7 @@ test("changes come back from the server as the edits they were", () => {
   assert.equal(unsavedCount(fromChanges(changes, sheet(), base), edits), 0)
   assert.equal(unsavedCount(edits, new Map()), 3)
   // Someone who left the unit since keeps no changes.
-  assert.equal(fromChanges(changes, { people: [person(1)] }, base).size, 1)
+  assert.equal(fromChanges(changes, { people: [person(1)], shifts }, base).size, 1)
 })
 
 test("changes a page could not have made are refused", () => {

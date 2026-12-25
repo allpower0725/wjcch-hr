@@ -6,6 +6,7 @@ import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field"
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Input } from "@ui-sdk/react/input"
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Textarea } from "@ui-sdk/react/textarea"
@@ -13,16 +14,19 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy
   Trash2, X, type LucideIcon } from "lucide-react"
 import { clockTime, dayMinutes, durationLabel, rangeLabel, rosterAllowanceNote, rosterHours, segmentRanges } from "../lib/roster-calendar"
 import { rosterCodePattern, rosterSegmentIssue, type RosterSegment } from "../lib/roster-draft"
-import { shiftNameLimit, shiftNoteLimit, shiftSegmentLimit, shiftTypeTitle, type ShiftTypeError, type ShiftTypeField,
+import { dutyBadge } from "../lib/duty"
+import { dutyMinutes, shiftNameLimit, shiftNoteLimit, shiftSegmentLimit, shiftTypeTitle, type ShiftTypeError, type ShiftTypeField,
   type ShiftTypeOverview, type ShiftTypeRequest, type ShiftTypeResult, type ShiftTypeSegment, type ShiftTypeSetting,
   type ShiftTypeUnit } from "../lib/shift-types"
 import { LoadingFeedback } from "./loading-state"
+import { ShiftChip } from "./shift-chip"
 import { TimeFields } from "./shift-segment-fields"
 import { Notice } from "./notice"
 import { ConfirmHead, Emphasis, type Fact } from "./message"
 import buttons from "./action-button.module.css"
 import panel from "./roster-workspace.module.css"
 import draft from "./roster-draft.module.css"
+import dialog from "./shift-dialog.module.css"
 import styles from "./shift-type-settings.module.css"
 
 type Scope = "default" | number
@@ -53,7 +57,9 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
   const unit = scope === "default" ? undefined : overview.units.find((item) => item.id === scope)
   const unitId = unit?.id ?? null
   const scoped = overview.shifts.filter((shift) => shift.unitId === unitId)
-  const active = scoped.filter((shift) => shift.active)
+  // 值班 is no shift: a unit with 值班 alone still uses the hospital's shifts.
+  const active = scoped.filter((shift) => shift.active && !shift.duty)
+  const duties = scoped.filter((shift) => shift.active && shift.duty)
   const inactive = scoped.filter((shift) => !shift.active)
   const defaultActive = overview.shifts.filter((shift) => shift.unitId === null && shift.active)
   const scopeName = unit?.name ?? "預設班別"
@@ -208,6 +214,27 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
           {!unit && active.length === 1 && <p id={lastDefaultId} className={styles.hint}>預設班別至少要保留一個啟用中的班別。</p>}
         </section>
 
+        {duties.length > 0 && <section aria-labelledby="active-duty-title">
+          <div className={styles.sectionHeader}>
+            <h2 id="active-duty-title">啟用中的值班</h2>
+            <span className={panel.count}>{duties.length}</span>
+          </div>
+          <ul className={styles.cards} role="list">{duties.map((shift, index) => <li key={shift.id} data-shift-id={shift.id}>
+            <ShiftCard shift={shift}>
+              <CardButton tone="neutral" icon={<Pencil size={18} aria-hidden="true" />} label="編輯" shift={shift}
+                disabled={busy} onClick={() => openEditor(shift)} />
+              <CardButton tone="danger" icon={<EyeOff size={18} aria-hidden="true" />} label="停用" shift={shift}
+                disabled={busy} onClick={() => toggle(shift)} />
+              {duties.length > 1 && <>
+                <CardButton tone="neutral" icon={<ArrowUp size={18} aria-hidden="true" />} label="上移" shift={shift} move="up"
+                  disabled={busy || index === 0} onClick={() => move(shift, "up")} />
+                <CardButton tone="neutral" icon={<ArrowDown size={18} aria-hidden="true" />} label="下移" shift={shift} move="down"
+                  disabled={busy || index === duties.length - 1} onClick={() => move(shift, "down")} />
+              </>}
+            </ShiftCard>
+          </li>)}</ul>
+        </section>}
+
         {inactive.length > 0 && (
           <Collapsible className={styles.inactive} open={inactiveOpen} onOpenChange={(open) => setInactiveOpen(open)}>
             <h2 className={styles.disclosureHeading}>
@@ -223,7 +250,7 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
                     <ShiftCard shift={shift}>
                       <CardButton tone="neutral" icon={<Pencil size={18} aria-hidden="true" />} label="編輯" shift={shift}
                         disabled={busy} onClick={() => openEditor(shift)} />
-                      {unit && !active.length ? (
+                      {unit && !active.length && !shift.duty ? (
                         <Confirm tone="primary" icon={Eye} label="啟用" shift={shift} disabled={busy}
                           title="改用專屬班別" confirm="啟用並改用專屬班別"
                           facts={[["單位", scopeName], ["啟用", shiftTypeTitle(shift)]]}
@@ -245,13 +272,15 @@ export function ShiftTypeSettings({ initial }: { initial: ShiftTypeOverview }) {
       <Dialog open={editor !== undefined} presentation="auto" dismissible={!dirty && !busy}
         onDismissAttempt={() => { if (!busy) setDismissMessage("有未儲存的變更。請儲存，或使用「放棄變更」。") }}
         onOpenChange={(open) => { if (!open && !busy) setEditor(undefined) }}>
-        <DialogContent className={draft.dialog}
+        <DialogContent className={`${draft.dialog} ${draft.shiftDialog}`}
           finalFocus={() => (invoker.current?.isConnected ? invoker.current : null) ?? addButton.current}>
-          <div className={draft.dialogStack}>
-            <DialogTitle className={draft.dialogTitle}>{editor?.shift ? "編輯班別" : "新增班別"}</DialogTitle>
-            <DialogDescription className={draft.description}>
-              {scopeName}{editor?.shift ? ` · 代號 ${editor.shift.code}（建立後不可修改）` : ""}
-            </DialogDescription>
+          <div className={`${draft.dialogStack} ${dialog.stack}`}>
+            <header className={dialog.header}><div>
+              <DialogTitle className={draft.dialogTitle}>{editor?.shift ? editor.shift.duty ? "編輯值班" : "編輯班別" : "新增班別"}</DialogTitle>
+              <DialogDescription className={dialog.description}>
+                {scopeName}{editor?.shift ? ` · 代號 ${editor.shift.code}（建立後不可修改）` : ""}
+              </DialogDescription>
+            </div></header>
             {editor && <ShiftTypeForm key={editor.key} shift={editor.shift} unitId={unitId}
               switchesToOwn={Boolean(unit) && !active.length && !editor.shift} saving={busy} dirty={dirty}
               dismissMessage={dismissMessage} markDirty={() => { setDirty(true); setDismissMessage("") }} save={saveEditor} />}
@@ -304,13 +333,13 @@ function ShiftCard({ shift, children }: { shift: ShiftTypeSetting; children: Rea
   return (
     <article className={styles.card} data-active={shift.active}>
       <header>
-        <h3>{shiftTypeTitle(shift)}</h3>
+        <h3>{shift.duty && <span aria-hidden="true"><ShiftChip tone="duty">{dutyBadge(shift.name)}</ShiftChip> </span>}{shiftTypeTitle(shift)}</h3>
         <span className={styles.badge} data-active={shift.active}>{shift.active ? "啟用中" : "已停用"}</span>
       </header>
       <div className={styles.details}>
-        <p>{shift.segments.map(rangeLabel).join("、")}（{durationLabel(hours.work)}）</p>
+        <p>{shift.segments.map(rangeLabel).join("、")}{!shift.duty && `（${durationLabel(hours.work)}）`}</p>
         <p className={styles.meta}>
-          加給 {hours.allowance ? durationLabel(hours.allowance) : "無"} · {shift.usedDays ? `已用於 ${shift.usedDays} 天` : "尚未排用"}
+          {shift.duty ? "只計次數" : `加給 ${hours.allowance ? durationLabel(hours.allowance) : "無"}`} · {shift.usedDays ? `已用於 ${shift.usedDays} 天` : "尚未排用"}
         </p>
         {shift.note && <p className={styles.meta}>{shift.note}</p>}
       </div>
@@ -395,6 +424,8 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
   const [note, setNote] = useState(shift?.note ?? "")
   const [segments, setSegments] = useState<SegmentDraft[]>(() =>
     shift ? shift.segments.map(toDraft) : [{ key: 0, ...blankSegment }])
+  const [duty, setDuty] = useState(shift?.duty ?? false)
+  const [dutyTime, setDutyTime] = useState<{ start?: number; end?: number }>(shift?.duty ? shift.segments[0] : {})
   const [errors, setErrors] = useState<Errors>({})
   const [attempted, setAttempted] = useState(false)
   const [focusRequest, setFocusRequest] = useState(0)
@@ -402,11 +433,13 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
   const edited = useRef({ code: false, name: false })
   const formErrorRef = useRef<HTMLParagraphElement>(null)
   const timeErrorId = useId()
-  const issue = rosterSegmentIssue(segments)
+  const { start: dutyStart, end: dutyEnd } = dutyTime
+  const issue = !duty ? rosterSegmentIssue(segments) : dutyStart === undefined || dutyEnd === undefined
+    ? { invalid: new Set<number>(), message: "請選擇開始和結束時間。" } : undefined
   const shownIssue = attempted ? issue : undefined
   const timeMessage = shownIssue?.message ?? errors.segments
   const firstInvalid = shownIssue?.invalid.size ? Math.min(...shownIssue.invalid) : undefined
-  const totals = issue ? undefined : rosterHours(segmentRanges(segments))
+  const totals = issue || duty ? undefined : rosterHours(segmentRanges(segments))
 
   useEffect(() => {
     if (!focusRequest) return
@@ -439,12 +472,12 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
       setFocusRequest((count) => count + 1)
       return
     }
-    const ranges = segmentRanges(segments)
+    const ranges = duty ? [{ start: dutyStart!, end: dutyEnd! }] : segmentRanges(segments)
     const details = { name: name.trim(), note: note.trim() || null, starts: ranges.map((range) => range.start),
       ends: ranges.map((range) => range.end) }
     const request: ShiftTypeRequest = shift
       ? { action: "update", id: shift.id, revision: shift.revision, ...details }
-      : { action: "create", unitId, code, ...details }
+      : { action: "create", unitId, code, ...details, ...duty && { duty: true } }
     const problem = await save(request, shiftTypeTitle({ code: shift?.code ?? code, name: details.name }))
     if (problem) {
       setErrors(problem.field ? { [problem.field]: problem.error } : { form: problem.error })
@@ -454,16 +487,29 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
 
   return (
     <form className={draft.form} method="post" action="/api/admin/shift-types" onSubmit={submit} noValidate aria-busy={saving}>
-      <div className={`${draft.fields} ${styles.fields}`} ref={fields} inert={saving}>
+      <div className={`${draft.fields} ${dialog.fields} ${styles.fields}`} ref={fields} inert={saving}>
         {errors.form && <Notice ref={formErrorRef} tabIndex={-1} tone="error" role="alert" text={errors.form} />}
-        {switchesToOwn && <p className={styles.callout}>
+        {!shift && unitId !== null && <RadioGroup className={dialog.areas} value={duty ? "duty" : "shift"} aria-label="種類" onValueChange={(next) => {
+          edit()
+          setAttempted(false)
+          setErrors({})
+          setDuty(next === "duty")
+          // The name most 值班 go by, unless one was typed.
+          if (!edited.current.name) setName(next === "duty" ? "值班" : "")
+        }}>
+          <label className={dialog.area}><Radio value="shift"><RadioIndicator /></Radio><span>一般班別</span></label>
+          <label className={dialog.area}><Radio value="duty"><RadioIndicator /></Radio>
+            <span aria-hidden="true"><ShiftChip tone="duty">值</ShiftChip></span><span>值班 <span className={styles.kindNote}>只計次數</span></span></label>
+        </RadioGroup>}
+        {switchesToOwn && !duty && <p className={styles.callout}>
           新增後，此單位改用專屬班別，班表選單只列出此單位的班別。若要沿用預設班別再調整，請取消並使用「複製預設班別」。
         </p>}
+        <div className={styles.pair}>
         {!shift && (
           <Field name="code" invalid={errors.code ? true : undefined} className={styles.field}>
             <FieldLabel className={panel.label}>代號<span className="required-mark" aria-hidden="true">*</span></FieldLabel>
             <Input className={draft.note} value={code} required maxLength={12} autoFocus autoComplete="off" autoCapitalize="characters"
-              placeholder="例如 A 或 N2，建立後不可修改" spellCheck={false} onValueChange={(value) => {
+              placeholder={`例如 ${duty ? "DUTY" : "A 或 N2"}，建立後不可修改`} spellCheck={false} onValueChange={(value) => {
                 const next = value.toUpperCase()
                 edited.current.code = true
                 edit()
@@ -488,8 +534,29 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
             onBlur={() => { if (edited.current.name) setErrors((current) => ({ ...current, name: nameError(name) })) }} />
           {errors.name && <FieldError match className={styles.error}><ErrorMark />{errors.name}</FieldError>}
         </Field>
+        </div>
 
-        <div className={draft.shiftTiming} data-time-invalid={errors.segments ? true : undefined}>
+        {duty && <section className={dialog.panel} data-time-invalid={timeMessage ? true : undefined} aria-labelledby={`${timeErrorId}-title`}>
+          <h3 className={dialog.panelTitle} id={`${timeErrorId}-title`}>時段</h3>
+          <div className={dialog.panelBody}>
+            {timeMessage && <TimeError id={timeErrorId} message={timeMessage} />}
+            <div className={styles.pair}>
+              <MomentSelect label="開始時間" name="start" value={dutyStart} times={dutyMinutes(dutyStart)}
+                issueId={timeMessage && (dutyStart === undefined || errors.segments) ? timeErrorId : undefined} change={(start) => {
+                  edit()
+                  setErrors((current) => ({ ...current, segments: undefined }))
+                  setDutyTime({ start, end: dutyEnd !== undefined && dutyEnd > start ? dutyEnd : undefined })
+                }} />
+              <MomentSelect label="結束時間" name="end" value={dutyEnd} times={dutyMinutes(dutyEnd, dutyStart)}
+                issueId={timeMessage && (dutyEnd === undefined || errors.segments) ? timeErrorId : undefined} change={(end) => {
+                  edit()
+                  setErrors((current) => ({ ...current, segments: undefined }))
+                  setDutyTime({ start: dutyStart, end })
+                }} />
+            </div>
+          </div>
+        </section>}
+        {!duty && <><div className={draft.shiftTiming} data-time-invalid={errors.segments ? true : undefined}>
           <h3 className={draft.sectionHeading}>工作時段</h3>
           <p className={draft.shiftHelp}>24 小時制，分鐘以 10 分鐘為單位，最多 {shiftSegmentLimit} 段，可排到次日。</p>
           {timeMessage && firstInvalid === undefined && <TimeError id={timeErrorId} message={timeMessage} />}
@@ -529,12 +596,12 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
             <output aria-label="加給時數">{totals ? durationLabel(totals.allowance) : "—"}</output>
           </div>
         </div>
-        <p className={draft.shiftHelp}>{rosterAllowanceNote}</p>
+        <p className={draft.shiftHelp}>{rosterAllowanceNote}</p></>}
 
         <Field name="note" invalid={errors.note ? true : undefined} className={styles.field}>
           <FieldLabel className={panel.label}>備註</FieldLabel>
           <Textarea className={`${draft.note} ${styles.textarea}`} value={note} maxLength={shiftNoteLimit} rows={2} autoResize
-            placeholder={`顯示在班別選單下方，最多 ${shiftNoteLimit} 字`}
+            placeholder={duty ? `選填，最多 ${shiftNoteLimit} 字` : `顯示在班別選單下方，最多 ${shiftNoteLimit} 字`}
             onValueChange={(value) => {
               edit()
               setNote(value)
@@ -553,6 +620,34 @@ function ShiftTypeForm({ shift, unitId, switchesToOwn, saving, dirty, dismissMes
         </Button>
       </div>
     </form>
+  )
+}
+
+/** One time of a 值班 as a single choice: 08:00, or 次日 08:00. */
+function MomentSelect({ label, name, value, times, issueId, change }: {
+  label: string
+  name: string
+  value: number | undefined
+  times: number[]
+  issueId: string | undefined
+  change(minute: number): void
+}) {
+  const items = times.map((minute) => ({ value: String(minute), label: `${minute >= dayMinutes ? "次日 " : ""}${clockTime(minute)}` }))
+  return (
+    <div className={styles.field}>
+      <Select items={items} name={name} value={value === undefined ? null : String(value)} placeholder="請選擇" presentation="auto" required
+        onValueChange={(next) => { if (next !== null) change(Number(next)) }}>
+        <SelectLabel className={panel.label}>{label}<span className="required-mark" aria-hidden="true">*</span></SelectLabel>
+        <SelectTrigger className={panel.trigger} aria-invalid={Boolean(issueId)} aria-describedby={issueId}>
+          <SelectValue className={panel.triggerValue} /><ChevronDown className={panel.chevron} size={16} aria-hidden="true" />
+        </SelectTrigger>
+        <SelectContent className={panel.options} sideOffset={4} collisionPadding={12}>
+          {items.map((item) => <SelectItem key={item.value} value={item.value} className={panel.option}>
+            {item.label}<SelectItemIndicator className={panel.indicator}><Check size={16} aria-hidden="true" /></SelectItemIndicator>
+          </SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
 

@@ -12,15 +12,16 @@ import { CircleCheck, Download, Eraser, Info, RefreshCw, Save, Send, Table2, Tri
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { shortageText, type AutoSetting } from "../lib/auto-roster"
 import { daysOffShort, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
+import { dutyBadge, dutyNeighbours, dutyNotice, dutyOf, dutyShifts, dutyTimes } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
-import { monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
+import { dutyName, monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
 import type { RosterUnit } from "../lib/roster-db"
-import { validRosterMonth, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { validRosterMonth, type RosterDuty, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, editTotals, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
+  blankDates, differences, dutyCounts, dutyNotices, editTotals, hasDuty, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { openSheet, sheetReducer, type SheetCell } from "../lib/unit-sheet-state"
@@ -185,9 +186,11 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
   )
 }
 
-type Card = { id: string; entry: RosterEntry | null; name: string }
+/** duty: a 值班 card, which adds to what a day has instead of taking its place. */
+type Card = { id: string; entry: RosterEntry | null; name: string; duty?: RosterDuty }
 const eraser: Card = { id: "eraser", entry: null, name: "清除" }
-const cardOf = (shift: RosterShiftType): Card => ({ id: String(shift.id), entry: shiftEntry(shift), name: shift.name })
+const cardOf = (shift: RosterShiftType): Card => shift.kind === "duty" ? { id: String(shift.id), entry: null, name: shift.name, duty: dutyOf(shift) }
+  : { id: String(shift.id), entry: shiftEntry(shift), name: shift.name }
 
 function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, rereading, reload }: {
   loaded: Loaded
@@ -228,6 +231,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const sendButton = useRef<HTMLButtonElement>(null)
   const autoButton = useRef<HTMLButtonElement>(null)
   const stroke = useRef(0)
+  /** Whether the press that ends now drew across cells, so that its click does nothing more. */
+  const drawn = useRef(false)
   /** The sheet with every step so far, which one stroke needs before the page is drawn again. */
   const latest = useRef(work)
   const popped = useRef<SheetCell[]>([])
@@ -244,6 +249,12 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   }, [sheet, work.base])
   const changed = useMemo(() => differences(people, reference, work.rows, month), [people, reference, work.rows, month])
   const counts = useMemo(() => staffing(work.rows, month, sheet.before, longLeaves), [work.rows, month, sheet, longLeaves])
+  const duties = useMemo(() => hasDuty(shifts, work.rows.values()) ? dutyCounts(work.rows, sheet) : undefined, [shifts, work.rows, sheet])
+  const dutyIssues = useMemo(() => !duties ? [] : people.flatMap((person) =>
+    [...dutyNotices(person.employeeId, work.rows.get(person.employeeId)!, sheet)].sort(([first], [second]) => first.localeCompare(second))
+      .map(([date, notice]) => ({ ...notice, day: `${person.name} ${shortRosterDate(date)}` }))), [duties, people, work.rows, sheet])
+  const toReassign = dutyIssues.filter((issue) => issue.kind === "leave").map((issue) => issue.day)
+  const toCheck = dutyIssues.filter((issue) => issue.kind === "time").map((issue) => issue.day)
   const problems = useMemo(() => {
     const kept = new Map<number, SheetProblem[]>()
     for (const problem of refused?.problems ?? []) {
@@ -269,7 +280,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const blanks = people.reduce((total, person) =>
     total + blankDates(work.rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const cards = shifts.filter((shift) => shift.selectable)
-  const wide = Math.max(1, ...shifts.filter((shift) => shift.selectable || sheet.days.some((day) => day.code === shift.code))
+  const wide = Math.max(1, ...shifts.filter((shift) => shift.kind !== "duty").filter((shift) => shift.selectable || sheet.days.some((day) => day.code === shift.code))
     .map((shift) => shiftBadge({ code: shift.code }, false).length))
   const blocked = sendProblem(sheet, work.edits, work.rows)
   const version = versionText(sheet)
@@ -323,7 +334,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   function refusal({ employeeId, date }: SheetCell, entry: RosterEntry | null) {
     if (entry && longLeaveOn(longLeaves ?? undefined, employeeId, date)) return `${nameOf(employeeId)} ${shortRosterDate(date)} 已核准長假。不能排班。`
     if (sheet.leaveDays.some((day) => day.employeeId === employeeId && day.date === date) && !work.edits.get(employeeId)?.has(date)) {
-      return `${nameOf(employeeId)} ${shortRosterDate(date)} 已申請請假，銷假後才能改排。`
+      return `${nameOf(employeeId)} ${shortRosterDate(date)} 已申請請假，銷假後才能改排。${
+        work.rows.get(employeeId)?.get(date)?.duty ? "要改派值班，請點選值班卡片再點這格。" : ""}`
     }
   }
 
@@ -358,7 +370,47 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (!free.length) return
     popped.current = [...popped.current, ...free]
     dispatch({ ...step, cells: free })
-    if (free.length === 1) setSpoken(`${nameOf(free[0].employeeId)} ${rosterDateLabel(free[0].date)}，${cellSummary(entry ?? undefined, shifts)}`)
+    tellPlaced(free, reason !== undefined)
+  }
+
+  /** Says what a cell holds now, and what to look at again about 值班 around the cells just changed. */
+  function tellPlaced(cells: SheetCell[], told: boolean) {
+    const rowOf = (id: number) => latest.current.rows.get(id)!
+    if (cells.length === 1) setSpoken(`${nameOf(cells[0].employeeId)} ${rosterDateLabel(cells[0].date)}，${
+      cellSummary(rowOf(cells[0].employeeId).get(cells[0].date), shifts)}`)
+    if (told || !duties) return
+    for (const { employeeId, date } of cells) {
+      const notices = dutyNotices(employeeId, rowOf(employeeId), sheet)
+      const near = dutyNeighbours(date).find((day) => notices.get(day)?.kind === "time")
+      if (near) return tell(`${nameOf(employeeId)} ${shortRosterDate(near)} 的${notices.get(near)!.text}，請確認。`)
+    }
+  }
+
+  /** Adds 值班 to days that have a shift or a day off, or takes it off them. */
+  function putDuty(cells: SheetCell[], duty: RosterDuty | null) {
+    const step = { type: "duty" as const, duty, stroke: stroke.current }
+    const free: SheetCell[] = []
+    let reason: string | undefined
+    for (const cell of cells) {
+      const day = `${nameOf(cell.employeeId)} ${shortRosterDate(cell.date)}`
+      const refused = !duty ? undefined : longLeaveOn(longLeaves ?? undefined, cell.employeeId, cell.date) ? `${day} 已核准長假。不能排值班。`
+        : !latest.current.rows.get(cell.employeeId)?.has(cell.date) ? `${day} 還沒排班別或休假，不能加排值班。` : undefined
+      if (refused) { reason ??= refused; continue }
+      free.push(cell)
+      latest.current = sheetReducer(latest.current, { ...step, cells: [cell] })
+    }
+    if (reason) tell(reason)
+    if (!free.length) return
+    popped.current = [...popped.current, ...free]
+    dispatch({ ...step, cells: free })
+    tellPlaced(free, reason !== undefined)
+  }
+
+  /** What pressing this cell with the card does to it and to the cells drawn over after it: a 值班 it has already comes off. */
+  function placing(card: Card, from: SheetCell) {
+    if (!card.duty) return (cells: SheetCell[]) => put(cells, card.entry)
+    const held = latest.current.rows.get(from.employeeId)?.get(from.date)?.duty?.code === card.duty.code
+    return (cells: SheetCell[]) => putDuty(cells, held ? null : card.duty!)
   }
 
   /** Puts a draft of 自動排班 on the sheet, as one step to undo. */
@@ -378,7 +430,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     setActive(cell)
     if (picked) {
       stroke.current += 1
-      put([cell], picked.entry)
+      placing(picked, cell)([cell])
     } else if (work.rows.get(cell.employeeId)?.has(cell.date)) {
       const reason = refusal(cell, null)
       if (reason) tell(reason)
@@ -389,7 +441,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   function pick(card: Card) {
     const same = picked?.id === card.id
     setPicked(same ? undefined : card)
-    setSpoken(same ? "已取消選取" : `已選取${card.name}，點格子${card.entry ? "排入" : "清除"}`)
+    setSpoken(same ? "已取消選取" : `已選取${card.name}，點格子${card.duty ? "加排，再點一次取消" : card.entry ? "排入" : "清除"}`)
   }
 
   function undo() {
@@ -455,7 +507,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         finish()
         if (canceled || !over) return
         stroke.current += 1
-        put([over], card.entry)
+        if (card.duty) putDuty([over], card.duty)
+        else put([over], card.entry)
         setActive(over)
       },
     })
@@ -464,11 +517,12 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
 
   /** With a card picked, a mouse or pen pressed on a cell fills the days it is drawn across, along that person's row. */
   function brush(event: PointerEvent<HTMLElement>) {
+    drawn.current = false
     if (!picked || event.button !== 0 || event.pointerType === "touch") return
     const from = cellOf(event.target as Element)
     if (!from) return
     const dates = monthDates(month)
-    const entry = picked.entry
+    const place = placing(picked, from)
     let reached = dates.indexOf(from.date)
     let x = event.clientX
     const row = (event.target as Element).closest("tr")!
@@ -480,7 +534,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       if (at < 0 || at === reached) return
       const cells = dates.slice(Math.min(at, reached), Math.max(at, reached) + 1).map((date) => ({ employeeId: from.employeeId, date }))
       reached = at
-      put(cells, entry)
+      place(cells)
       setActive({ employeeId: from.employeeId, date: dates[at] })
     }
     const scroll = createAutoScroll({ onScroll: paint })
@@ -488,7 +542,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       threshold: dragThreshold,
       onStart() {
         stroke.current += 1
-        put([from], entry)
+        drawn.current = true
+        place([from])
       },
       onMove(sample) {
         x = sample.x
@@ -642,9 +697,10 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (exporting) return
     setExporting(true)
     try {
-      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, short: shortDays, offShort, at: taipeiStamp(new Date().toISOString()),
+      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: shortDays, offShort, at: taipeiStamp(new Date().toISOString()),
         people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
         notes: [version.title, ...version.details, sizeText, ...ranTexts ? [ranTexts.count, ranTexts.staff, ranTexts.rest] : [], changedText,
+          toReassign.length > 0 && `已請假，值班請改派：${toReassign.join("、")}`,
           unsaved > 0 && "含尚未儲存的變更"].filter((note) => note !== false) })
     } catch {
       tell("暫時無法匯出全單位班表，請稍後再試。")
@@ -667,7 +723,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
 
   const edited = editing && work.rows.get(editing.employeeId)?.get(editing.date)
   const tray = (kind: RosterShiftType["kind"], title: string) => {
-    const shown = cards.filter((shift) => shift.kind === kind)
+    const shown = kind === "duty" ? dutyShifts(shifts) : cards.filter((shift) => shift.kind === kind)
+    if (kind === "duty" && !shown.length) return null
     return <div className={styles.group} role="group" aria-label={title}>
       <h2 aria-hidden="true">{title}</h2>
       {shown.map((shift) => {
@@ -679,8 +736,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
             if (!off) pick(cardOf(shift))
             else tell(spent === "未設定" ? `全單位都尚未設定${shift.name}餘額。請洽人事。` : `沒有人的${shift.name}餘額足夠再排一天。`)
           }}>
-          <span data-face=""><ShiftChip tone={typeTone(shift)}>{shiftBadge(shift, false)}</ShiftChip></span>
-          {kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
+          <span data-face=""><ShiftChip tone={typeTone(shift)}>{kind === "duty" ? dutyBadge(shift.name) : shiftBadge(shift, false)}</ShiftChip></span>
+          {kind === "duty" ? <><span className={shown.length > 1 ? undefined : "sr-only"}>{shift.name}</span><span className={styles.cardTimes}>{dutyTimes(shift.defaults[0])}</span></>
+            : kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
           {spent && <span className={styles.spent}>{spent}</span>}
         </button>
       })}
@@ -716,7 +774,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </div>
         {closeButton}
       </header>
-      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || conflict !== "" || undefined}>
+      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || dutyIssues.length > 0 || conflict !== "" || undefined}>
         <Info size={18} aria-hidden="true" />
         <span className={styles.who}>{sheet.unit.name}・{sizeText}</span>
         {version.live && <strong className={styles.live}><CircleCheck size={20} aria-hidden="true" />{version.title}</strong>}
@@ -728,20 +786,22 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </> : !version.live && <strong>{version.title}</strong>}
         {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
         {!ran && changedText && <span>{changedText}<span className={styles.more}>，送出後才會送簽</span></span>}
+        {toReassign.length > 0 && <strong>已請假，值班請改派：{listed(toReassign)}</strong>}
+        {toCheck.length > 0 && <span>值班和前後的班太近或重疊，請確認：{listed(toCheck)}</span>}
         {conflict && <span className={styles.conflict} role="alert">{conflict}
           <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></span>}
       </div>
       <div className={styles.tray}>
-        {tray("work", "班別")}{tray("off", "休假")}
-        <p className={styles.hint}>{picked ? "點格子或沿同一列拖過多天，按 Esc 取消選取" : "拖曳或點選卡片排班，點班別可微調時段"}</p>
+        {tray("work", "班別")}{tray("duty", "值班")}{tray("off", "休假")}
+        <p className={styles.hint}>{picked?.duty ? "點已有班別或休假的格子加排，再點一次取消，按 Esc 取消選取" : picked ? "點格子或沿同一列拖過多天，按 Esc 取消選取" : "拖曳或點選卡片排班，點班別可微調時段"}</p>
       </div>
       <div className={styles.scroller} ref={scroller} role="region" aria-label={`${sheet.unit.name}全單位班表，可捲動`}
         onPointerDown={(event) => { if (!dragRow(event)) brush(event) }}
-        onClick={(event: MouseEvent) => { const cell = cellOf(event.target as Element); if (cell) use(cell) }}
+        onClick={(event: MouseEvent) => { const cell = cellOf(event.target as Element); if (cell && !drawn.current) use(cell) }}
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} short={shortDays} offShort={offShort} active={active} viewerId={viewerId} wide={wide} />
+          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offShort={offShort} active={active} viewerId={viewerId} wide={wide} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />
@@ -749,6 +809,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       {toast && <p key={toast.key} className={styles.toast} role="status">
         {toast.done ? <CircleCheck size={20} aria-hidden="true" /> : <Info size={20} aria-hidden="true" />}<NoticeText text={toast.text} /></p>}
       {editing && edited && <SheetCellDialog name={nameOf(editing.employeeId)} date={editing.date} entry={edited} shifts={shifts}
+        dutyIssue={(entry) => entry.duty && dutyNotice((date) => date === editing.date ? entry : work.rows.get(editing.employeeId)?.get(date)
+          ?? sheet.before.find((day) => day.employeeId === editing.employeeId && day.date === date), editing.date, dutyName(entry.duty, shifts))}
         finalFocus={() => cellNode(editing)} close={() => setEditing(undefined)} apply={(entry) => {
           stroke.current += 1
           put([editing], entry, true)

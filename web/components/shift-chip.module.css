@@ -61,12 +61,30 @@
   --chip-text: #893a38;
 }
 
+.chip[data-tone="duty"] {
+  --chip: #e9e1f7;
+  --chip-line: #c9b8e8;
+  --chip-text: #57408a;
+}
+
+/* 值班 goes under the shift or day off it was added to. */
+.stack {
+  display: grid;
+  gap: 0.25rem;
+  inline-size: 100%;
+}
+
 .week {
   inline-size: 100%;
   min-block-size: 2.75rem;
   padding-block: 0.25rem;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+.under {
+  min-block-size: 1.75rem;
+  padding-block: 0;
 }
 
 .times {

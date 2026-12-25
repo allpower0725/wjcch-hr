@@ -5,7 +5,9 @@ export type RosterSegment = {
   endNextDay: boolean
 }
 
-export type RosterEntry = { code: string; note: string | null; shiftId?: number } &
+/** 值班 added to a day that has a shift or a day off, in minutes from its midnight. It counts as a time, never as hours. */
+export type RosterDuty = { code: string; shiftId?: number; start: number; end: number }
+export type RosterEntry = { code: string; note: string | null; shiftId?: number; duty?: RosterDuty } &
   ({ kind: "work"; segments: RosterSegment[] } | { kind: "off"; segments: [] })
 /** An approved 調班 or 代班 that changed an effective day: the case, the people it concerned and the managers who approved it. */
 export type RosterSource = { caseId: string; kind: "swap" | "substitute"; people: number[]; reviewers: number[] }
@@ -15,7 +17,8 @@ export type RosterShiftType = {
   id: number
   code: string
   name: string
-  kind: RosterEntry["kind"]
+  /** duty: a 值班 of the unit, which goes beside a shift and never is one. */
+  kind: RosterEntry["kind"] | "duty"
   legacy: boolean
   departmentId: number | null
   selectable: boolean
@@ -67,6 +70,12 @@ function validSegment(value: unknown): value is RosterSegment {
     typeof value.startNextDay === "boolean" && typeof value.endNextDay === "boolean"
 }
 
+function parseDuty(value: unknown): RosterDuty | undefined {
+  if (!record(value) || typeof value.code !== "string" || !rosterCodePattern.test(value.code)) return
+  const { code, start, end } = value
+  return integer(start, 0) && integer(end, 1) && start < end && end < 2 * dayMinutes ? { code, start, end } : undefined
+}
+
 export function parseRosterEdit(value: unknown): RosterEdit | undefined {
   if (!record(value)) return
   const { unitId, employeeId, month, dates, revision, entry } = value
@@ -80,7 +89,9 @@ export function parseRosterEdit(value: unknown): RosterEdit | undefined {
   const code = legacy ? (entry.kind === "work" ? "X" : "OFF") : entry.code
   if (typeof code !== "string" || !rosterCodePattern.test(code) ||
       (!legacy && entry.note !== null && (typeof entry.note !== "string" || Array.from(entry.note).length > rosterNoteLimit))) return
-  const fields = { code, note: typeof entry.note === "string" ? entry.note.trim() || null : null }
+  const duty = entry.duty === undefined ? undefined : parseDuty(entry.duty)
+  if (entry.duty !== undefined && (!duty || legacy)) return
+  const fields = { code, note: typeof entry.note === "string" ? entry.note.trim() || null : null, ...duty && { duty } }
   const edit = { unitId, employeeId, month, dates, revision, legacy }
   if (entry.kind === "off" && !entry.segments.length) {
     return { ...edit, entry: { ...fields, kind: "off", segments: [] } }

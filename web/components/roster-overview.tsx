@@ -3,7 +3,7 @@ import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { Clock3, Plus } from "lucide-react"
 import {
-  concurrentStaffing, dateWeekday, dayMinutes, durationLabel, offsetDate, rangeLabel, rosterAllowanceNote, rosterDateLabel,
+  concurrentStaffing, dateWeekday, dayMinutes, durationLabel, dutyName, offsetDate, rangeLabel, rosterAllowanceNote, rosterDateLabel,
   rosterEntrySummary, rosterMonthHours, rosterShiftFor, segmentRanges, shortRosterDate, weekDates, workWindow,
   type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
@@ -224,7 +224,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           const away = longLeaveOn(longLeaves, person.employeeId, date)
           const status = personStatus?.(person)
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
-            ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}` : undefined
+            ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}${entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : ""}` : undefined
           return (
             <li key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}

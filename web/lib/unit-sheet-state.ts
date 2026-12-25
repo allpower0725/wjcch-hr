@@ -1,4 +1,5 @@
-import type { RosterEntry } from "./roster-draft"
+import { withDuty } from "./duty"
+import type { RosterDuty, RosterEntry } from "./roster-draft"
 import {
   editedRow, fromChanges, sameEntry, sheetRows, toChanges, withEdits, type SheetEdits, type SheetRow, type UnitSheet,
 } from "./unit-sheet"
@@ -25,6 +26,8 @@ export type SheetWork = {
 
 export type SheetStep =
   | { type: "put"; cells: SheetCell[]; entry: RosterEntry | null; stroke: number; exact?: boolean }
+  /** Adds 值班 to days that have a shift or a day off, or takes it off them. */
+  | { type: "duty"; cells: SheetCell[]; duty: RosterDuty | null; stroke: number }
   | { type: "fill"; cells: (SheetCell & { entry: RosterEntry | null })[]; filled: FilledCells; known?: FilledCells }
   | { type: "undo" }
   | { type: "saved"; edits: SheetEdits; revision: number }
@@ -49,6 +52,14 @@ export function openSheet(sheet: UnitSheet, onScreen?: SheetEdits): SheetWork {
   return { ...work, edits, saved, rows: applied(work, edits), revision: sheet.plan?.revision ?? 0, past: [], stroke: 0 }
 }
 
+/** The cells changed as one step to undo, or as part of the one the same gesture began. */
+function changed(work: SheetWork, cells: (SheetCell & { entry: RosterEntry | null })[], stroke: number): SheetWork {
+  if (!cells.length) return work
+  const edits = withEdits(work.edits, work.base, cells)
+  return { ...work, edits, rows: applied(work, edits), stroke,
+    past: stroke === work.stroke ? work.past : [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled }] }
+}
+
 export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
   switch (step.type) {
     case "put": {
@@ -56,12 +67,15 @@ export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
         const now = work.rows.get(employeeId)?.get(date)
         // The same shift again leaves times and a note set for the day alone.
         return !(step.exact ? sameEntry(now, step.entry) : step.entry ? now?.kind === step.entry.kind && now.code === step.entry.code : !now)
-      }).map((cell) => ({ ...cell, entry: step.entry }))
-      if (!cells.length) return work
-      const edits = withEdits(work.edits, work.base, cells)
-      return { ...work, edits, rows: applied(work, edits), stroke: step.stroke,
-        past: step.stroke === work.stroke ? work.past : [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled }] }
+      // Another shift leaves the day its 值班; clearing the day takes both.
+      }).map((cell) => ({ ...cell, entry: step.exact || !step.entry ? step.entry
+        : withDuty(step.entry, work.rows.get(cell.employeeId)?.get(cell.date)?.duty) }))
+      return changed(work, cells, step.stroke)
     }
+    case "duty": return changed(work, step.cells.flatMap((cell) => {
+      const now = work.rows.get(cell.employeeId)?.get(cell.date)
+      return now && now.duty?.code !== step.duty?.code ? [{ ...cell, entry: withDuty(now, step.duty) }] : []
+    }), step.stroke)
     case "fill": {
       const edits = withEdits(work.edits, work.base, step.cells)
       return { ...work, edits, rows: applied(work, edits), filled: step.filled, stroke: 0,

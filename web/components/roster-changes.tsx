@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react"
-import { rosterDateLabel, shortRange } from "../lib/roster-calendar"
+import { dutyBadge } from "../lib/duty"
+import { dutyName, rosterDateLabel, shortRange } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import { adjustedTimes, type SheetDifference } from "../lib/unit-sheet"
@@ -34,6 +35,8 @@ function Side({ entry, shifts }: { entry: RosterEntry | null | undefined; shifts
   const times = adjustedTimes(entry, shifts)
   return <>
     <ShiftChip tone={entryTone(entry)}>{shiftBadge(entry, false)}</ShiftChip>
+    {entry.duty && <ShiftChip tone="duty"><span aria-hidden="true">{dutyBadge(dutyName(entry.duty, shifts))}</span>
+      <span className="sr-only">加{dutyName(entry.duty, shifts)}</span></ShiftChip>}
     {times && <span className={styles.muted}>{times.map(shortRange).join("、")}</span>}
     {entry.note && <span className={styles.muted}>{entry.note}</span>}
   </>

@@ -15,6 +15,8 @@ export type ShiftTypeSetting = {
   name: string
   note: string | null
   active: boolean
+  /** A 值班, added to days that have a shift or a day off; set when it is added. */
+  duty: boolean
   revision: number
   sortOrder: number
   segments: ShiftTypeSegment[]
@@ -29,11 +31,19 @@ type Times = { starts: number[]; ends: number[] }
 type Details = { name: string; note: string | null } & Times
 type Existing = { id: number; revision: number }
 export type ShiftTypeRequest =
-  | ({ action: "create"; unitId: number | null; code: string } & Details)
+  | ({ action: "create"; unitId: number | null; code: string; duty?: true } & Details)
   | ({ action: "update" } & Existing & Details)
   | ({ action: "setActive"; active: boolean } & Existing)
   | ({ action: "move"; direction: "up" | "down" } & Existing)
   | { action: "copyDefault" | "revertDefault"; unitId: number }
+
+const dutyStep = 30
+/** The times a 值班 can start and end at, by the half hour over its day and the next; a time in use already is among them. */
+export function dutyMinutes(kept: number | undefined, after = -1) {
+  const times = Array.from({ length: (lastMinute + 1) / dutyStep }, (_, index) => index * dutyStep)
+  if (kept !== undefined && !times.includes(kept)) times.push(kept)
+  return times.filter((minute) => minute > after).sort((first, second) => first - second)
+}
 
 export const shiftTypeTitle = (shift: Pick<ShiftTypeSetting, "code" | "name">) =>
   rosterShiftTitle({ ...shift, kind: "work", legacy: false })
@@ -69,7 +79,8 @@ export function parseShiftTypeRequest(value: unknown): ShiftTypeRequest | undefi
     const fields = details(value)
     if (!fields || (unitId !== null && !integer(unitId, 1)) ||
         typeof value.code !== "string" || !rosterCodePattern.test(value.code)) return
-    return { action, unitId, code: value.code, ...fields }
+    if (value.duty !== undefined && (value.duty !== true || unitId === null || fields.starts.length !== 1)) return
+    return { action, unitId, code: value.code, ...fields, ...value.duty === true && { duty: true } }
   }
   if (!integer(id, 1) || !integer(revision, 0)) return
   if (action === "update") {

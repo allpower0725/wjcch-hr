@@ -334,6 +334,11 @@
   background: #e5ecf3;
 }
 
+.dayBadge[data-kind="duty"] {
+  background: #e9e1f7;
+  color: #57408a;
+}
+
 .dayBadge[data-shift="L"] {
   background: #f8e7e4;
   color: #893a38;

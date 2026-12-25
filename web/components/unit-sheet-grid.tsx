@@ -1,11 +1,13 @@
-import { memo, type CSSProperties } from "react"
+import { memo, type CSSProperties, type ReactNode } from "react"
 import { GripVertical } from "lucide-react"
-import { dateWeekday, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
+import { dutyBadge, withDuty } from "../lib/duty"
+import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "../lib/long-leave"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  adjustedTimes, hourNumber, personTotals, sameEntry, staffingSpans, type SheetCalendar, type SheetPerson, type SheetProblem, type SheetRow,
+  adjustedTimes, dutyNotices, hourNumber, personTotals, sameEntry, staffingSpans,
+  type dutyCounts, type SheetCalendar, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet,
 } from "../lib/unit-sheet"
 import type { SheetCell } from "../lib/unit-sheet-state"
 import { entryTone } from "./shift-chip"
@@ -25,11 +27,12 @@ export const badgeOf = (person: SheetPerson) => person.notice ? badges[person.no
 export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
   const times = adjustedTimes(entry, shifts)
-  return `${rosterShiftFor(entry, shifts)?.name ?? entry.code}${times ? `，時段 ${times.map(shortRange).join("、")}` : ""}${entry.note ? `，備註 ${entry.note}` : ""}`
+  return `${rosterShiftFor(entry, shifts)?.name ?? entry.code}${times ? `，時段 ${times.map(shortRange).join("、")}` : ""}${
+    entry.duty ? `，加排${dutyName(entry.duty, shifts)}` : ""}${entry.note ? `，備註 ${entry.note}` : ""}`
 }
 
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, short, offShort, active, viewerId, wide }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, short, offShort, active, viewerId, wide }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -40,6 +43,10 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   problems: ReadonlyMap<number, SheetProblem[]>
   calendar: SheetCalendar | null
   counts: number[][]
+  /** How often each person has 值班 and how many have it each day; without it the sheet shows nothing of 值班. */
+  duties: ReturnType<typeof dutyCounts> | undefined
+  before: UnitSheet["before"]
+  leaveDays: UnitSheet["leaveDays"]
   /** What 自動排班 found short, by the place of the span and the date. */
   short: ReadonlyMap<string, string>
   /** The days off 自動排班 left someone without. */
@@ -50,19 +57,22 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   wide: number
 }) {
   const dates = monthDates(month)
+  const sums = duties ? 5 : 4
   const holidays = new Map(calendar?.holidays.map((holiday) => [holiday.date, holiday.title]))
   const kind = (date: string) => holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined
   return (
-    <table className={styles.grid} role="grid" aria-rowcount={people.length + 4} aria-colcount={dates.length + 5}
+    <table className={styles.grid} role="grid" aria-rowcount={people.length + (duties ? 5 : 4)} aria-colcount={dates.length + 1 + sums}
+      data-duty={duties ? "" : undefined}
       style={{ "--days": dates.length, "--code": wide } as CSSProperties}>
       <caption className="sr-only">全單位班表，方向鍵移動，Enter 排入選取的班別或微調時段，Delete 清除</caption>
-      <colgroup><col className={styles.nameColumn} />{dates.map((date) => <col key={date} />)}<col className={styles.sumColumn} span={4} /></colgroup>
+      <colgroup><col className={styles.nameColumn} />{dates.map((date) => <col key={date} />)}<col className={styles.sumColumn} span={sums} /></colgroup>
       <thead><tr>
         <th scope="col" className={styles.name}>人員</th>
         {dates.map((date) => <th scope="col" key={date} data-day={kind(date)} data-date={date} title={holidays.get(date)}>
           {Number(date.slice(8))}<span>{weekdayName(date)}</span>{holidays.has(date) && <span className="sr-only">{holidays.get(date)}</span>}</th>)}
         <th scope="col" className={styles.sum}>休假<span>天</span></th>
         <th scope="col" className={styles.sum}>工時<span>小時</span></th>
+        {duties && <th scope="col" className={styles.sum}>值班<span>次</span></th>}
         <th scope="col" className={styles.sum}>特休<span>小時</span></th>
         <th scope="col" className={styles.sum}>補休<span>小時</span></th>
       </tr></thead>
@@ -70,6 +80,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
         <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
           reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
           problems={problems.get(person.employeeId)} offShort={offShort.get(person.employeeId)} own={person.employeeId === viewerId}
+          duties={duties?.people.get(person.employeeId)} before={before} leaveDays={leaveDays}
           activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
       ))}</tbody>
       <tfoot>{staffingSpans.map((span, index) => (
@@ -81,14 +92,24 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
               title={`${rosterDateLabel(dates[day])} ${span.label}最少 ${count} 人${lack ? `，${lack}` : ""}`}>
               {count}{lack && <span className="sr-only">，人力不足</span>}</td>
           })}
-          <td colSpan={4} />
+          <td colSpan={sums} />
         </tr>
-      ))}</tfoot>
+      ))}{duties && <tr data-kind="duty">
+        <th scope="row" className={styles.name}>值班</th>
+        {duties.days.map((count, day) => <td key={day} data-short={count === 0 ? "" : undefined}
+          title={`${rosterDateLabel(dates[day])} ${count ? `${count} 人值班` : "沒有人值班"}`}>
+          {count}{count === 0 && <span className="sr-only">，沒有人值班</span>}</td>)}
+        <td colSpan={sums} />
+      </tr>}</tfoot>
     </table>
   )
 }
 
-const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, own, activeDate }: {
+/** A day's shift or day off, with its 值班 under it. */
+const DayChips = ({ duty, children }: { duty: ReactNode; children: ReactNode }) =>
+  duty ? <span className={styles.stack}>{children}{duty}</span> : children
+
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, duties, before, leaveDays, own, activeDate }: {
   person: SheetPerson
   place: number
   row: SheetRow
@@ -99,11 +120,15 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   calendar: SheetCalendar | null
   problems: SheetProblem[] | undefined
   offShort: number | undefined
+  duties: number | undefined
+  before: UnitSheet["before"]
+  leaveDays: UnitSheet["leaveDays"]
   own: boolean
   activeDate: string | undefined
 }) {
   const totals = personTotals(person, row, month, longLeaves)
   const badge = badgeOf(person)
+  const notices = duties === undefined ? undefined : dutyNotices(person.employeeId, row, { before, leaveDays, shifts })
   const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
   const personProblem = problems?.find((problem) => problem.date === null)
   const balance = (minutes: number | undefined, label: string) => (
@@ -126,14 +151,21 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
         const away = longLeaveOn(longLeaves ?? undefined, person.employeeId, date)
         const changed = !sameEntry(entry, reference?.get(date))
         const problem = problems?.find((item) => item.date === date)
+        const notice = notices?.get(date)
+        const before = reference?.get(date)
+        // A 值班 that is all that was added marks itself, not the shift above it.
+        const shiftChanged = changed && !(entry?.duty && before && sameEntry(withDuty(entry, undefined), withDuty(before, undefined)))
         const summary = `${away ? `${longLeaveLabel(away)}${entry ? `，已排${cellSummary(entry, shifts)}` : ""}` : cellSummary(entry, shifts)}${
-          changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}`
+          changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}${notice ? `，${notice.text}` : ""}`
         return (
-          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message}
+          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message ?? notice?.text}
             data-day={holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined}
             data-problem={problem ? "" : undefined} aria-label={`${person.name} ${rosterDateLabel(date)}，${summary}`}>
-            {entry ? <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={changed || undefined}
-              data-adjusted={adjustedTimes(entry, shifts) ? "" : undefined} data-noted={entry.note ? "" : undefined}>{shiftBadge(entry, false)}</span>
+            {entry ? <DayChips duty={entry.duty && <span className={`${chips.chip} ${styles.shift}`} data-tone="duty"
+              data-changed={changed && before?.duty?.code !== entry.duty.code || undefined} data-notice={notice ? "" : undefined}>
+              {dutyBadge(dutyName(entry.duty, shifts))}</span>}>
+              <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={shiftChanged || undefined}
+                data-adjusted={adjustedTimes(entry, shifts) ? "" : undefined} data-noted={entry.note ? "" : undefined}>{shiftBadge(entry, false)}</span></DayChips>
               : away ? <span className={`${chips.chip} ${styles.shift}`} data-tone="away" data-changed={changed || undefined}>假</span>
                 : changed ? <span className={styles.cleared} /> : null}
           </td>
@@ -142,6 +174,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
       <td className={styles.sum} data-short={offShort ? "" : undefined} title={offShort ? `休假少 ${offShort} 天` : undefined}>
         {totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}{offShort && <span className="sr-only">，少 {offShort} 天</span>}</td>
       <td className={styles.sum}>{hourNumber(totals.workMinutes)}</td>
+      {duties !== undefined && <td className={styles.sum}>{duties}</td>}
       {balance(totals.annual, "特休")}
       {balance(totals.comp, "補休")}
     </tr>

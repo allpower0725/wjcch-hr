@@ -31,7 +31,7 @@ export function shiftBadge(entry: Pick<RosterEntry, "code"> | undefined, editabl
   return shiftBadges[entry.code] ?? entry.code
 }
 
-export type ShiftTone = "day" | "evening" | "night" | "off" | "requested" | "annual" | "comp" | "away"
+export type ShiftTone = "day" | "evening" | "night" | "off" | "requested" | "annual" | "comp" | "away" | "duty"
 const offTones: Record<string, ShiftTone> = { RQ: "requested", AL: "annual", CL: "comp", L: "away" }
 
 /** The colour of a shift, by when its first part starts; one over by six in the evening is a day shift. */

@@ -239,13 +239,22 @@
   --foot: 2.125rem;
   --day: max(1.875rem, calc(var(--code) * 0.58rem + 0.86rem));
   --rule: #e2ebf4;
+  --sums: 4;
 
   inline-size: 100%;
-  min-inline-size: calc(var(--name) + var(--days) * var(--day) + 4 * var(--sum));
+  min-inline-size: calc(var(--name) + var(--days) * var(--day) + var(--sums) * var(--sum));
   border-collapse: separate;
   border-spacing: 0;
   background: var(--white);
   table-layout: fixed;
+}
+
+.grid[data-duty] {
+  --sums: 5;
+}
+
+.scroller:has([data-duty]) {
+  scroll-padding-block-end: 9.25rem;
 }
 
 .nameColumn {
@@ -421,6 +430,20 @@
   letter-spacing: -0.02em;
 }
 
+/* 值班 under the shift or day off it was added to: both as low as a line of text takes, so that the row stays short. */
+.stack {
+  display: grid;
+  gap: 3px;
+}
+
+.stack > .shift.shift {
+  block-size: 1.75rem;
+}
+
+.shift[data-notice] {
+  border: 2px dashed #a43d41;
+}
+
 .shift[data-changed] {
   box-shadow: 0 0 0 2px #e08a5c;
 }
@@ -506,6 +529,26 @@
 
 .grid tfoot tr:nth-child(3) > * {
   inset-block-end: 0;
+}
+
+.grid[data-duty] tfoot tr:nth-child(1) > * {
+  inset-block-end: calc(var(--foot) * 3);
+}
+
+.grid[data-duty] tfoot tr:nth-child(2) > * {
+  inset-block-end: calc(var(--foot) * 2);
+}
+
+.grid[data-duty] tfoot tr:nth-child(3) > * {
+  inset-block-end: var(--foot);
+}
+
+.grid tfoot tr[data-kind="duty"] > * {
+  inset-block-end: 0;
+}
+
+.grid tfoot tr[data-kind="duty"] > :not([data-short]) {
+  color: #57408a;
 }
 
 .grid tfoot [data-zero] {
@@ -807,11 +850,13 @@
 
 /* A short phone keeps its height for the people; each day's staffing comes after the last of them. */
 @media (max-width: 48rem) and (max-height: 46rem) {
-  .grid tfoot tr:nth-child(n) > * {
+  .grid tfoot tr:nth-child(n) > *,
+  .grid[data-duty] tfoot tr:nth-child(n) > * {
     inset-block-end: auto;
   }
 
-  .scroller {
+  .scroller,
+  .scroller:has([data-duty]) {
     scroll-padding-block-end: 1rem;
   }
 }

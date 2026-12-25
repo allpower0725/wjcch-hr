@@ -1,9 +1,10 @@
 import { onDuty } from "./auto-roster"
+import { dutyNotice, dutyOf, withDuty } from "./duty"
 import { taipeiStamp } from "./leave-request"
 import { longLeaveOn, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus, HospitalRecipient } from "./roster-approval"
 import {
-  concurrentStaffing, dayMinutes, monthDates, offsetDate, presetSegments, rosterMonthHours, rosterShiftFor, segmentRanges,
+  concurrentStaffing, dayMinutes, dutyName, monthDates, offsetDate, presetSegments, rosterMonthHours, rosterShiftFor, segmentRanges,
   shortRosterDate, type MinuteRange,
 } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
@@ -38,6 +39,8 @@ export type SheetChange = {
   note: string | null
   starts: number[]
   ends: number[]
+  /** The code of the 值班 the day has; left out of a day without one. */
+  duty?: string
 }
 export type SheetStep = { employee: string | null; title: string | null; units: string[] | null; hospital: boolean }
 export type SheetVersion = {
@@ -60,7 +63,8 @@ export type UnitSheet = {
   /** The last day of the month before, whose night shifts still staff the first. */
   before: RosterDay[]
   /** Days in force that 請假 was asked for on; they stay until it is cancelled. */
-  leaveDays: { employeeId: number; date: string }[]
+  /** duty: the whole shift is on leave and the day has 值班, which a 代班人 takes over (covered) or nobody yet (open). */
+  leaveDays: { employeeId: number; date: string; duty?: "covered" | "open" }[]
   longLeaves: LongLeave[] | null
   shifts: RosterShiftType[]
   plan: { revision: number; changes: SheetChange[]; updatedAt: string; updatedBy: string } | null
@@ -110,11 +114,11 @@ export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effec
 const segmentKey = (entry: RosterEntry) =>
   segmentRanges(entry.segments).map(({ start, end }) => `${start}-${end}`).join(",")
 
-/** Whether two days hold the same shift, times and note; the shift's version does not matter. */
+/** Whether two days hold the same shift, times, note and 值班; the shift's version does not matter. */
 export function sameEntry(first: RosterEntry | null | undefined, second: RosterEntry | null | undefined) {
   if (!first || !second) return !first && !second
   return first.kind === second.kind && first.code === second.code && (first.note ?? "") === (second.note ?? "") &&
-    segmentKey(first) === segmentKey(second)
+    first.duty?.code === second.duty?.code && segmentKey(first) === segmentKey(second)
 }
 
 /** A shift as a card places it: with the times the unit gives it now. */
@@ -178,19 +182,27 @@ export function toChanges(edits: SheetEdits): SheetChange[] {
   return [...edits].flatMap(([employeeId, row]) => [...row].map(([date, entry]): SheetChange => {
     const times = entry ? segmentRanges(entry.segments) : []
     return { employeeId, date, kind: entry?.kind ?? null, code: entry?.code ?? null, note: entry?.note ?? null,
-      starts: times.map((time) => time.start), ends: times.map((time) => time.end) }
+      starts: times.map((time) => time.start), ends: times.map((time) => time.end), ...entry?.duty && { duty: entry.duty.code } }
   })).sort((first, second) => first.employeeId - second.employeeId || first.date.localeCompare(second.date))
 }
 
 /** The changes kept earlier as edits of today's sheet, without people who left the unit and days that match by now. */
-export function fromChanges(changes: SheetChange[], sheet: Pick<UnitSheet, "people">, base: ReadonlyMap<number, SheetRow>): SheetEdits {
+export function fromChanges(changes: SheetChange[], sheet: Pick<UnitSheet, "people" | "shifts">, base: ReadonlyMap<number, SheetRow>): SheetEdits {
   const people = new Set(sheet.people.map((person) => person.employeeId))
+  /** The 值班 of a kept change: as the day has it already, or with the times the unit gives it now. */
+  const dutyFor = ({ employeeId, date, duty }: SheetChange) => {
+    if (!duty) return undefined
+    const own = base.get(employeeId)?.get(date)?.duty
+    if (own?.code === duty) return own
+    const shift = sheet.shifts.find((item) => item.kind === "duty" && item.code === duty && item.defaults.length > 0)
+    return shift ? dutyOf(shift) : { code: duty, start: 0, end: 0 }
+  }
   return withEdits(new Map(), base, changes.filter((change) => people.has(change.employeeId)).map((change) => {
     const fields = { code: change.code ?? "", note: change.note }
     const entry: RosterEntry | null = change.kind === null ? null : change.kind === "off" ? { ...fields, kind: "off", segments: [] }
       : { ...fields, kind: "work", segments: presetSegments({ defaults: change.starts.map((start, index) =>
         ({ start, end: change.ends[index] })) }) }
-    return { employeeId: change.employeeId, date: change.date, entry }
+    return { employeeId: change.employeeId, date: change.date, entry: entry && withDuty(entry, dutyFor(change)) }
   }))
 }
 
@@ -269,6 +281,44 @@ export function staffing(rows: ReadonlyMap<number, SheetRow>, month: string, bef
     Math.min(...concurrentStaffing(people.map((days) => within(days, date, start, end)), start, end).map((span) => span.count))))
 }
 
+/** Whether the sheet has anything to do with 值班: the unit offers one, or someone still has one. Others see nothing of it. */
+export const hasDuty = (shifts: RosterShiftType[], rows: Iterable<SheetRow>) =>
+  shifts.some((shift) => shift.kind === "duty" && shift.selectable) || [...rows].some((row) => [...row.values()].some((entry) => entry.duty))
+
+/** How often each person has 值班 in the month and how many have it each day, 長假 and shifts wholly on leave aside. */
+export function dutyCounts(rows: ReadonlyMap<number, SheetRow>, { month, longLeaves, leaveDays }: Pick<UnitSheet, "month" | "longLeaves" | "leaveDays">) {
+  const away = new Set(leaveDays.filter((day) => day.duty).map((day) => `${day.employeeId}/${day.date}`))
+  const dates = monthDates(month)
+  const days = dates.map(() => 0)
+  const people = new Map([...rows].map(([employeeId, row]) => {
+    let count = 0
+    dates.forEach((date, index) => {
+      if (!row.get(date)?.duty || away.has(`${employeeId}/${date}`) || longLeaveOn(longLeaves ?? undefined, employeeId, date)) return
+      count += 1
+      days[index] += 1
+    })
+    return [employeeId, count] as const
+  }))
+  return { people, days }
+}
+
+/** What to look at again about a person's 值班, by date: someone else has to take it, or it meets their own shifts. */
+export function dutyNotices(employeeId: number, row: SheetRow, { before, leaveDays, shifts }: Pick<UnitSheet, "before" | "leaveDays" | "shifts">) {
+  const notices = new Map<string, { kind: "leave" | "time"; text: string }>()
+  const dayOf = (date: string) => row.get(date) ?? before.find((day) => day.employeeId === employeeId && day.date === date)
+  for (const [date, { duty }] of row) {
+    if (!duty) continue
+    const name = dutyName(duty, shifts)
+    if (leaveDays.some((day) => day.duty === "open" && day.employeeId === employeeId && day.date === date)) {
+      notices.set(date, { kind: "leave", text: `已請假，${name}請改派` })
+      continue
+    }
+    const text = dutyNotice(dayOf, date, name)
+    if (text) notices.set(date, { kind: "time", text })
+  }
+  return notices
+}
+
 /** The days nobody planned, 長假 aside. */
 export const blankDates = (row: SheetRow, employeeId: number, month: string, longLeaves: LongLeave[] | null) =>
   monthDates(month).filter((date) => !row.has(date) && !longLeaveOn(longLeaves ?? undefined, employeeId, date))
@@ -335,16 +385,18 @@ export function parseSheetChanges(value: unknown, month: string): SheetChange[] 
   const changes: SheetChange[] = []
   for (const item of value) {
     if (!record(item)) return
-    const { employeeId, date, kind, code, note, starts, ends } = item
+    const { employeeId, date, kind, code, note, starts, ends, duty } = item
     if (typeof employeeId !== "number" || !Number.isInteger(employeeId) || employeeId < 1 || employeeId > 2147483647) return
     if (!validRosterDate(date) || !date.startsWith(month + "-") || !minutes(starts) || !minutes(ends) || starts.length !== ends.length) return
     if (note !== null && (typeof note !== "string" || Array.from(note).length > rosterNoteLimit)) return
     if (kind === null ? code !== null || note !== null : typeof code !== "string" || !rosterCodePattern.test(code)) return
     if (kind === "work" ? !starts.length || starts.some((start, index) => start >= ends[index]) : (kind !== "off" && kind !== null) || starts.length > 0) return
+    if (duty !== undefined && (kind === null || typeof duty !== "string" || !rosterCodePattern.test(duty))) return
     const key = `${employeeId}/${date}`
     if (cells.has(key)) return
     cells.add(key)
-    changes.push({ employeeId, date, kind: kind as SheetChange["kind"], code: code as string | null, note: note?.trim() || null, starts, ends })
+    changes.push({ employeeId, date, kind: kind as SheetChange["kind"], code: code as string | null, note: note?.trim() || null, starts, ends,
+      ...duty !== undefined && { duty } })
   }
   return changes
 }

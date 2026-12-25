@@ -1,4 +1,4 @@
-import { rosterMinutes, type RosterDay, type RosterEntry, type RosterSegment, type RosterShiftType } from "./roster-draft"
+import { rosterMinutes, type RosterDay, type RosterDuty, type RosterEntry, type RosterSegment, type RosterShiftType } from "./roster-draft"
 
 export const dayMinutes = 24 * 60
 const weekdays = ["日", "一", "二", "三", "四", "五", "六"]
@@ -155,12 +155,17 @@ export function rosterShiftFor(entry: RosterEntry, shifts: RosterShiftType[]) {
     shifts.find((shift) => shift.code === entry.code)
 }
 
+/** What the unit calls a 值班 on a day. */
+export const dutyName = (duty: RosterDuty, shifts: RosterShiftType[]) =>
+  (shifts.find((shift) => shift.kind === "duty" && shift.id === duty.shiftId) ??
+    shifts.find((shift) => shift.kind === "duty" && shift.code === duty.code))?.name ?? "值班"
+
 const menuGroup = (shift: RosterShiftType) => shift.legacy ? 2 : shift.kind === "work" ? 0 : 1
 
 // Selectable shifts, plus the entry's own shift when it is no longer selectable and its code is not taken,
 // in the menu's group order (work, leave, legacy) so keyboard order matches what is shown.
 export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEntry) {
-  const choices = shifts.filter((shift) => shift.selectable)
+  const choices = shifts.filter((shift) => shift.selectable && shift.kind !== "duty")
   const original = initial && rosterShiftFor(initial, shifts)
   if (original && !original.selectable && !choices.some((shift) => shift.code === original.code)) choices.push(original)
   return choices.sort((first, second) => menuGroup(first) - menuGroup(second))
@@ -168,10 +173,11 @@ export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEn
 
 export function rosterEntrySummary(entry: (RosterEntry & { name?: string }) | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
-  if (entry.name) return entry.name
+  if (entry.name) return entry.name + (entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : "")
   const shift = rosterShiftFor(entry, shifts)
   const name = shift ? rosterShiftTitle(shift) : entry.code
-  return entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`
+  return `${entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`}${
+    entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : ""}`
 }
 
 /** Work within a stretch of a day; carried when it belongs to the day before and runs past midnight. */
