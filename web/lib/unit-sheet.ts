@@ -103,7 +103,7 @@ export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effec
       details: [version.returned?.reason ?? "", ...later].filter(Boolean) }
   }
   if (version?.status === "withdrawn") return { title: "已取回，調整後可重新送出", details: later }
-  if (sheet.effective) return { title: "已生效的班表", details: later }
+  if (sheet.effective) return { title: "已生效的班表", live: true, details: later }
   return { title: "同仁送出的班表", details: [`${handedIn}／${planned.length} 人已送出`] }
 }
 

@@ -18,7 +18,7 @@ const badges = {
   updated: { text: "更新", title: "您儲存後，這位同仁的班表已更新，請核對" },
   swapped: { text: "調班", title: "送出後有調班或代班核准，請核對" },
 }
-const badgeOf = (person: SheetPerson) => person.notice ? badges[person.notice]
+export const badgeOf = (person: SheetPerson) => person.notice ? badges[person.notice]
   : person.source !== "none" || person.status === "leave" ? undefined : person.status === "returned" ? badges.returned : badges.none
 
 /** What a cell reads aloud: 林佳穎 3/3（三），D 班，時段 08–12、13:30–17:30. */

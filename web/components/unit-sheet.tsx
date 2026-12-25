@@ -8,10 +8,11 @@ import { bindDrag, createAutoScroll, dragThreshold } from "@ui-sdk/core"
 import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { CircleCheck, Eraser, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
+import { CircleCheck, Download, Eraser, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { shortageText, type AutoSetting } from "../lib/auto-roster"
 import { daysOffShort, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
+import { taipeiStamp } from "../lib/leave-request"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
 import { monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
@@ -23,12 +24,13 @@ import {
   type SheetCalendar, type SheetEdits, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { openSheet, sheetReducer, type SheetCell } from "../lib/unit-sheet-state"
+import { downloadSheet } from "../lib/unit-sheet-xlsx"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { PeriodNav } from "./period-nav"
 import { ShiftChip, shiftTimes, typeTone } from "./shift-chip"
 import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
-import { cellSummary, SheetGrid } from "./unit-sheet-grid"
+import { badgeOf, cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
 import { Notice, NoticeText } from "./notice"
 import { ConfirmHead } from "./message"
@@ -214,6 +216,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   /** The runs of 自動排班, each with the edits there were before it. */
   const [runs, setRuns] = useState<{ before: SheetEdits; count: number; setting: AutoSetting; holidays: ReadonlySet<string>; daysOff: AutoResult["daysOff"] }[]>([])
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [conflict, setConflict] = useState("")
   const [refused, setRefused] = useState<{ problems: SheetProblem[]; rows: ReadonlyMap<number, SheetRow> }>()
   const [toast, setToast] = useState(() => loaded.notice ? { text: loaded.notice, done: true, key: 0 } : undefined)
@@ -271,6 +274,13 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const blocked = sendProblem(sheet, work.edits, work.rows)
   const version = versionText(sheet)
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
+  // What the line under the title says, which the Excel file repeats.
+  const sizeText = `${people.length} 人・未排 ${blanks} 格`
+  const listed = (items: string[]) => `${items.slice(0, 3).join("、")}${items.length > 3 ? "…" : ""}`
+  const ranTexts = ran && short && { count: `已自動排入 ${ran.count} 格`,
+    staff: short.length ? `人力不足 ${short.length} 處：${listed(short.map(shortageText))}` : "各時段人力都足夠",
+    rest: restless.length > 0 && `休假不足 ${restless.length} 人：${listed(restless.map((person) => `${person.name} 少 ${offShort.get(person.employeeId)} 天`))}` }
+  const changedText = changed.length > 0 && `${sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 ${changed.length} 人 ${changedDays} 天`
   const nameOf = (id: number) => people.find((person) => person.employeeId === id)?.name ?? ""
   const cellNode = (cell: SheetCell | undefined) => cell ? root.current?.querySelector<HTMLElement>(
     `[data-person="${cell.employeeId}"] [data-cell="${cell.date}"]`) ?? null : null
@@ -628,6 +638,21 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     tell("已儲存。其他人還看不到這些變更。", true)
   }
 
+  async function exportSheet() {
+    if (exporting) return
+    setExporting(true)
+    try {
+      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, short: shortDays, offShort, at: taipeiStamp(new Date().toISOString()),
+        people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
+        notes: [version.title, ...version.details, sizeText, ...ranTexts ? [ranTexts.count, ranTexts.staff, ranTexts.rest] : [], changedText,
+          unsaved > 0 && "含尚未儲存的變更"].filter((note) => note !== false) })
+    } catch {
+      tell("暫時無法匯出全單位班表，請稍後再試。")
+    } finally {
+      setExporting(false)
+    }
+  }
+
   async function send(request: SendRequest): Promise<ApprovalFailure | undefined> {
     const result = await post({ action: "unitSend", unitId: sheet.unit.id, month, baseKey: sheet.baseKey, changes: toChanges(work.edits), ...request })
     if (result.error !== undefined) {
@@ -683,6 +708,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
             <WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></Button>
             : <button type="button" className={`${buttons.basic} ${styles.later}`} data-tone="neutral" aria-disabled="true"
               onClick={() => tell("可參考的班表資料不足，自動排班暫時還不能使用。")}><WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></button>}
+          <Button className={`${buttons.basic} ${styles.export}`} data-tone="primary" disabled={exporting} focusableWhenDisabled onClick={() => void exportSheet()}>
+            <Download size={18} aria-hidden="true" /><span>匯出 Excel</span></Button>
           <Button className={buttons.basic} data-tone="primary" disabled={!unsaved || saving} focusableWhenDisabled onClick={() => void save()}>
             <Save size={18} aria-hidden="true" /><span>{saving ? "儲存中…" : unsaved ? `儲存（${unsaved}）` : "儲存"}</span></Button>
           <Button ref={sendButton} className={`${buttons.basic} ${styles.send}`} data-tone="primary" data-fill=""
@@ -693,15 +720,16 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       </header>
       <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || conflict !== "" || undefined}>
         <Info size={18} aria-hidden="true" />
-        <span className={styles.who}>{sheet.unit.name}・{people.length} 人・未排 {blanks} 格</span>
-        {ran && short ? <>
-          <strong>已自動排入 {ran.count} 格</strong>
-          <span>{short.length ? `人力不足 ${short.length} 處：${short.slice(0, 3).map(shortageText).join("、")}${short.length > 3 ? "…" : ""}` : "各時段人力都足夠"}</span>
-          {restless.length > 0 && <span>休假不足 {restless.length} 人：{restless.slice(0, 3).map((person) => `${person.name} 少 ${offShort.get(person.employeeId)} 天`).join("、")}{restless.length > 3 ? "…" : ""}</span>}
+        <span className={styles.who}>{sheet.unit.name}・{sizeText}</span>
+        {version.live && <strong className={styles.live}><CircleCheck size={20} aria-hidden="true" />{version.title}</strong>}
+        {ran && ranTexts ? <>
+          <strong>{ranTexts.count}</strong>
+          <span>{ranTexts.staff}</span>
+          {ranTexts.rest && <span>{ranTexts.rest}</span>}
           {unsaved > 0 && work.past.at(-1)?.edits === ran.before && <span>尚未儲存，可按「復原」取消</span>}
-        </> : <strong>{version.title}</strong>}
+        </> : !version.live && <strong>{version.title}</strong>}
         {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
-        {!ran && changed.length > 0 && <span>{sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 {changed.length} 人 {changedDays} 天<span className={styles.more}>，送出後才會送簽</span></span>}
+        {!ran && changedText && <span>{changedText}<span className={styles.more}>，送出後才會送簽</span></span>}
         {conflict && <span className={styles.conflict} role="alert">{conflict}
           <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></span>}
       </div>

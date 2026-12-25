@@ -7,6 +7,7 @@ import {
   sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText, withEdits, type SheetPerson, type UnitSheet,
 } from "./unit-sheet"
 import { openSheet, sheetReducer } from "./unit-sheet-state"
+import { sheetExport, sheetFileName } from "./unit-sheet-xlsx"
 
 const shift = (id: number, code: string, kind: "work" | "off", ...defaults: [number, number][]) => ({
   id, code, name: `${code} 班`, kind, selectable: true, defaults: defaults.map(([start, end]) => ({ start, end })),
@@ -168,6 +169,44 @@ test("the line under the title tells which roster is shown", () => {
     { title: "同仁送出的班表", details: ["1／2 人已送出"] })
   const version = { caseId: "1", status: "submitted", sent: 2, submittedAt: "2027-03-01T01:30:00Z", submittedBy: "甲", waitingFor: "乙", returned: null }
   assert.deepEqual(versionText(sheet({ version, people: [person(1, { source: "case" })] })), { title: "第 2 次送出，乙簽核中", details: ["3/1 09:30 送出"] })
+})
+
+test("only a roster in force is marked as live", () => {
+  assert.deepEqual(versionText(sheet({ effective: true, people: [person(1, { source: "effective" })] })),
+    { title: "已生效的班表", live: true, details: [] })
+  assert.equal(versionText(sheet()).live, undefined)
+})
+
+test("匯出 Excel holds what the screen shows, changes not saved included", () => {
+  const people = [person(2), person(1, { annualLeave: { set: false, openMinutes: 0 } })]
+  const base = sheet({ people })
+  const reference = sheetRows(base.days)
+  const adjusted = { ...shiftEntry(A), segments: shiftEntry(shift(9, "X", "work", [420, 720], [780, 1020])).segments, note: "支援門診" } as RosterEntry
+  const rows = new Map([[1, new Map(reference.get(1)).set(`${month}-02`, shiftEntry(AL))],
+    [2, new Map(reference.get(2)).set(`${month}-01`, adjusted).set(`${month}-03`, shiftEntry(CL))]])
+  const { data, options } = sheetExport({ sheet: base, people: [{ person: people[0], badge: "退回" }, { person: people[1] }], rows, reference,
+    calendar: { daysOff: 9, holidays: [{ date: `${month}-01`, title: "補假" }] }, counts: staffing(rows, month, [], null),
+    short: new Map([[`0/${month}-02`, "缺 1 人"]]), offShort: new Map([[1, 2]]), notes: ["已生效的班表", "2 人・未排 58 格"], at: "2027-03-01T09:30" })
+  type Styled = { value?: unknown; backgroundColor?: string; borderStyle?: string } | null
+  const at = (row: number, column: number) => (data[row] as Styled[])[column]
+  const texts = data.map((row) => (row as Styled[]).map((cell) => cell?.value))
+  assert.deepEqual(texts.slice(0, 3).map((row) => row[0]),
+    ["合成單位　2027年3月　全單位班表", "已生效的班表・2 人・未排 58 格", "下載時間 2027/03/01 09:30"])
+  assert.deepEqual([texts[3][0], texts[3][1], texts[3][31], texts[3][32]], ["人員", "1\n一", "31\n三", "休假\n天"])
+  // People keep the order and badge of the screen; changed days get the thick edge.
+  assert.deepEqual(texts[4].slice(0, 4), ["合成2（退回）", "A", undefined, "補"])
+  assert.deepEqual(texts[5].slice(0, 4), ["合成1", "D", "特", undefined])
+  assert.deepEqual([at(4, 1), at(4, 2), at(5, 1), at(5, 2)].map((cell) => cell?.borderStyle), ["thick", "thin", "thin", "thick"])
+  assert.deepEqual(texts[5].slice(-4), ["0/9", 8, "未設定", 8])
+  assert.equal(at(5, 32)?.backgroundColor, "#FCECEB")
+  assert.deepEqual([texts[6][0], at(6, 1)?.backgroundColor, at(6, 2)?.backgroundColor], ["白天 08–16", "#F0F6FD", "#FCECEB"])
+  const below = texts.slice(9).map((row) => row.filter((value) => value !== undefined))
+  assert.deepEqual(below, [[], ["班別時段"], ["D", "08:00–16:00"], ["A", "08:00–12:00、13:00–17:00"], ["N", "次日 00:00–08:00"],
+    [], ["微調時段與備註"], ["合成2", "3/1（一）　A　07:00–12:00、13:00–17:00　支援門診"]])
+  // Every row fills the same columns, or merged cells would shift.
+  assert.ok(data.every((row) => !row?.length || (row as Styled[]).length === 36 || (row as Styled[]).length === 32))
+  assert.equal(options.columns?.length, 36)
+  assert.equal(sheetFileName({ unit: { id: 1, name: "3A/3B 病房" } as UnitSheet["unit"], month }), "全單位班表_3A_3B 病房_202703.xlsx")
 })
 
 test("the unit's own order puts newcomers last", () => {
