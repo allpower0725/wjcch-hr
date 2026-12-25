@@ -58,7 +58,7 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
   approvalError?: string
   initialView: RosterView
   initialDate: string
-  /** Whether the page opens 全單位排班 at once, as links from 主管簽核 do. */
+  /** Whether the page opens 全單位排班 at once, as links kept from before 主管簽核 opened it itself do. */
   opensSheet?: boolean
   /** Whether colleagues come from the read-only unit view, for people who edit only themselves. */
   readsUnit: boolean

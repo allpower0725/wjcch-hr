@@ -1,5 +1,5 @@
 import { Button } from "@ui-sdk/react/button"
-import { CalendarDays, ClipboardCheck, Send, Table2 } from "lucide-react"
+import { CalendarDays, ClipboardCheck, Send } from "lucide-react"
 import type { Tone } from "../lib/attendance"
 import {
   approvalActionLabels, approvalRoleLabel, approvalStatusLabels, reviewUnitStatusLabels, rosterCaseUnits, rosterInboxHref,
@@ -10,6 +10,7 @@ import { ApprovalEvents } from "./approval-events"
 import { PortalLink } from "./loading-state"
 import { ApprovalAction, ApprovalSteps } from "./roster-approval-actions"
 import type { Fact } from "./message"
+import { UnitSheet } from "./unit-sheet"
 import panel from "./roster-workspace.module.css"
 import styles from "./roster-approval.module.css"
 
@@ -74,7 +75,7 @@ export function RosterApprovals({ inbox }: { inbox: ReviewInbox }) {
 }
 
 /** A unit's roster for one month as its sender sees it: where the batch stands and the action to send it. */
-export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; month: string }) {
+export function RosterUnitStage({ overview, month, today, viewerId }: { overview: ReviewMonth; month: string; today: string; viewerId: number }) {
   const { unit, stage, people } = overview
   const due = people.filter((person) => person.status !== "leave").length
   const received = people.filter((person) => person.status === "submitted" || person.status === "effective").length
@@ -95,9 +96,7 @@ export function RosterUnitStage({ overview, month }: { overview: ReviewMonth; mo
           needsHospitalAction={stage.needsHospitalAction} hospitalRecipient={stage.hospitalRecipient}
           subject={stage.batchSize ? `${unit.name} · 本批 ${stage.batchSize} 人` : unit.name}
           facts={[["單位", unit.name], ["班表", rosterMonthLabel(month)], ["人數", stage.batchSize && `本批 ${stage.batchSize} 人`]]} outlined />}
-        <Button className={styles.action}
-          render={<PortalLink href={`/roster?${new URLSearchParams({ unit: String(unit.id), month, sheet: "1" })}`} />}>
-          <Table2 size={18} aria-hidden="true" />全單位排班</Button>
+        <UnitSheet unit={unit} month={month} today={today} viewerId={viewerId} look={styles.action} />
         {stage.caseId && <Button className={styles.action}
           render={<PortalLink href={`/approvals?case=${stage.caseId}`} />}>查看簽核紀錄</Button>}
       </div>}

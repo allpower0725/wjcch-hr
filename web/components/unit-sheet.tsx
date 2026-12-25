@@ -49,13 +49,15 @@ type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; version:
 type Guard = RefObject<(() => boolean) | null>
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-/** The button to 全單位排班 and its window: the unit's whole month, people down and dates across. */
-export function UnitSheet({ unit, month, today, viewerId, opens }: {
+/** The button to 全單位排班 and its window: the unit's whole month, people down and dates across. Closing it leaves the page it was opened on. */
+export function UnitSheet({ unit, month, today, viewerId, opens, look }: {
   unit: RosterUnit
   month: string
   today: string
   viewerId: number
   opens?: boolean
+  /** The class of the button where it stands among others of a page; without it, it is the main one of 班表編輯. */
+  look?: string
 }) {
   const [open, setOpen] = useState(false)
   const guard = useRef<(() => boolean) | null>(null)
@@ -65,7 +67,7 @@ export function UnitSheet({ unit, month, today, viewerId, opens }: {
       if (!next && guard.current?.()) details.cancel()
       else setOpen(next)
     }}>
-      <DialogTrigger render={<Button />} className={`${buttons.basic} ${styles.open}`} data-tone="primary" data-fill="">
+      <DialogTrigger render={<Button />} {...look ? { className: look } : { className: `${buttons.basic} ${styles.open}`, "data-tone": "primary", "data-fill": "" }}>
         <Table2 size={18} aria-hidden="true" /><span>全單位排班</span>
       </DialogTrigger>
       <DialogContent className={styles.window} initialFocus="[data-window-title]">
@@ -584,7 +586,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }))
     ordering.current = ordering.current.then(async () => {
       const result = await post({ action: "unitOrder", unitId: sheet.unit.id, month, employeeIds: next })
-      if (!result.error) return
+      // The page behind the window lists people in the same order.
+      if (!result.error) return router.refresh()
       setOrder((shown) => shown === next ? order : shown)
       tell(result.error)
     })

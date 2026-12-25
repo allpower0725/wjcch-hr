@@ -91,11 +91,13 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     </AppShell>
   )
 
+  const viewerNo = identitySwitch?.person.employeeNo ?? employeeNo
+  const viewerIn = ({ people }: ReviewMonth) => people.find((person) => person.employeeNo === viewerNo)?.employeeId ?? 0
+
   /** A unit's month as the sheet of 全單位排班, with where it stands. */
   const sheet = async (overview: ReviewMonth, month: string, status: string | undefined, statusText: string | undefined, waitingFor?: string) => {
-    const viewerNo = identitySwitch?.person.employeeNo ?? employeeNo
     return <RosterReviewSheet key={`${month}/${overview.unit.id}/${overview.caseId}`} overview={overview} month={month} today={today}
-      calendar={await readSheetCalendar(mode, month)} viewerId={overview.people.find((person) => person.employeeNo === viewerNo)?.employeeId ?? 0}
+      calendar={await readSheetCalendar(mode, month)} viewerId={viewerIn(overview)}
       status={status} statusText={statusText} waitingFor={waitingFor} />
   }
 
@@ -151,7 +153,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         .catch(() => unavailable)
       : null
     return shell(rosterList, `返回${title}`, <>
-      <RosterUnitStage overview={overview} month={month} />
+      <RosterUnitStage overview={overview} month={month} today={today} viewerId={viewerIn(overview)} />
       {assigned && ("error" in assigned ? <Notice tone="error" role="alert" text={assigned.error} />
         : <RosterCaseSummary detail={assigned} />)}
       {await sheet(overview, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined,
