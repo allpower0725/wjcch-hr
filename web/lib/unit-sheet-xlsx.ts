@@ -102,9 +102,11 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     return [[{ value: person.name, type: String, fontWeight: "bold" }, { value: text, type: String, columnSpan: span - 1 }, ...fill(span - 2)]]
   }))
 
+  const said = notes.join("・")
   const data: SheetData = [
     wide(`${unit.name}　${monthTitle}　全單位班表`, { fontWeight: "bold", fontSize: 14 }),
-    wide(notes.join("・"), { fontWeight: "bold", textColor: "#1D5A4D" }),
+    // Long lists are written out: the line grows as high as they need.
+    wide(said, { fontWeight: "bold", textColor: "#1D5A4D", wrap: true, alignVertical: "center", height: 17 * Math.ceil(textWidth(said) / (dates.length * 5)) }),
     wide(`下載時間 ${at.replaceAll("-", "/").replace("T", " ")}`, { textColor: "#506477" }),
     [{ value: "人員", type: String, height: 34, backgroundColor: "#E0EDFC", ...heading },
       ...dates.map((date): Cell => ({ value: `${Number(date.slice(8))}\n${weekdayName(date)}`, type: String,

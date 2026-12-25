@@ -88,27 +88,37 @@ export type SheetRow = ReadonlyMap<string, RosterEntry>
 /** The changed cells of each person; null clears the day. */
 export type SheetEdits = ReadonlyMap<number, ReadonlyMap<string, RosterEntry | null>>
 
-/** Which roster the sheet shows, for the line under its title. */
-export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effective">) {
-  const { version, people } = sheet
+/** Where a roster stands: in force, sent back, being approved, taken back, or not sent yet. */
+export type SheetStatus = "live" | "returned" | "waiting" | "taken" | "unsent"
+/** A few words about it, those in the middle to stand out. */
+export type StatusDetail = [before: string, strong: string, after: string]
+export const forceText = "前一版班表仍生效中"
+
+/** Which roster the sheet shows, for the line under its title; force: another one stays in force until this is approved. */
+export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effective">): {
+  status: SheetStatus; title: string; force: boolean; details: StatusDetail[]
+} {
+  const { version, people, effective: force } = sheet
   const planned = people.filter((person) => person.status !== "leave")
   const handedIn = people.filter((person) => person.source === "member").length
   const at = (value: string) => {
     const [date, time] = taipeiStamp(value).split("T")
     return `${shortRosterDate(date)} ${time}`
   }
-  const later = handedIn ? [`另有 ${handedIn} 人之後送出`] : []
+  const later: StatusDetail[] = handedIn ? [["另有 ", `${handedIn} 人`, "之後送出"]] : []
   if (version?.status === "submitted") {
-    return { title: `第 ${version.sent} 次送出，${version.waitingFor ? `${version.waitingFor}簽核中` : "等待簽核人分派"}`,
-      details: [`${at(version.submittedAt)} 送出`, ...later] }
+    const sent = `第 ${version.sent} 次送出，`
+    const when = `・${at(version.submittedAt)} 送出`
+    return { status: "waiting", title: "簽核中", force,
+      details: [version.waitingFor ? [`${sent}等 `, version.waitingFor, ` 簽核${when}`] : [sent, "等待簽核人分派", when], ...later] }
   }
   if (version?.status === "returned") {
-    return { title: version.returned ? `${version.returned.by}退回` : "已退回", alert: true,
-      details: [version.returned?.reason ?? "", ...later].filter(Boolean) }
+    const { by, reason } = version.returned ?? {}
+    return { status: "returned", title: "已退回", force, details: [...by ? [["", by, `退回${reason ? `：${reason}` : ""}`] as StatusDetail] : [], ...later] }
   }
-  if (version?.status === "withdrawn") return { title: "已取回，調整後可重新送出", details: later }
-  if (sheet.effective) return { title: "已生效的班表", live: true, details: later }
-  return { title: "同仁送出的班表", details: [`${handedIn}／${planned.length} 人已送出`] }
+  if (version?.status === "withdrawn") return { status: "taken", title: "已取回", force, details: [["調整後可重新送出", "", ""], ...later] }
+  if (force) return { status: "live", title: "已生效的班表", force: false, details: later }
+  return { status: "unsent", title: "尚未送簽", force, details: [["同仁已送出 ", `${handedIn}／${planned.length} 人`, ""]] }
 }
 
 const segmentKey = (entry: RosterEntry) =>
@@ -324,13 +334,35 @@ export function dutyIssues(people: Pick<SheetPerson, "employeeId" | "name">[], r
   sheet: Pick<UnitSheet, "before" | "leaveDays" | "shifts">) {
   const issues = people.flatMap(({ employeeId, name }) =>
     [...dutyNotices(employeeId, rows.get(employeeId)!, sheet)].sort(([first], [second]) => first.localeCompare(second))
-      .map(([date, notice]) => ({ kind: notice.kind, day: `${name} ${shortRosterDate(date)}` })))
-  const days = (kind: "leave" | "time") => issues.filter((issue) => issue.kind === kind).map((issue) => issue.day)
-  return { reassign: days("leave"), check: days("time") }
+      .map(([date, notice]) => ({ kind: notice.kind, name, day: shortRosterDate(date) })))
+  const list = (kind: "leave" | "time", few: string, many: (total: string) => string) => {
+    const groups = noteGroups(issues.filter((issue) => issue.kind === kind).map(({ name, day }) => [name, day]))
+    return noteList(groups, few, many(`共 ${groups.length} 人 ${groups.reduce((total, [, days]) => total + days.length, 0)} 天`))
+  }
+  return {
+    reassign: list("leave", "已請假，值班請改派", (total) => `已請假，值班請改派，${total}`),
+    check: list("time", "值班和前後的班太近或重疊，請確認", (total) => `值班和前後的班太近或重疊，${total}，請確認`),
+  }
 }
 
-/** The first of a list, for a line that names a few. */
-export const firstFew = (items: string[]) => `${items.slice(0, 3).join("、")}${items.length > 3 ? "…" : ""}`
+/** What belongs together in a list: a person with days, or a day with its shortages. */
+export type NoteGroup = [name: string, items: string[]]
+/** A line of the message block: full is the whole of it, and list is there when that is too long for the line, which then only counts. */
+export type NoteList = { text: string; full: string; list?: NoteGroup[] }
+
+/** Those of one name together, in the order they come. */
+export function noteGroups(items: [name: string, item: string][]): NoteGroup[] {
+  const groups = new Map<string, string[]>()
+  for (const [name, item] of items) groups.set(name, [...groups.get(name) ?? [], item])
+  return [...groups]
+}
+
+/** Up to three items are named after few; of more, many tells the number and the rest is for a window of its own. Nothing is cut off. */
+export function noteList(groups: NoteGroup[], few: string, many = few): NoteList | undefined {
+  if (!groups.length) return
+  const full = `${few}：${groups.map(([name, items]) => `${name} ${items.join("、")}`).join("；")}`
+  return groups.reduce((total, [, items]) => total + items.length, 0) > 3 ? { text: many, full, list: groups } : { text: full, full }
+}
 
 /** The days nobody planned, 長假 aside. */
 export const blankDates = (row: SheetRow, employeeId: number, month: string, longLeaves: LongLeave[] | null) =>

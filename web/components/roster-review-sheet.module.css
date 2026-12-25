@@ -8,16 +8,6 @@
   overflow: clip;
 }
 
-.who {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.who:not(:last-child) {
-  padding-inline-end: 0.75rem;
-  border-inline-end: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-}
-
 .bar {
   display: flex;
   align-items: center;
@@ -168,18 +158,6 @@
 }
 
 @media (max-width: 48rem) {
-  .state.state {
-    min-block-size: 0;
-  }
-
-  .state.state > :is(span, strong) {
-    flex-basis: auto;
-  }
-
-  .who:not(:last-child) {
-    border: 0;
-  }
-
   .bar {
     padding: 0.5rem 0.75rem;
   }

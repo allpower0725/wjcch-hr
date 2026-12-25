@@ -1,7 +1,7 @@
 import type { ReviewMonth } from "./roster-approval"
 import { rosterShiftFor } from "./roster-calendar"
 import type { RosterEntry, RosterShiftType } from "./roster-draft"
-import { sheetRows, type SheetPerson, type SheetRow } from "./unit-sheet"
+import { sheetRows, type SheetPerson, type SheetRow, type SheetStatus } from "./unit-sheet"
 
 /** A unit's month under review as the sheet of 全單位排班 holds it: the people, their days, and the days before the change. */
 export function reviewSheet({ people, days, changes, caseId }: Pick<ReviewMonth, "people" | "days" | "changes" | "caseId">) {
@@ -27,6 +27,16 @@ export function reviewSheet({ people, days, changes, caseId }: Pick<ReviewMonth,
     rows,
     reference,
   }
+}
+
+const statuses: Record<string, SheetStatus> = { effective: "live", returned: "returned", rejected: "returned", submitted: "waiting",
+  withdrawn: "taken", superseded: "taken", ready: "unsent", awaitingUnit: "unsent", draft: "unsent" }
+
+/** Where a case or a unit's batch stands, as the sheet marks it. The days it changes are those of a roster in force, which stays
+ * so until this one is approved; one replaced or rejected no longer tells which that is. */
+export function reviewStatus(status: string | undefined, changes: number) {
+  const found = status === undefined ? undefined : statuses[status]
+  return { status: found, force: changes > 0 && found !== undefined && !["effective", "superseded", "rejected"].includes(status!) }
 }
 
 /** The shifts, 值班 and days off someone has in these rows, in the unit's order. */

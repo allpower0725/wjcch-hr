@@ -3,23 +3,24 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
-import { CircleCheck, Download, Info, TriangleAlert, X } from "lucide-react"
+import { Download, TriangleAlert, X } from "lucide-react"
 import { dutyBadge } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "../lib/long-leave"
 import { rosterMonthLabel, type ReviewMonth } from "../lib/roster-approval"
 import { dutyName, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
-import { reviewSheet, usedShifts } from "../lib/roster-review"
+import { reviewSheet, reviewStatus, usedShifts } from "../lib/roster-review"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, firstFew, hasDuty, sameEntry, staffing, type SheetCalendar, type SheetPerson,
+  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, forceText, hasDuty, sameEntry, staffing, type SheetCalendar, type SheetPerson,
 } from "../lib/unit-sheet"
 import { stepCell, type SheetCell } from "../lib/unit-sheet-state"
 import { downloadSheet } from "../lib/unit-sheet-xlsx"
 import { Notice } from "./notice"
 import { ApprovalAction } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
+import { SheetStatusBar, StatusNote } from "./sheet-status"
 import { entryTone, ShiftChip } from "./shift-chip"
 import { badgeOf, CardFace, SheetGrid } from "./unit-sheet-grid"
 import buttons from "./action-button.module.css"
@@ -64,6 +65,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
   // Once approved, a roster is the one in force itself, and differs from the one it took the place of.
   const against = overview.caseId && overview.people.some((person) => person.status === "effective") ? "前一版班表" : "生效中班表"
   const changedText = changed.length > 0 && `橘框和${against}不同，共 ${changed.length} 人 ${changedDays} 天`
+  const standing = reviewStatus(status, changed.length)
   const wide = Math.max(1, ...used.filter((shift) => shift.kind !== "duty").map((shift) => shiftBadge(shift, false).length))
 
   const returns = useMemo(() => new Map(overview.people.map((person) => [person.employeeId, person.returnSubmissionId])), [overview.people])
@@ -110,7 +112,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     try {
       await downloadSheet({ sheet: { unit, month, shifts, longLeaves }, rows, reference, calendar, counts, duties, short: nothing, offGaps: nothing,
         at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [statusText, sizeText, changedText, issues.reassign.length > 0 && `已請假，值班請改派：${issues.reassign.join("、")}`]
+        notes: [statusText, standing.force && forceText, sizeText, changedText, issues.reassign?.full, issues.check?.full]
           .filter((note) => typeof note === "string") })
     } catch {
       setFailure("暫時無法匯出全單位班表，請稍後再試。")
@@ -122,14 +124,14 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
   return <>
     <section className={`${panel.panel} ${styles.sheet}`} aria-labelledby="review-sheet-title">
       <h2 className="sr-only" id="review-sheet-title">{unit.name}全單位班表</h2>
-      <div className={`${sheetStyles.state} ${styles.state}`} data-alert={changed.length > 0 || issues.reassign.length > 0 || issues.check.length > 0 || undefined}>
-        <Info size={18} aria-hidden="true" />
-        <span className={styles.who}>{unit.name}・{sizeText}</span>
-        {status === "effective" && <strong className={sheetStyles.live}><CircleCheck size={20} aria-hidden="true" />已生效的班表</strong>}
-        {changedText && <span>{changedText}</span>}
-        {issues.reassign.length > 0 && <strong>已請假，值班請改派：{firstFew(issues.reassign)}</strong>}
-        {issues.check.length > 0 && <span>值班和前後的班太近或重疊，請確認：{firstFew(issues.check)}</span>}
-      </div>
+      <SheetStatusBar who={`${unit.name}・${sizeText}`} status={standing.status} title={standing.status === "live" ? "已生效的班表" : statusText}
+        force={standing.force} tone={issues.reassign || standing.status === "returned" ? "red"
+          : changed.length || issues.check || standing.status === "taken" ? "orange" : standing.status === "live" ? "green" : "blue"}>
+        {issues.reassign && <StatusNote level="urgent" icon="alert" list={issues.reassign.list}>{issues.reassign.text}</StatusNote>}
+        {issues.check && <StatusNote level="mind" icon="alert" list={issues.check.list}>{issues.check.text}</StatusNote>}
+        {changedText && <StatusNote level="mind" icon="changed"
+          more={standing.force ? `，${status === "submitted" ? "" : status === "returned" || status === "withdrawn" ? "重新送出並" : "送出並"}核准後才會生效` : undefined}>{changedText}</StatusNote>}
+      </SheetStatusBar>
       <div className={styles.bar}>
         <div className={styles.legend}>{groups.map(([kind, title]) => {
           const shown = used.filter((shift) => shift.kind === kind)

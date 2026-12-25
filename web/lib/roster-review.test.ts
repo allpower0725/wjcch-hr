@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { ReviewMonth } from "./roster-approval"
-import { reviewSheet, usedShifts } from "./roster-review"
+import { reviewSheet, reviewStatus, usedShifts } from "./roster-review"
 import type { RosterDay, RosterShiftType } from "./roster-draft"
 import { blankDates, differences, sheetRows } from "./unit-sheet"
 
@@ -52,4 +52,13 @@ test("the cards are the shifts someone has", () => {
   const rows = sheetRows([{ ...work(1, "2026-12-01", "D", "08:00", "16:00"), duty: { code: "DUTY", shiftId: 4, start: 960, end: 1440 } },
     { ...work(2, "2026-12-01", "OLD", "08:00", "16:00"), shiftId: 3 }, off(2, "2026-12-02")])
   assert.deepEqual(usedShifts(rows, shifts).map((item) => item.code), ["D", "OLD", "DUTY", "OFF"])
+})
+
+test("a case under review tells whether the roster it changes stays in force", () => {
+  assert.deepEqual(["submitted", "returned", "withdrawn", "ready"].map((status) => reviewStatus(status, 3)),
+    ["waiting", "returned", "taken", "unsent"].map((status) => ({ status, force: true })))
+  assert.deepEqual(["effective", "superseded", "rejected"].map((status) => reviewStatus(status, 3)),
+    ["live", "taken", "returned"].map((status) => ({ status, force: false })))
+  assert.equal(reviewStatus("submitted", 0).force, false)
+  assert.deepEqual(reviewStatus(undefined, 3), { status: undefined, force: false })
 })

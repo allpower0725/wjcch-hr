@@ -10,7 +10,7 @@ import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
-import { shortageText, type AutoSetting } from "../lib/auto-roster"
+import { shortageText, spanLabel, type AutoSetting } from "../lib/auto-roster"
 import { daysOffGaps, daysOffGapText, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
 import { dutyNeighbours, dutyNotice, dutyOf, dutyShifts } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
@@ -21,7 +21,7 @@ import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterDuty, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, editTotals, firstFew, hasDuty, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
+  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { openSheet, sheetReducer, stepCell, type SheetCell } from "../lib/unit-sheet-state"
@@ -32,6 +32,7 @@ import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
 import { badgeOf, CardFace, cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
+import { SheetStatusBar, StatusNote } from "./sheet-status"
 import { Notice, NoticeText } from "./notice"
 import { ConfirmHead } from "./message"
 import buttons from "./action-button.module.css"
@@ -159,8 +160,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
           <Button className={buttons.basic} data-tone="neutral" onClick={() => void load(month, loaded && { keep: board.current?.edits })}>
             <RefreshCw size={17} aria-hidden="true" /><span>重新載入</span></Button>
         </div> : <>
-          <div className={styles.state} role="status"><Info size={18} aria-hidden="true" />
-            <span className={styles.who}>{unit.name}</span><span>讀取全單位班表…</span></div>
+          <div role="status"><SheetStatusBar who={unit.name} title="讀取全單位班表…" tone="blue" editing /></div>
           <div className={styles.loading} aria-hidden="true"><div /></div>
         </>}
       </>}
@@ -287,17 +287,20 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
   // What the line under the title says, which the Excel file repeats.
   const sizeText = `${people.length} 人・未排 ${blanks} 格`
-  const gapsText = (label: string, fits: (gap: number) => boolean) => {
-    const found = people.flatMap((person) => {
+  const gapsNote = (label: string, fits: (gap: number) => boolean) => {
+    const found = people.flatMap((person): [string, string][] => {
       const gap = offGaps.get(person.employeeId)
-      return gap && fits(gap) ? [`${person.name} ${daysOffGapText(gap)}`] : []
+      return gap && fits(gap) ? [[person.name, daysOffGapText(gap)]] : []
     })
-    return found.length > 0 && `${label} ${found.length} 人：${firstFew(found)}`
+    return noteList(noteGroups(found), `${label} ${found.length} 人`)
   }
-  const ranTexts = ran && short && { count: `已自動排入 ${ran.count} 格`,
-    staff: short.length ? `人力不足 ${short.length} 處：${firstFew(short.map(shortageText))}` : "各時段人力都足夠",
-    rest: gapsText("休假不足", (gap) => gap < 0), extra: gapsText("休假多出", (gap) => gap > 0) }
+  const ranNotes = ran && short && { count: `已自動排入 ${ran.count} 格`,
+    staff: noteList(noteGroups(short.map(({ date, missing, ...span }) => [shortRosterDate(date), `${spanLabel(span)} 少 ${missing} 人`])), `人力不足 ${short.length} 處`),
+    rest: gapsNote("休假不足", (gap) => gap < 0), extra: gapsNote("休假多出", (gap) => gap > 0) }
+  const staffed = "各時段人力都足夠"
   const changedText = changed.length > 0 && `${sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 ${changed.length} 人 ${changedDays} 天`
+  const changedNote = !ran && changedText && <StatusNote level="mind" icon="changed"
+    more={`，${version.status === "returned" || version.status === "taken" ? "重新" : ""}送出並核准後才會生效`}>{changedText}</StatusNote>
   const nameOf = (id: number) => people.find((person) => person.employeeId === id)?.name ?? ""
   const cellNode = (cell: SheetCell | undefined) => cell ? root.current?.querySelector<HTMLElement>(
     `[data-person="${cell.employeeId}"] [data-cell="${cell.date}"]`) ?? null : null
@@ -702,9 +705,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     try {
       await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: shortDays, offGaps, at: taipeiStamp(new Date().toISOString()),
         people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [version.title, ...version.details, sizeText, ...ranTexts ? [ranTexts.count, ranTexts.staff, ranTexts.rest, ranTexts.extra] : [], changedText,
-          toReassign.length > 0 && `已請假，值班請改派：${toReassign.join("、")}`,
-          unsaved > 0 && "含尚未儲存的變更"].filter((note) => note !== false) })
+        notes: [version.title, version.force && forceText, ...version.details.map((detail) => detail.join("")), sizeText, ...ranNotes ? [ranNotes.count, ranNotes.staff?.full ?? staffed, ranNotes.rest?.full, ranNotes.extra?.full] : [], changedText,
+          toReassign?.full, toCheck?.full,
+          unsaved > 0 && "含尚未儲存的變更"].filter((note) => typeof note === "string") })
     } catch {
       tell("暫時無法匯出全單位班表，請稍後再試。")
     } finally {
@@ -775,24 +778,23 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </div>
         {closeButton}
       </header>
-      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || toReassign.length > 0 || toCheck.length > 0 || conflict !== "" || undefined}>
-        <Info size={18} aria-hidden="true" />
-        <span className={styles.who}>{sheet.unit.name}・{sizeText}</span>
-        {version.live && <strong className={styles.live}><CircleCheck size={20} aria-hidden="true" />{version.title}</strong>}
-        {ran && ranTexts ? <>
-          <strong>{ranTexts.count}</strong>
-          <span>{ranTexts.staff}</span>
-          {ranTexts.rest && <span>{ranTexts.rest}</span>}
-          {ranTexts.extra && <span>{ranTexts.extra}</span>}
-          {unsaved > 0 && work.past.at(-1)?.edits === ran.before && <span>尚未儲存，可按「復原」取消</span>}
-        </> : !version.live && <strong>{version.title}</strong>}
-        {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
-        {!ran && changedText && <span>{changedText}<span className={styles.more}>，送出後才會送簽</span></span>}
-        {toReassign.length > 0 && <strong>已請假，值班請改派：{firstFew(toReassign)}</strong>}
-        {toCheck.length > 0 && <span>值班和前後的班太近或重疊，請確認：{firstFew(toCheck)}</span>}
-        {conflict && <span className={styles.conflict} role="alert">{conflict}
-          <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></span>}
-      </div>
+      <SheetStatusBar who={`${sheet.unit.name}・${sizeText}`} status={version.status} title={version.title} force={version.force}
+        details={ran && version.status !== "returned" ? [] : version.details} editing
+        tone={conflict || toReassign || version.status === "returned" ? "red"
+          : ran || changed.length || toCheck || version.status === "taken" ? "orange" : version.status === "live" ? "green" : "blue"}
+        edits={!sheet.previous.length && changedNote}>
+        {conflict && <div className={styles.conflict} role="alert"><StatusNote level="urgent" icon="alert">{conflict}</StatusNote>
+          <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></div>}
+        {toReassign && <StatusNote level="urgent" icon="alert" list={toReassign.list}>{toReassign.text}</StatusNote>}
+        {ranNotes && <StatusNote level="info" icon="filled">{ranNotes.count}</StatusNote>}
+        {ranNotes && (ranNotes.staff ? <StatusNote level="lack" icon="alert" list={ranNotes.staff.list}>{ranNotes.staff.text}</StatusNote>
+          : <StatusNote level="info" icon="done">{staffed}</StatusNote>)}
+        {ranNotes?.rest && <StatusNote level="lack" icon="alert" list={ranNotes.rest.list}>{ranNotes.rest.text}</StatusNote>}
+        {ranNotes?.extra && <StatusNote level="mind" icon="alert" list={ranNotes.extra.list}>{ranNotes.extra.text}</StatusNote>}
+        {toCheck && <StatusNote level="mind" icon="alert" list={toCheck.list}>{toCheck.text}</StatusNote>}
+        {sheet.previous.length > 0 && changedNote}
+        {ran && unsaved > 0 && work.past.at(-1)?.edits === ran.before && <span>尚未儲存，可按「復原」取消</span>}
+      </SheetStatusBar>
       <div className={styles.tray}>
         {tray("work", "班別")}{tray("duty", "值班")}{tray("off", "休假")}
         <p className={styles.hint}>{picked?.duty ? "點已有班別或休假的格子加排，再點一次取消，按 Esc 取消選取" : picked ? "點格子或沿同一列拖過多天，按 Esc 取消選取" : "拖曳或點選卡片排班，點班別可微調時段"}</p>
