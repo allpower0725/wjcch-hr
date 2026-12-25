@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import type { AutoSetting } from "./auto-roster"
 import {
-  autoInput, autoView, blanksToFill, daysOffShort, filledCells, filledEntry, parseAutoPost, refillable, sheetShortages, withoutShifts, type AutoRead,
+  autoInput, autoView, blanksToFill, daysOffGaps, filledCells, filledEntry, parseAutoPost, refillable, sheetShortages, withoutShifts, type AutoRead,
 } from "./auto-roster-plan"
 import type { RosterDay, RosterShiftType } from "./roster-draft"
 import { sheetRows, shiftEntry, toChanges, withEdits, type SheetPerson, type UnitSheet } from "./unit-sheet"
@@ -103,10 +103,14 @@ test("nobody is planned on 長假, and a shift left there staffs nothing", () =>
   assert.ok(!sheetShortages(sheet(), openSheet(sheet()).rows, setting, none).some((item) => item.date === date(3)))
 })
 
-test("days off still missing are told for those whose days are filled", () => {
+test("days off too few or too many are told for those whose days are filled", () => {
   const rows = openSheet(sheet({ days: [day(1, date(2), RQ), day(1, date(3), R), day(2, date(3), D)] })).rows
-  assert.deepEqual([...daysOffShort(rows, setting, { 1: 5, 2: 3, 3: 8 })], [[1, 3], [2, 3]])
-  assert.deepEqual([...daysOffShort(rows, setting, { 1: 2, 2: 0 })], [])
+  assert.deepEqual([...daysOffGaps(rows, setting, { 1: 5, 2: 3, 3: 8 })], [[1, -3], [2, -3]])
+  assert.deepEqual([...daysOffGaps(rows, setting, { 1: 2, 2: 0 })], [])
+  assert.deepEqual([...daysOffGaps(rows, setting, { 1: 0, 2: 1 })], [[1, 2], [2, -1]])
+  // Someone the run had no number for, or whose days it leaves alone, has nothing to differ from.
+  assert.deepEqual([...daysOffGaps(rows, setting, { 2: 0 })], [])
+  assert.deepEqual([...daysOffGaps(rows, { people: setting.people.map((item) => ({ ...item, mode: "skip" as const })) }, { 1: 0, 2: 1 })], [])
 })
 
 test("a unit without rosters names everyone who still needs a shift", () => {

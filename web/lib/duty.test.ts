@@ -129,7 +129,7 @@ test("counts leave out days wholly on leave, which ask for someone else until a 
 test("the Excel file has 值班 only where the unit has it", () => {
   const rows = sheetRows(sheet().days)
   const file = (duties?: ReturnType<typeof dutyCounts>, kinds = shifts) => sheetExport({ sheet: sheet({ shifts: kinds }), people: sheet().people.map((item) => ({ person: item })),
-    rows, reference: rows, calendar: null, counts: [0, 1, 2].map(() => Array(31).fill(1)), duties, short: new Map(), offShort: new Map(), notes: [], at: "2026-12-25T09:30" })
+    rows, reference: rows, calendar: null, counts: [0, 1, 2].map(() => Array(31).fill(1)), duties, short: new Map(), offGaps: new Map(), notes: [], at: "2026-12-25T09:30" })
   type Written = { value?: unknown; type?: unknown } | null
   const values = (data: ReturnType<typeof file>["data"]) => data.map((row) => (row as Written[]).map((item) => item?.value))
   const withIt = values(file(dutyCounts(rows, sheet())).data)

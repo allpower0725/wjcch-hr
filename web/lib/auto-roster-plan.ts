@@ -155,13 +155,17 @@ export function sheetShortages(sheet: Pick<UnitSheet, "month" | "before" | "long
 /** The days off a row holds, 特休 and other leave aside. */
 export const plainDaysOff = (row: SheetRow | undefined) => [...row?.values() ?? []].filter((entry) => entry.kind === "off" && isPlainDayOff(entry.code)).length
 
-/** Who has fewer days off on the sheet than the run was to give them, and by how many. */
-export function daysOffShort(rows: ReadonlyMap<number, SheetRow>, setting: Pick<AutoSetting, "people">, daysOff: Readonly<Record<string, number>>) {
+/** Whose days off on the sheet differ from what the run was to give them: below zero as many too few, above zero too many. */
+export function daysOffGaps(rows: ReadonlyMap<number, SheetRow>, setting: Pick<AutoSetting, "people">, daysOff: Readonly<Record<string, number>>) {
   return new Map([...rows].flatMap(([id, row]) => {
-    const missing = (daysOff[id] ?? 0) - plainDaysOff(row)
-    return missing > 0 && autoPlans(setting, id) ? [[id, missing] as const] : []
+    const target = daysOff[id]
+    if (target === undefined || !autoPlans(setting, id)) return []
+    const gap = plainDaysOff(row) - target
+    return gap ? [[id, gap] as const] : []
   }))
 }
+
+export const daysOffGapText = (gap: number) => `${gap < 0 ? "少" : "多"} ${Math.abs(gap)} 天`
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
 const whole = (value: unknown, min: number, max: number): value is number =>

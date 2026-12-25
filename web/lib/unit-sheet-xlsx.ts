@@ -23,7 +23,7 @@ export type SheetExport = {
   /** How often each person has 值班 and how many have it each day, where the unit has any. */
   duties?: ReturnType<typeof dutyCounts>
   short: ReadonlyMap<string, string>
-  offShort: ReadonlyMap<number, number>
+  offGaps: ReadonlyMap<number, number>
   /** What the line under the title says, a part each. */
   notes: string[]
   /** The time of the download: 2026-12-25T09:30. */
@@ -58,7 +58,7 @@ export const sheetFileName = ({ unit, month }: Pick<UnitSheet, "unit" | "month">
   `全單位班表_${unit.name.replace(/[\\/:*?"<>|]/g, "_")}_${month.replace("-", "")}.xlsx`
 
 /** One sheet: the month with its totals and staffing, then the shifts' times and the days with times or a note of their own. */
-export function sheetExport({ sheet, people, rows, reference, calendar, counts, duties, short, offShort, notes, at }: SheetExport) {
+export function sheetExport({ sheet, people, rows, reference, calendar, counts, duties, short, offGaps, notes, at }: SheetExport) {
   const { unit, month, shifts, longLeaves } = sheet
   const dates = monthDates(month)
   const span = dates.length + (duties ? 6 : 5)
@@ -86,7 +86,7 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     const base = { ...middle, backgroundColor: "#F7FBFF" }
     const hours = (minutes: number | undefined): Cell => minutes === undefined ? { value: "未設定", type: String, ...base }
       : { value: Number(hourNumber(minutes)), type: Number, ...base, ...minutes < 0 && lacking }
-    return [{ value: `${off}${calendar ? `/${calendar.daysOff}` : ""}`, type: String, ...base, ...offShort.has(person.employeeId) && lacking },
+    return [{ value: `${off}${calendar ? `/${calendar.daysOff}` : ""}`, type: String, ...base, ...offGaps.has(person.employeeId) && lacking },
       hours(workMinutes), ...duties ? [{ value: duties.people.get(person.employeeId) ?? 0, type: Number, ...base }] : [], hours(annual), hours(comp)]
   }
 

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react
 import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { shortageText, type AutoSetting } from "../lib/auto-roster"
-import { daysOffShort, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
+import { daysOffGaps, daysOffGapText, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
 import { dutyNeighbours, dutyNotice, dutyOf, dutyShifts } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
 import { longLeaveOn } from "../lib/long-leave"
@@ -276,8 +276,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     })
     return days
   }, [short])
-  const offShort = useMemo(() => ran ? daysOffShort(work.rows, ran.setting, ran.daysOff) : new Map<number, number>(), [ran, work.rows])
-  const restless = people.filter((person) => offShort.has(person.employeeId))
+  const offGaps = useMemo(() => ran ? daysOffGaps(work.rows, ran.setting, ran.daysOff) : new Map<number, number>(), [ran, work.rows])
   const blanks = people.reduce((total, person) =>
     total + blankDates(work.rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const cards = shifts.filter((shift) => shift.selectable)
@@ -288,9 +287,16 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
   // What the line under the title says, which the Excel file repeats.
   const sizeText = `${people.length} 人・未排 ${blanks} 格`
+  const gapsText = (label: string, fits: (gap: number) => boolean) => {
+    const found = people.flatMap((person) => {
+      const gap = offGaps.get(person.employeeId)
+      return gap && fits(gap) ? [`${person.name} ${daysOffGapText(gap)}`] : []
+    })
+    return found.length > 0 && `${label} ${found.length} 人：${firstFew(found)}`
+  }
   const ranTexts = ran && short && { count: `已自動排入 ${ran.count} 格`,
     staff: short.length ? `人力不足 ${short.length} 處：${firstFew(short.map(shortageText))}` : "各時段人力都足夠",
-    rest: restless.length > 0 && `休假不足 ${restless.length} 人：${firstFew(restless.map((person) => `${person.name} 少 ${offShort.get(person.employeeId)} 天`))}` }
+    rest: gapsText("休假不足", (gap) => gap < 0), extra: gapsText("休假多出", (gap) => gap > 0) }
   const changedText = changed.length > 0 && `${sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 ${changed.length} 人 ${changedDays} 天`
   const nameOf = (id: number) => people.find((person) => person.employeeId === id)?.name ?? ""
   const cellNode = (cell: SheetCell | undefined) => cell ? root.current?.querySelector<HTMLElement>(
@@ -694,9 +700,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (exporting) return
     setExporting(true)
     try {
-      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: shortDays, offShort, at: taipeiStamp(new Date().toISOString()),
+      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: shortDays, offGaps, at: taipeiStamp(new Date().toISOString()),
         people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [version.title, ...version.details, sizeText, ...ranTexts ? [ranTexts.count, ranTexts.staff, ranTexts.rest] : [], changedText,
+        notes: [version.title, ...version.details, sizeText, ...ranTexts ? [ranTexts.count, ranTexts.staff, ranTexts.rest, ranTexts.extra] : [], changedText,
           toReassign.length > 0 && `已請假，值班請改派：${toReassign.join("、")}`,
           unsaved > 0 && "含尚未儲存的變更"].filter((note) => note !== false) })
     } catch {
@@ -777,6 +783,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
           <strong>{ranTexts.count}</strong>
           <span>{ranTexts.staff}</span>
           {ranTexts.rest && <span>{ranTexts.rest}</span>}
+          {ranTexts.extra && <span>{ranTexts.extra}</span>}
           {unsaved > 0 && work.past.at(-1)?.edits === ran.before && <span>尚未儲存，可按「復原」取消</span>}
         </> : !version.live && <strong>{version.title}</strong>}
         {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
@@ -796,7 +803,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offShort={offShort} active={active} viewerId={viewerId} wide={wide} lead={handle} />
+          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offGaps={offGaps} active={active} viewerId={viewerId} wide={wide} lead={handle} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />

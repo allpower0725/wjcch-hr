@@ -1,4 +1,5 @@
 import { memo, type CSSProperties, type ReactNode } from "react"
+import { daysOffGapText } from "../lib/auto-roster-plan"
 import { dutyBadge, dutyTimes, withDuty } from "../lib/duty"
 import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
@@ -42,7 +43,7 @@ export function CardFace({ shift, named }: { shift: RosterShiftType; named?: boo
 }
 
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, short, offShort, active, viewerId, wide, lead, readOnly }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, short, offGaps, active, viewerId, wide, lead, readOnly }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -59,8 +60,8 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   leaveDays: UnitSheet["leaveDays"]
   /** What 自動排班 found short, by the place of the span and the date. */
   short: ReadonlyMap<string, string>
-  /** The days off 自動排班 left someone without. */
-  offShort: ReadonlyMap<number, number>
+  /** The days off 自動排班 left someone without, below zero, or gave them beyond the target. */
+  offGaps: ReadonlyMap<number, number>
   active: SheetCell | undefined
   viewerId: number
   /** The longest code a cell has to hold, in characters. */
@@ -93,7 +94,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
       <tbody>{people.map((person, index) => (
         <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
           reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
-          problems={problems.get(person.employeeId)} offShort={offShort.get(person.employeeId)} own={person.employeeId === viewerId}
+          problems={problems.get(person.employeeId)} offGap={offGaps.get(person.employeeId)} own={person.employeeId === viewerId}
           duties={duties?.people.get(person.employeeId)} before={before} leaveDays={leaveDays} lead={lead}
           activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
       ))}</tbody>
@@ -123,7 +124,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
 const DayChips = ({ duty, children }: { duty: ReactNode; children: ReactNode }) =>
   duty ? <span className={styles.stack}>{children}{duty}</span> : children
 
-const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, duties, before, leaveDays, lead, own, activeDate }: {
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offGap, duties, before, leaveDays, lead, own, activeDate }: {
   person: SheetPerson
   place: number
   row: SheetRow
@@ -133,7 +134,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   longLeaves: LongLeave[] | null
   calendar: SheetCalendar | null
   problems: SheetProblem[] | undefined
-  offShort: number | undefined
+  offGap: number | undefined
   duties: number | undefined
   before: UnitSheet["before"]
   leaveDays: UnitSheet["leaveDays"]
@@ -143,6 +144,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
 }) {
   const totals = personTotals(person, row, month, longLeaves)
   const badge = badgeOf(person)
+  const gapText = offGap ? daysOffGapText(offGap) : undefined
   const notices = duties === undefined ? undefined : dutyNotices(person.employeeId, row, { before, leaveDays, shifts })
   const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
   const personProblem = problems?.find((problem) => problem.date === null)
@@ -185,8 +187,8 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
           </td>
         )
       })}
-      <td className={styles.sum} data-short={offShort ? "" : undefined} title={offShort ? `休假少 ${offShort} 天` : undefined}>
-        {totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}{offShort && <span className="sr-only">，少 {offShort} 天</span>}</td>
+      <td className={styles.sum} data-short={gapText ? "" : undefined} title={gapText && `休假${gapText}`}>
+        {totals.off}{calendar && <span className={styles.of}>/{calendar.daysOff}</span>}{gapText && <span className="sr-only">，{gapText}</span>}</td>
       <td className={styles.sum}>{hourNumber(totals.workMinutes)}</td>
       {duties !== undefined && <td className={styles.sum}>{duties}</td>}
       {balance(totals.annual, "特休")}

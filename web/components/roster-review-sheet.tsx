@@ -108,7 +108,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     setExporting(true)
     setFailure("")
     try {
-      await downloadSheet({ sheet: { unit, month, shifts, longLeaves }, rows, reference, calendar, counts, duties, short: nothing, offShort: nothing,
+      await downloadSheet({ sheet: { unit, month, shifts, longLeaves }, rows, reference, calendar, counts, duties, short: nothing, offGaps: nothing,
         at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
         notes: [statusText, sizeText, changedText, issues.reassign.length > 0 && `已請假，值班請改派：${issues.reassign.join("、")}`]
           .filter((note) => typeof note === "string") })
@@ -145,7 +145,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       <div className={`${sheetStyles.scroller} ${styles.scroller}`} ref={scroller} role="region" aria-label={`${unit.name}全單位班表，可捲動`}
         onClick={(event: MouseEvent) => { const cell = cellOf(event.target); if (cell) read(cell) }} onKeyDown={gridKey}>
         <SheetGrid people={people} rows={rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves} problems={nothing}
-          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} short={nothing} offShort={nothing}
+          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} short={nothing} offGaps={nothing}
           active={active} viewerId={viewerId} wide={wide} lead={returnable ? lead : undefined} readOnly />
       </div>
     </section>

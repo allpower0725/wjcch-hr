@@ -186,7 +186,7 @@ test("匯出 Excel holds what the screen shows, changes not saved included", () 
     [2, new Map(reference.get(2)).set(`${month}-01`, adjusted).set(`${month}-03`, shiftEntry(CL))]])
   const { data, options } = sheetExport({ sheet: base, people: [{ person: people[0], badge: "退回" }, { person: people[1] }], rows, reference,
     calendar: { daysOff: 9, holidays: [{ date: `${month}-01`, title: "補假" }] }, counts: staffing(rows, month, [], null),
-    short: new Map([[`0/${month}-02`, "缺 1 人"]]), offShort: new Map([[1, 2]]), notes: ["已生效的班表", "2 人・未排 58 格"], at: "2027-03-01T09:30" })
+    short: new Map([[`0/${month}-02`, "缺 1 人"]]), offGaps: new Map([[1, -2]]), notes: ["已生效的班表", "2 人・未排 58 格"], at: "2027-03-01T09:30" })
   type Styled = { value?: unknown; backgroundColor?: string; borderStyle?: string } | null
   const at = (row: number, column: number) => (data[row] as Styled[])[column]
   const texts = data.map((row) => (row as Styled[]).map((cell) => cell?.value))
