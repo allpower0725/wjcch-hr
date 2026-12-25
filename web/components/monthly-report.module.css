@@ -94,6 +94,11 @@
   font-weight: 750;
 }
 
+/* 值班 in the colour it has on the rosters. */
+.stats [data-duty] .number, .duty > .value, .table tfoot .duty, .detailShifts strong.duty {
+  color: #57408a;
+}
+
 .art {
   position: absolute;
   z-index: -1;
@@ -412,6 +417,10 @@
     display: block;
     font-size: 0.8125rem;
     line-height: 1.3;
+  }
+
+  .table td.duty {
+    font-weight: 700;
   }
 
   .table td[data-none], .table tfoot td:has(> .sr-only) {

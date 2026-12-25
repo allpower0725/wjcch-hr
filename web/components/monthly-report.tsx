@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { ChevronRight, Download, X } from "lucide-react"
 import { monthLabel } from "../lib/attendance"
 import { leaveTypeLabels } from "../lib/leave-request"
-import { codeCount, orderGroups, reportQuery, reportTotals, restOf, serviceNote, shiftColumns, shiftTotal, timeRanges, unrosteredNote,
+import { dutyColumns, dutyRanges, orderGroups, reportQuery, reportTotals, restOf, serviceNote, shiftColumns, shiftTotal, timeRanges, unrosteredNote,
   type MonthlyReport, type PersonShift, type ReportGroup, type ReportPerson,
   type ShiftColumn, type UnrosteredPerson } from "../lib/monthly-report"
 import type { MinuteRange } from "../lib/roster-calendar"
@@ -115,7 +115,8 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
     }
   }
 
-  const figures: [string, number, string][] = [["人數", totals.people, "人"], ["班數", totals.shifts, "班"], ["請假", totals.leave, "天"]]
+  const figures: [string, number, string][] = [["人數", totals.people, "人"], ["班數", totals.shifts, "班"], ["請假", totals.leave, "天"],
+    ...totals.duties ? [["值班", totals.duties, "次"] as [string, number, string]] : []]
 
   return (
     <div ref={root} className={`${shared.layout} ${styles.layout}`}>
@@ -141,7 +142,7 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
         <h2 id="report-month" className={styles.monthTitle} data-stat>{monthLabel(month)}</h2>
         <dl className={styles.stats}>
           {figures.map(([label, count, measure]) => (
-            <div key={label} data-stat><dt>{label}</dt><dd><span className={styles.number}>{count}</span> {measure}</dd></div>
+            <div key={label} data-stat data-duty={label === "值班" || undefined}><dt>{label}</dt><dd><span className={styles.number}>{count}</span> {measure}</dd></div>
           ))}
         </dl>
         <p className={styles.note} data-stat>依已生效班表計算</p>
@@ -171,29 +172,30 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
   )
 }
 
-const chipTone = (code: string, times: MinuteRange[]) => shiftTone("work", code, times)
+const chipTone = (code: string, times: MinuteRange[], duty = false) => duty ? "duty" : shiftTone("work", code, times)
 
 /** Each part of a shift stays in one piece where a line breaks. */
-function Times({ times }: { times: MinuteRange[] }) {
-  const parts = timeRanges(times)
+function Times({ times, duty }: { times: MinuteRange[]; duty?: boolean }) {
+  const parts = duty ? dutyRanges(times) : timeRanges(times)
   return parts.map((part, index) => (
     <Fragment key={part}><span className={styles.time}>{part}{index < parts.length - 1 && "、"}</span></Fragment>
   ))
 }
 
-/** A code over its column. Its times, and how many shifts had each, show while the pointer rests on it, or once pressed. */
-function CodeTimes({ column: { code, times } }: { column: ShiftColumn }) {
+/** A code, or the name of a 值班, over its column. Its times, and how many had each, show while the pointer rests on it, or once pressed. */
+function CodeTimes({ column: { code, name, times }, duty }: { column: ShiftColumn; duty?: boolean }) {
+  const title = duty ? name : code
   return (
     <Popover openOnHover delay={150} closeDelay={120}>
       <PopoverTrigger className={styles.code}>
-        <ShiftChip tone={chipTone(code, times[0].ranges)}>{code}</ShiftChip><span className="sr-only">，查看時段</span>
+        <ShiftChip tone={chipTone(code, times[0].ranges, duty)}>{title}</ShiftChip><span className="sr-only">，查看時段</span>
       </PopoverTrigger>
       <PopoverContent className={`${tip.tip} ${tip.popup} ${styles.codeTimes}`} side="top" sideOffset={8} collisionPadding={12}>
-        <PopoverTitle className="sr-only">{code} 的時段</PopoverTitle>
+        <PopoverTitle className="sr-only">{title} 的時段</PopoverTitle>
         <ul>
           {times.map(({ ranges, count }) => (
             <li key={timeRanges(ranges).join()}>
-              <span><Times times={ranges} /></span>{times.length > 1 && <strong>{count} 班</strong>}
+              <span><Times times={ranges} duty={duty} /></span>{times.length > 1 && <strong>{count} {duty ? "次" : "班"}</strong>}
             </li>
           ))}
         </ul>
@@ -202,10 +204,34 @@ function CodeTimes({ column: { code, times } }: { column: ShiftColumn }) {
   )
 }
 
+/** How many of one shift, or 值班, someone had; on a card with its code and times. */
+function ShiftCell({ own, duty }: { own: PersonShift[]; duty?: boolean }) {
+  const unit = duty ? "次" : "班"
+  const count = own.reduce((sum, { dates }) => sum + dates.length, 0)
+  return (
+    <td className={`${styles.shift} ${duty ? styles.duty : ""}`} data-none={count === 0 || undefined}>
+      {count > 0 && (
+        <span className={styles.cardOnly}>
+          <ShiftChip tone={chipTone(own[0].code, own[0].times, duty)}>{duty ? own[0].name : own[0].code}</ShiftChip>
+          <span className={styles.ownTimes}>
+            {own.map((shift, index) => (
+              <span key={index}>
+                <Times times={shift.times} duty={duty} />{own.length > 1 && <span className={styles.time}>（{shift.dates.length} {unit}）</span>}
+              </span>
+            ))}
+          </span>
+        </span>
+      )}
+      <Count value={count} unit={unit} />
+    </td>
+  )
+}
+
 /** A unit's month: a table where it fits, and a card for each person, listing only what they have, where it does not. */
 function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: RestColumns; openPerson(person: ReportPerson, from: HTMLElement): void }) {
   const { unitId, unit, people } = group
   const columns = shiftColumns(people)
+  const duties = dutyColumns(people)
   const title = `report-unit-${unitId}`
   const sum = (count: (person: ReportPerson) => number) => people.reduce((all, person) => all + count(person), 0)
   return (
@@ -221,6 +247,7 @@ function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: Rest
               <th scope="col" className={styles.nameColumn}>姓名</th>
               {columns.map((column) => <th key={column.code} scope="col"><CodeTimes column={column} /></th>)}
               <th scope="col" className={styles.total}>合計</th>
+              {duties.map((column) => <th key={column.code} scope="col"><CodeTimes column={column} duty /></th>)}
               {rest.map(([kind, label]) => <th key={kind} scope="col" className={styles.rest}>{label}</th>)}
             </tr>
           </thead>
@@ -235,28 +262,11 @@ function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: Rest
                       onClick={(event) => openPerson(person, event.currentTarget)}>{person.name}</button>
                     {service && <span className={styles.service}>{service}</span>}
                   </th>
-                  {columns.map(({ code }) => {
-                    const count = codeCount(person, code)
-                    const own = person.shifts.filter((shift) => shift.code === code)
-                    return (
-                      <td key={code} className={styles.shift} data-none={count === 0 || undefined}>
-                        {count > 0 && (
-                          <span className={styles.cardOnly}>
-                            <ShiftChip tone={chipTone(code, own[0].times)}>{code}</ShiftChip>
-                            <span className={styles.ownTimes}>
-                              {own.map((shift, index) => (
-                                <span key={index}><Times times={shift.times} />{own.length > 1 && <span className={styles.time}>（{shift.dates.length} 班）</span>}</span>
-                              ))}
-                            </span>
-                          </span>
-                        )}
-                        <Count value={count} unit="班" />
-                      </td>
-                    )
-                  })}
+                  {columns.map(({ code }) => <ShiftCell key={code} own={person.shifts.filter((shift) => shift.code === code)} />)}
                   <td className={styles.total}>
                     <span className={styles.cardOnly}>共 </span>{shiftTotal(person)}<span className={styles.cardOnly}> 班</span>
                   </td>
+                  {duties.map(({ code }) => <ShiftCell key={code} duty own={person.duties?.filter((shift) => shift.code === code) ?? []} />)}
                   {rest.map(([kind, label]) => (
                     <td key={kind} className={styles.rest} data-none={!person[kind].length || undefined}>
                       <span className={styles.cardOnly}>{label} </span><Count value={person[kind].length} unit="天" />
@@ -272,6 +282,7 @@ function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: Rest
               <th scope="row" className={styles.nameColumn}>合計</th>
               {columns.map(({ code, count }) => <td key={code}>{count}</td>)}
               <td className={styles.total}>{sum(shiftTotal)}</td>
+              {duties.map(({ code, count }) => <td key={code} className={styles.duty}>{count}</td>)}
               {rest.map(([kind]) => <td key={kind} className={styles.rest}><Count value={sum((person) => person[kind].length)} unit="天" /></td>)}
             </tr>
           </tfoot>
@@ -282,19 +293,19 @@ function UnitTable({ group, rest, openPerson }: { group: ReportGroup; rest: Rest
 }
 
 /** The unit shows on cards only: the table's header says what is counted. */
-function Count({ value, unit }: { value: number; unit: "班" | "天" }) {
+function Count({ value, unit }: { value: number; unit: "班" | "天" | "次" }) {
   if (!value) return <><span aria-hidden="true">–</span><span className="sr-only">0</span></>
   return <span className={styles.value}>{value}<span className={styles.cardOnly}> {unit}</span></span>
 }
 
 const dayList = (dates: string[]) => dates.map((date) => `${Number(date.slice(8))} 日`)
 
-function DetailRow({ shift }: { shift: PersonShift }) {
+function DetailRow({ shift, duty }: { shift: PersonShift; duty?: boolean }) {
   return (
     <li>
-      <ShiftChip tone={chipTone(shift.code, shift.times)}>{shift.code}</ShiftChip>
-      <span className={styles.detailTimes}><Times times={shift.times} /></span>
-      <strong>{shift.dates.length} 班</strong>
+      <ShiftChip tone={chipTone(shift.code, shift.times, duty)}>{duty ? shift.name : shift.code}</ShiftChip>
+      <span className={styles.detailTimes}><Times times={shift.times} duty={duty} /></span>
+      <strong className={duty ? styles.duty : undefined}>{shift.dates.length} {duty ? "次" : "班"}</strong>
       <span className={styles.dates}>{dayList(shift.dates).join("、")}</span>
     </li>
   )
@@ -303,6 +314,7 @@ function DetailRow({ shift }: { shift: PersonShift }) {
 /** Someone's month in dates: which days each shift and set of times was, then the days without one. */
 function PersonDetail({ person, unit, month }: Opened & { month: string }) {
   const rest = restOf([person]).filter(([kind]) => person[kind].length)
+  const duties = person.duties ?? []
   const about = [unit, person.employeeNo, serviceNote(person)].filter(Boolean).join("・")
   return (
     <div className={`${draft.dialogStack} ${styles.detail}`}>
@@ -312,8 +324,11 @@ function PersonDetail({ person, unit, month }: Opened & { month: string }) {
         <DialogDescription className={styles.about}>{about}</DialogDescription>
       </header>
       <div className={styles.detailBody} role="region" aria-label="班別明細" tabIndex={0}>
-        {person.shifts.length > 0 ? (
-          <ul className={styles.detailShifts}>{person.shifts.map((shift, index) => <DetailRow key={index} shift={shift} />)}</ul>
+        {person.shifts.length + duties.length > 0 ? (
+          <ul className={styles.detailShifts}>
+            {person.shifts.map((shift, index) => <DetailRow key={index} shift={shift} />)}
+            {duties.map((shift, index) => <DetailRow key={`duty-${index}`} shift={shift} duty />)}
+          </ul>
         ) : <p className={styles.note}>這個月沒有班。</p>}
         {rest.length > 0 && <p className={styles.detailRest}>{rest.map(([kind, label]) => `${label} ${person[kind].length} 天`).join("、")}</p>}
         {person.leave.length > 0 && (

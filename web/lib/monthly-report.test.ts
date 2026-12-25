@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { inflateRawSync } from "node:zlib"
 import { featureForPath, monthlyReportFeature } from "./features"
-import { buildReportExport, orderGroups, parseReportQuery, reportQuery, reportTotals, restOf, serviceNote, shiftColumns, shiftTotal,
+import { buildReportExport, dutyColumns, dutyRanges, dutyTotal, orderGroups, parseReportQuery, reportQuery, reportTotals, restOf, serviceNote, shiftColumns, shiftTotal,
   timeRanges, type MonthlyReport, type PersonShift, type ReportPerson } from "./monthly-report"
 import { reportExportFile } from "./monthly-report-xlsx"
 
@@ -53,7 +53,24 @@ test("the units follow the hospital's order and are added up", () => {
     { unitId: 7, unit: "病房組", people: [first] }]
   assert.deepEqual(orderGroups(report({ groups })).map((group) => group.unitId), [7, 3, 9])
   assert.equal(shiftTotal(first), 3)
-  assert.deepEqual(reportTotals(groups), { people: 3, shifts: 3, leave: 1 })
+  assert.deepEqual(reportTotals(groups), { people: 3, shifts: 3, leave: 1, duties: 0 })
+})
+
+const nextMorning = [{ start: 1440, end: 1920 }]
+const sameMorning = [{ start: 0, end: 480 }]
+
+test("值班 is counted beside the shifts, by its name and with its day", () => {
+  assert.deepEqual(dutyRanges(nextMorning), ["次日 00:00–08:00"])
+  assert.deepEqual(dutyRanges([{ start: 1440, end: 2880 }, { start: 960, end: 1440 }, { start: 1200, end: 1920 }]),
+    ["次日 00:00–24:00", "16:00–24:00", "20:00–08:00"])
+  const first = person(1, { shifts: [shift("B", 1, day, 1, 2)], duties: [shift("DUTY", 3, nextMorning, 1, 2, 5), shift("DUTY", 3, sameMorning, 6)] })
+  const second = person(2, { duties: [shift("ON2", 4, nextMorning, 3)] })
+  assert.deepEqual(dutyColumns([first, second, person(3)]).map(({ code, count, times }) => [code, count, times]), [
+    // The same hours of another day are not the same times.
+    ["DUTY", 4, [{ ranges: nextMorning, count: 3 }, { ranges: sameMorning, count: 1 }]], ["ON2", 1, [{ ranges: nextMorning, count: 1 }]]])
+  assert.deepEqual(dutyColumns([person(3)]), [])
+  assert.deepEqual([shiftTotal(first), dutyTotal(first), dutyTotal(person(3))], [2, 4, 0])
+  assert.deepEqual(reportTotals([{ unitId: 7, unit: "病房組", people: [first, second] }]), { people: 2, shifts: 2, leave: 0, duties: 5 })
 })
 
 test("someone who came or left during the month is marked", () => {
@@ -138,4 +155,21 @@ test("the file opens with the times under the codes and numbers as numbers", asy
   // D 3 班 and the unit's 4 班 in all.
   assert.match(sheet, /<c r="C6"[^>]*><v>3<\/v>/)
   assert.match(sheet, /<c r="E8"[^>]*><v>4<\/v>/)
+})
+
+test("the file has 值班 after the shifts in all, only for a unit that had any", async () => {
+  const kept = [{ unitId: 7, unit: "病房組", people: [
+    person(1, { shifts: [shift("D", 2, day, 1)], duties: [{ ...shift("DUTY", 3, nextMorning, 1, 2), name: "值班" }] }), person(2, { off: on(1) }),
+  ] }, { unitId: 3, unit: "門診組", people: [person(4, { shifts: [shift("D", 2, day, 1)] })] }]
+  const file = buildReportExport(report({ groups: kept }))
+  assert.deepEqual(file.sheets.map(({ duties, rows }) => [duties.map(({ name }) => name), rows.map((row) => row.duties)]),
+    [[["值班"], [[2], [0]]], [[], [[]]]])
+  const parts = unzip(await reportExportFile(file))
+  assert.ok([...parts.values()].join("\n").includes("次日 00:00–08:00"))
+  const sheet = parts.get("xl/worksheets/sheet1.xml") ?? ""
+  // 員工編號, 姓名, D, 班數合計, 值班: 2 for the first and in all, and then 休假.
+  for (const [cell, value] of [["D6", 1], ["E6", 2], ["E7", 0], ["F7", 1], ["E8", 2]] as const) {
+    assert.match(sheet, new RegExp(`<c r="${cell}"[^>]*><v>${value}</v>`), cell)
+  }
+  assert.doesNotMatch(parts.get("xl/worksheets/sheet2.xml") ?? "", /<c r="I6"/)
 })

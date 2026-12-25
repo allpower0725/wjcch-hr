@@ -426,3 +426,66 @@ def test_web_roles_reach_the_entry_only(isolated_db):
                          "hr.my_monthly_report(bytea,jsonb)"):
             can = conn.execute("SELECT has_function_privilege(%s, %s, 'EXECUTE')", (role, function)).fetchone()[0]
             assert can is (role == "hr_web_pilot" and "my_" in function), (role, function)
+
+
+def test_on_duty_is_counted_by_the_times_beside_the_shifts(isolated_db):
+    conn = isolated_db
+    ward, _, _, login = opened(conn)
+    person, plain = ward.person(), ward.person()
+
+    def duty_type(code, name, *times, order):
+        type_id, version = own_type(conn, ward.unit, code, *times, order=order)
+        conn.execute("UPDATE hr.roster_shift_type SET is_duty = true, name = %s WHERE shift_type_id = %s", (name, type_id))
+        return type_id, version
+
+    def put(day, version, someone=person):
+        conn.execute("UPDATE hr.roster_day SET duty_version_id = %s WHERE employee_id = %s AND work_date = %s",
+                     (version, someone, day))
+
+    second, second_line = duty_type("ON2", "二線值班", (1440, 1920), order=31)
+    first, first_line = duty_type("DUTY", "值班", (1440, 1920), order=30)
+    for day, code in ((1, "A"), (2, "R"), (3, "A"), (4, "A"), (5, "A"), (6, "A"), (7, "L"), (10, "A"), (31, "A")):
+        ward.preset(person, oct_(day), code)
+        ward.preset(plain, oct_(day), code)
+    before = report(conn, login)
+    assert "duties" not in row(before, ward.unit, person)
+
+    # On a day off, on a rostered 請假 day and on the last of the month, whose 值班 itself is in November.
+    for day in (1, 2, 4, 5, 6, 7, 10, 31):
+        put(oct_(day), first_line)
+    put(oct_(3), second_line)
+    # Its times changed: a day keeps those it was planned with.
+    put(oct_(6), version_of(conn, first, (1440, 1980)))
+    # Leave of the whole shift takes it away once approved, part of it or a request does not; long leave always does.
+    leave(conn, person, "sick", "approved", at(oct_(4), 8), at(oct_(4), 17))
+    leave(conn, person, "sick", "approved", at(oct_(1), 8), at(oct_(1), 12))
+    leave(conn, person, "sick", "submitted", at(oct_(5), 8), at(oct_(5), 17))
+    leave(conn, person, "maternity", "approved", at(oct_(10), 0), at(oct_(12), 0), by_day=True)
+    result = report(conn, login)
+    seen = row(result, ward.unit, person)
+    times = [{"start": 1440, "end": 1920}]
+    assert seen["duties"] == [
+        {"code": "DUTY", "name": "值班", "sort": 30, "times": times, "dates": on(1, 2, 5, 7, 31)},
+        {"code": "DUTY", "name": "值班", "sort": 30, "times": [{"start": 1440, "end": 1980}], "dates": on(6)},
+        {"code": "ON2", "name": "二線值班", "sort": 31, "times": times, "dates": on(3)}]
+    # It is no shift and no day of its own, and says nothing of anyone else.
+    assert shifts(seen) == [("A", DAY, on(1, 3, 5, 6, 31))] and seen["off"] == on(2)
+    assert row(result, ward.unit, plain) == row(before, ward.unit, plain)
+    if result["lastMonth"] >= "2026-11":
+        assert group(report(conn, login, "2026-11"), ward.unit) is None
+
+
+def test_on_duty_goes_with_the_shift_to_a_substitute(isolated_db):
+    conn = isolated_db
+    ward, _, _, login = opened(conn)
+    person, cover = ward.person(), ward.person()
+    type_id, version = own_type(conn, ward.unit, "DUTY", (1440, 1920))
+    conn.execute("UPDATE hr.roster_shift_type SET is_duty = true WHERE shift_type_id = %s", (type_id,))
+    # As it stands once the leave is approved: the roster in force has the shift and its 值班 on the substitute.
+    for someone in (person, cover):
+        ward.preset(someone, oct_(1), "A")
+        conn.execute("UPDATE hr.roster_day SET duty_version_id = %s WHERE employee_id = %s", (version, someone))
+    leave(conn, person, "sick", "approved", at(oct_(1), 8), at(oct_(1), 17))
+    result = report(conn, login)
+    assert "duties" not in row(result, ward.unit, person)
+    assert row(result, ward.unit, cover)["duties"][0]["dates"] == on(1)

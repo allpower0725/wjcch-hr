@@ -14,6 +14,8 @@ export type ReportPerson = {
   joined: string | null
   resigned: string | null
   shifts: PersonShift[]
+  /** 值班, counted by the time beside the shifts; left out for someone who had none. */
+  duties?: PersonShift[]
   leave: { date: string; types: LeaveType[] }[]
   annual: string[]
   comp: string[]
@@ -51,15 +53,18 @@ export type RestKind = (typeof restColumns)[number][0]
 export const timeRange = ({ start, end }: MinuteRange) => `${clockTime(start)}–${end === dayMinutes ? "24:00" : clockTime(end)}`
 export const timeRanges = (ranges: MinuteRange[]) => ranges.length ? ranges.map(timeRange) : ["未設定時段"]
 
-/** What a unit's table has a column for: only codes worked that month, in the order of the unit's shift types. */
-export function shiftColumns(people: ReportPerson[]): ShiftColumn[] {
+/** 值班 usually starts after midnight, on the day after the one it is planned on: 次日 00:00–08:00. */
+export const dutyRanges = (ranges: MinuteRange[]) => ranges.map(({ start, end }) => start < dayMinutes ? timeRange({ start, end })
+  : `次日 ${timeRange({ start: start - dayMinutes, end: end - dayMinutes })}`)
+
+function columnsOf(list: PersonShift[], label: typeof timeRanges): ShiftColumn[] {
   const columns = new Map<string, ShiftColumn & { sort: number }>()
-  for (const { code, name, sort, times, dates } of people.flatMap((person) => person.shifts)) {
+  for (const { code, name, sort, times, dates } of list) {
     const column = columns.get(code) ?? { code, name, sort, times: [], count: 0 }
     columns.set(code, column)
     column.sort = Math.min(column.sort, sort)
     column.count += dates.length
-    const same = column.times.find(({ ranges }) => timeRanges(ranges).join() === timeRanges(times).join())
+    const same = column.times.find(({ ranges }) => label(ranges).join() === label(times).join())
     if (same) same.count += dates.length
     else column.times.push({ ranges: times, count: dates.length })
   }
@@ -67,13 +72,21 @@ export function shiftColumns(people: ReportPerson[]): ShiftColumn[] {
     .map(({ code, name, times, count }) => ({ code, name, count, times: times.sort((first, second) => second.count - first.count) }))
 }
 
+/** What a unit's table has a column for: only codes worked that month, in the order of the unit's shift types. */
+export const shiftColumns = (people: ReportPerson[]) => columnsOf(people.flatMap((person) => person.shifts), timeRanges)
+/** The unit's 值班 of the month, a column for each; none where nobody had any. */
+export const dutyColumns = (people: ReportPerson[]) => columnsOf(people.flatMap((person) => person.duties ?? []), dutyRanges)
+
 /** The other columns: 未排 only where someone has such a day. */
 export const restOf = (people: ReportPerson[]) =>
   restColumns.filter(([kind]) => kind !== "blank" || people.some((person) => person.blank.length))
 
-export const codeCount = (person: ReportPerson, code: string) =>
-  person.shifts.reduce((sum, shift) => shift.code === code ? sum + shift.dates.length : sum, 0)
-export const shiftTotal = (person: ReportPerson) => person.shifts.reduce((sum, shift) => sum + shift.dates.length, 0)
+const dateCount = (list: PersonShift[] = []) => list.reduce((sum, { dates }) => sum + dates.length, 0)
+const ofCode = (list: PersonShift[] | undefined, code: string) => list?.filter((shift) => shift.code === code) ?? []
+export const codeCount = (person: ReportPerson, code: string) => dateCount(ofCode(person.shifts, code))
+export const dutyCount = (person: ReportPerson, code: string) => dateCount(ofCode(person.duties, code))
+export const shiftTotal = (person: ReportPerson) => dateCount(person.shifts)
+export const dutyTotal = (person: ReportPerson) => dateCount(person.duties)
 
 /** The groups in the order of the hospital's units. */
 export function orderGroups({ groups, units }: Pick<MonthlyReport, "groups" | "units">) {
@@ -87,6 +100,7 @@ export function reportTotals(groups: ReportGroup[]) {
     people: new Set(people.map((person) => person.employeeId)).size,
     shifts: people.reduce((sum, person) => sum + shiftTotal(person), 0),
     leave: people.reduce((sum, person) => sum + person.leave.length, 0),
+    duties: people.reduce((sum, person) => sum + dutyTotal(person), 0),
   }
 }
 
@@ -149,8 +163,9 @@ export type ReportSheet = {
   name: string
   title: string
   columns: ShiftColumn[]
+  duties: ShiftColumn[]
   rest: { kind: RestKind; label: string }[]
-  rows: { employeeNo: string; name: string; note: string; codes: number[]; total: number; rest: number[] }[]
+  rows: { employeeNo: string; name: string; note: string; codes: number[]; total: number; duties: number[]; rest: number[] }[]
 }
 
 function sheetNames(units: string[]) {
@@ -178,15 +193,18 @@ export function buildReportExport(report: MonthlyReport) {
     asciiName: `shift-report-${stamp}.xlsx`,
     sheets: groups.map((group, index): ReportSheet => {
       const columns = shiftColumns(group.people)
+      const duties = dutyColumns(group.people)
       const rest = restOf(group.people)
       return {
         name: names[index],
         title: `${group.unit} ${monthLabel(report.month)}班別統計`,
         columns,
+        duties,
         rest: rest.map(([kind, label]) => ({ kind, label })),
         rows: group.people.map((person) => ({
           employeeNo: person.employeeNo, name: person.name, note: serviceNote(person),
           codes: columns.map(({ code }) => codeCount(person, code)), total: shiftTotal(person),
+          duties: duties.map(({ code }) => dutyCount(person, code)),
           rest: rest.map(([kind]) => person[kind].length),
         })),
       }
