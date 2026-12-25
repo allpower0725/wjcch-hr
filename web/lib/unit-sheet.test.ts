@@ -166,15 +166,15 @@ test("the same roster is not sent twice", () => {
 
 test("the line under the title tells which roster is shown", () => {
   assert.deepEqual(versionText(sheet({ people: [person(1), person(2, { source: "none" }), person(3, { status: "leave", source: "none" })] })),
-    { status: "unsent", title: "尚未送簽", force: false, details: [["同仁已送出 ", "1／2 人", ""]] })
+    { status: "unsent", title: "尚未送簽", force: false, detail: "同仁已送出 1／2 人" })
   const version = { caseId: "1", status: "submitted", sent: 2, submittedAt: "2027-03-01T01:30:00Z", submittedBy: "甲", waitingFor: "乙", returned: null }
-  assert.deepEqual(versionText(sheet({ version, people: [person(1, { source: "case" })] })), { status: "waiting", title: "簽核中", force: false, details: [["第 2 次送出，等 ", "乙", " 簽核・3/1 09:30 送出"]] })
-  assert.equal(versionText(sheet({ version: { ...version, waitingFor: null } })).details[0].join(""), "第 2 次送出，等待簽核人分派・3/1 09:30 送出")
+  assert.deepEqual(versionText(sheet({ version, people: [person(1, { source: "case" })] })), { status: "waiting", title: "簽核中", force: false, detail: "第 2 次送出，等乙簽核・3/1\u00a009:30" })
+  assert.equal(versionText(sheet({ version: { ...version, waitingFor: null } })).detail, "第 2 次送出，等待簽核人分派・3/1\u00a009:30・另有 2 人之後送出")
 })
 
 test("only a roster in force is marked as live", () => {
   assert.deepEqual(versionText(sheet({ effective: true, people: [person(1, { source: "effective" })] })),
-    { status: "live", title: "已生效的班表", force: false, details: [] })
+    { status: "live", title: "已生效的班表", force: false, detail: "出勤依此班表計算" })
   assert.equal(versionText(sheet()).status, "unsent")
 })
 
@@ -183,9 +183,9 @@ test("a roster sent back, taken back or waiting tells that the one before stays 
     returned: { by: "乙", reason: "小夜人力不足", at: "2027-03-01T02:00:00Z" } }
   const people = [person(1, { source: "case" }), person(2)]
   assert.deepEqual(versionText(sheet({ version, effective: true, people })), { status: "returned", title: "已退回", force: true,
-    details: [["", "乙", "退回：小夜人力不足"], ["另有 ", "1 人", "之後送出"]] })
+    detail: "乙：小夜人力不足・另有 1 人之後送出" })
   assert.equal(versionText(sheet({ version, people })).force, false)
-  assert.deepEqual(versionText(sheet({ version: { ...version, returned: null }, people: [person(1, { source: "case" })] })).details, [])
+  assert.deepEqual(versionText(sheet({ version: { ...version, returned: null }, people: [person(1, { source: "case" })] })).detail, "調整後可重新送出")
   const status = (value: string) => { const { status, force } = versionText(sheet({ version: { ...version, status: value }, effective: true })); return [status, force] }
   assert.deepEqual([status("submitted"), status("withdrawn"), status("effective")], [["waiting", true], ["taken", true], ["live", false]])
 })
@@ -229,13 +229,15 @@ test("the unit's own order puts newcomers last", () => {
 })
 
 test("a note names up to three items, and of more tells the number and keeps the whole list", () => {
-  assert.equal(noteList([], "請確認"), undefined)
+  assert.equal(noteList([], "值班請改派"), undefined)
   const few = noteGroups([["甲", "12/3"], ["乙", "12/4"], ["甲", "12/7"]])
   assert.deepEqual(few, [["甲", ["12/3", "12/7"]], ["乙", ["12/4"]]])
-  assert.deepEqual(noteList(few, "請確認", "共 2 人 3 天"), { text: "請確認：甲 12/3、12/7；乙 12/4", full: "請確認：甲 12/3、12/7；乙 12/4" })
+  assert.deepEqual(noteList(few, "值班請改派", { total: "2 人 3 天", after: "已請假" }),
+    { title: "值班請改派", detail: "甲 12/3、12/7；乙 12/4 已請假", full: "值班請改派：甲 12/3、12/7；乙 12/4 已請假" })
   const many = noteGroups([["甲", "12/3"], ["甲", "12/7"], ["甲", "12/9"], ["乙", "12/4"]])
-  assert.deepEqual(noteList(many, "請確認", "共 2 人 4 天"),
-    { text: "共 2 人 4 天", full: "請確認：甲 12/3、12/7、12/9；乙 12/4", list: many })
+  assert.deepEqual(noteList(many, "值班請改派", { total: "2 人 4 天", after: "已請假" }),
+    { title: "值班請改派", detail: "2 人 4 天 已請假", full: "值班請改派：甲 12/3、12/7、12/9；乙 12/4 已請假", list: many })
+  assert.equal(noteList(many, "人力不足 4 處")?.detail, "")
 })
 
 test("requests of 全單位排班 are read strictly", () => {

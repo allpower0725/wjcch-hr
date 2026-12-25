@@ -92,11 +92,11 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   )
 
   /** A unit's month as the sheet of 全單位排班, with where it stands. */
-  const sheet = async (overview: ReviewMonth, month: string, status: string | undefined, statusText: string | undefined) => {
+  const sheet = async (overview: ReviewMonth, month: string, status: string | undefined, statusText: string | undefined, waitingFor?: string) => {
     const viewerNo = identitySwitch?.person.employeeNo ?? employeeNo
     return <RosterReviewSheet key={`${month}/${overview.unit.id}/${overview.caseId}`} overview={overview} month={month} today={today}
       calendar={await readSheetCalendar(mode, month)} viewerId={overview.people.find((person) => person.employeeNo === viewerNo)?.employeeId ?? 0}
-      status={status} statusText={statusText} />
+      status={status} statusText={statusText} waitingFor={waitingFor} />
   }
 
   // A case a manager opened from the 補打卡, 請假/調班, 加班 or 個人資料 tab; the database decides who may see it, and each
@@ -132,7 +132,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         <RosterUnitSelect units={detail.units} selectedId={selected.id} month={month} review caseId={caseId} />
       </section>}
       {overview && ("error" in overview ? <Notice tone="error" role="alert" text={overview.error} />
-        : await sheet(overview, month, status, approvalStatusLabels[status]))}
+        : await sheet(overview, month, status, approvalStatusLabels[status], detail.assignee ?? undefined))}
       <RosterCaseHistory detail={detail} />
     </>, true)
   }
@@ -154,7 +154,8 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       <RosterUnitStage overview={overview} month={month} />
       {assigned && ("error" in assigned ? <Notice tone="error" role="alert" text={assigned.error} />
         : <RosterCaseSummary detail={assigned} />)}
-      {await sheet(overview, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined)}
+      {await sheet(overview, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined,
+        assigned && !("error" in assigned) ? assigned.assignee ?? undefined : undefined)}
       {assigned && !("error" in assigned) && <RosterCaseHistory detail={assigned} />}
     </>, true)
   }

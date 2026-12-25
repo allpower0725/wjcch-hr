@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { ReviewMonth } from "./roster-approval"
-import { reviewSheet, reviewStatus, usedShifts } from "./roster-review"
+import { reviewDetail, reviewSheet, reviewStatus, usedShifts } from "./roster-review"
 import type { RosterDay, RosterShiftType } from "./roster-draft"
 import { blankDates, differences, sheetRows } from "./unit-sheet"
 
@@ -52,6 +52,14 @@ test("the cards are the shifts someone has", () => {
   const rows = sheetRows([{ ...work(1, "2026-12-01", "D", "08:00", "16:00"), duty: { code: "DUTY", shiftId: 4, start: 960, end: 1440 } },
     { ...work(2, "2026-12-01", "OLD", "08:00", "16:00"), shiftId: 3 }, off(2, "2026-12-02")])
   assert.deepEqual(usedShifts(rows, shifts).map((item) => item.code), ["D", "OLD", "DUTY", "OFF"])
+})
+
+test("the card of a case has a line of its own below", () => {
+  const people = [{ status: "submitted" as const }, { status: "draft" as const }, { status: "leave" as const }]
+  assert.equal(reviewDetail("submitted", people, "乙"), "等乙簽核")
+  assert.equal(reviewDetail("submitted", people, undefined), "核准後才會生效")
+  assert.equal(reviewDetail("ready", people, undefined), "同仁已送出 1／2 人")
+  assert.equal(reviewDetail("effective", people, undefined), "出勤依此班表計算")
 })
 
 test("a case under review tells whether the roster it changes stays in force", () => {

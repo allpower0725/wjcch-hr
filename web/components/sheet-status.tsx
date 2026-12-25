@@ -1,76 +1,81 @@
 "use client"
 
-import { Children, type ComponentType, type ReactNode } from "react"
+import type { ComponentType, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { ChevronRight, CircleCheck, Clock, RotateCcw, TriangleAlert, Undo2, Users, WandSparkles, X } from "lucide-react"
-import { forceText, type NoteGroup, type SheetStatus, type StatusDetail } from "../lib/unit-sheet"
+import { forceText, type NoteGroup, type SheetStatus } from "../lib/unit-sheet"
 import buttons from "./action-button.module.css"
 import approval from "./roster-approval.module.css"
 import styles from "./sheet-status.module.css"
 
 type Icon = ComponentType<{ size?: number; "aria-hidden"?: "true" }>
-const tagIcons: Record<SheetStatus, Icon> = { live: CircleCheck, returned: Undo2, waiting: Clock, taken: RotateCcw, unsent: Users }
-const noteIcons = { alert: TriangleAlert, done: CircleCheck, filled: WandSparkles }
+const stateIcons: Record<SheetStatus, Icon> = { live: CircleCheck, returned: Undo2, waiting: Clock, taken: RotateCcw, unsent: Users }
+const noteIcons = { alert: TriangleAlert, done: CircleCheck, filled: WandSparkles, reading: Clock }
 
-/** Where the roster of a month sheet stands, as a coloured label, and under it what to mind. Only what is in force or was sent
- * back spreads its ring; more moving would hide it. */
-export function SheetStatusBar({ who, status, title, force, details = [], tone, editing, edits, children }: {
-  who: string
+const Words = ({ title, children }: { title: ReactNode; children: ReactNode }) =>
+  <span className={styles.words}><strong>{title}</strong><span>{children}</span></span>
+
+/** Where the roster of a month sheet stands and what to mind, a card each of one form: an icon, a title and a line below. Only the
+ * first, the state, is filled, and only what is in force or was sent back spreads its ring; more moving would hide it. */
+export function SheetStatusBar({ unit, size, status, title, detail, force, editing, edits, children }: {
+  unit: string
+  size?: string
   /** Left out while the roster is read, and for a unit the viewer has no part in. */
   status?: SheetStatus
   title?: string
+  detail?: string
   /** An earlier roster stays in force beside this one. */
   force?: boolean
-  details?: StatusDetail[]
-  tone: "blue" | "green" | "orange" | "red"
-  /** The sheet can be changed: a phone keeps room for the first change, so that the days do not move under the finger. */
+  /** The sheet can be changed: a phone leaves the unit out, which the page behind it names. */
   editing?: boolean
-  /** What was changed here, on the first line for the same reason. */
-  edits?: ReactNode
+  /** What was changed here. On a phone it goes into the state's card, so that the first change does not move the days under the finger. */
+  edits?: string
   children?: ReactNode
 }) {
-  const notes = Children.toArray(children)
-  const TagIcon = status && tagIcons[status]
+  const StateIcon = status && stateIcons[status]
   return (
-    <div className={styles.bar} data-tone={tone} data-editing={editing || undefined}>
-      <div className={styles.line}>
-        <span className={styles.who}>{who}</span>
-        {status && TagIcon ? <strong className={styles.tag} data-status={status}><TagIcon size={20} aria-hidden="true" />{title}</strong>
-          : title && <span>{title}</span>}
-        {force && <strong className={styles.tag} data-status="force"><CircleCheck size={20} aria-hidden="true" />{forceText}</strong>}
-        {details.map((detail) => <span key={detail.join("")} className={styles.detail} data-minor={edits && status !== "returned" ? "" : undefined}>
-          {detail[0]}{detail[1] && <b>{detail[1]}</b>}{detail[2]}</span>)}
-        {edits}
+    <div className={styles.bar} data-editing={editing || undefined}>
+      <p className={styles.unit}><strong>{unit}</strong>{size && <span>{size}</span>}</p>
+      <div className={styles.cards}>
+        {StateIcon && title && <div className={styles.card} data-status={status}>
+          <span className={styles.icon}><StateIcon size={22} aria-hidden="true" /></span>
+          {/* Why it was sent back stays to be read; there the change goes beside the title. */}
+          <Words title={<>{title}{edits && status === "returned" && <span className={styles.edits}>・{edits}</span>}</>}>
+            <span data-replaced={edits && status !== "returned" ? "" : undefined}>{detail}</span>
+            {edits && status !== "returned" && <span className={styles.edits}>{edits}是您改過的</span>}</Words></div>}
+        {force && <StatusNote tone="green" icon="done" title={forceText} detail="新版核准後才會更換" />}
+        {children}
       </div>
-      {notes.length > 0 && <div className={styles.line}>{notes}</div>}
     </div>
   )
 }
 
-/** One thing to mind: urgent has to be dealt with, lack is a shortage, mind is to look at, info only tells. With a list, which is
- * too long for the line, it opens a window that names them all. */
-export function StatusNote({ level, icon, more, list, children }: {
-  level: "urgent" | "lack" | "mind" | "info"
+/** One thing to mind: red has to be dealt with or is a shortage, orange is to look at, green is well and blue only tells. With a list,
+ * which is too long for the card, it opens a window that names them all; with onClick, detail says what the card does. */
+export function StatusNote({ tone, icon, title, detail, list, wide, onClick }: {
+  tone: "red" | "orange" | "green" | "blue"
   /** changed: the orange edge that changed days have. */
   icon: keyof typeof noteIcons | "changed"
-  /** Left out on a phone while the sheet is edited. */
-  more?: string
+  title: string
+  detail: string
   list?: NoteGroup[]
-  children: ReactNode
+  /** Left out on a phone, where the state's card tells it. */
+  wide?: boolean
+  onClick?: () => void
 }) {
   const NoteIcon = icon === "changed" ? undefined : noteIcons[icon]
-  const face = <>
-    {NoteIcon ? <NoteIcon size={18} aria-hidden="true" /> : <i className={styles.edge} aria-hidden="true" />}
-    <span>{children}{more && <span className={styles.more}>{more}</span>}</span></>
-  if (!list) return <span className={styles.note} data-level={level}>{face}</span>
+  const face = <><span className={styles.icon}>{NoteIcon ? <NoteIcon size={22} aria-hidden="true" /> : <i className={styles.edge} aria-hidden="true" />}</span>
+    <Words title={title}>{list ? <>{detail && `${detail}・`}<span className={styles.go}>查看清單<ChevronRight size={18} aria-hidden="true" /></span></>
+      : onClick ? <span className={styles.go}>{detail}<ChevronRight size={18} aria-hidden="true" /></span> : detail}</Words></>
+  if (onClick) return <Button className={styles.card} data-tone={tone} onClick={onClick}>{face}</Button>
+  if (!list) return <div className={styles.card} data-tone={tone} data-wide={wide || undefined}>{face}</div>
   return (
     <Dialog presentation="auto">
-      <DialogTrigger render={<Button />} className={styles.note} data-level={level}>{face}
-        <span className={styles.open}>查看<ChevronRight size={18} aria-hidden="true" /></span></DialogTrigger>
+      <DialogTrigger render={<Button />} className={styles.card} data-tone={tone}>{face}</DialogTrigger>
       {/* The sheet behind it takes no keys, such as Ctrl+Z, while the list is read. */}
       <DialogContent className={approval.dialog} initialFocus="content" onKeyDown={(event) => event.stopPropagation()}>
-        <DialogTitle className={styles.listTitle}>{children}</DialogTitle>
+        <DialogTitle className={styles.listTitle}>{title}{detail && `，${detail}`}</DialogTitle>
         <dl className={styles.list}>{list.map(([name, items]) => <div key={name}>
           <dt>{name}</dt><dd>{items.map((item, index) => <span key={index}>{item}</span>)}</dd></div>)}</dl>
         <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral"><X size={17} aria-hidden="true" /><span>關閉</span></DialogClose>

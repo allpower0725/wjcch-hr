@@ -1,7 +1,7 @@
 import type { ReviewMonth } from "./roster-approval"
 import { rosterShiftFor } from "./roster-calendar"
 import type { RosterEntry, RosterShiftType } from "./roster-draft"
-import { sheetRows, type SheetPerson, type SheetRow, type SheetStatus } from "./unit-sheet"
+import { handedInText, liveDetail, sheetRows, type SheetPerson, type SheetRow, type SheetStatus } from "./unit-sheet"
 
 /** A unit's month under review as the sheet of 全單位排班 holds it: the people, their days, and the days before the change. */
 export function reviewSheet({ people, days, changes, caseId }: Pick<ReviewMonth, "people" | "days" | "changes" | "caseId">) {
@@ -37,6 +37,17 @@ const statuses: Record<string, SheetStatus> = { effective: "live", returned: "re
 export function reviewStatus(status: string | undefined, changes: number) {
   const found = status === undefined ? undefined : statuses[status]
   return { status: found, force: changes > 0 && found !== undefined && !["effective", "superseded", "rejected"].includes(status!) }
+}
+
+/** The line below it, for the approver. */
+export function reviewDetail(status: string | undefined, people: Pick<SheetPerson, "status">[], waitingFor: string | undefined) {
+  if (status === "effective") return liveDetail
+  if (status === "submitted") return waitingFor ? `等${waitingFor}簽核` : "核准後才會生效"
+  if (status === "rejected") return "不會生效"
+  if (status === "superseded") return "以新版班表為準"
+  if (status === "returned" || status === "withdrawn") return "調整後可重新送出"
+  const planned = people.filter((person) => person.status !== "leave")
+  return handedInText(planned.filter((person) => person.status === "submitted" || person.status === "effective").length, planned.length)
 }
 
 /** The shifts, 值班 and days off someone has in these rows, in the unit's order. */

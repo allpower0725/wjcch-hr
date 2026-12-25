@@ -90,35 +90,33 @@ export type SheetEdits = ReadonlyMap<number, ReadonlyMap<string, RosterEntry | n
 
 /** Where a roster stands: in force, sent back, being approved, taken back, or not sent yet. */
 export type SheetStatus = "live" | "returned" | "waiting" | "taken" | "unsent"
-/** A few words about it, those in the middle to stand out. */
-export type StatusDetail = [before: string, strong: string, after: string]
 export const forceText = "前一版班表仍生效中"
+export const liveDetail = "出勤依此班表計算"
+export const handedInText = (handedIn: number, planned: number) => `同仁已送出 ${handedIn}／${planned} 人`
 
-/** Which roster the sheet shows, for the line under its title; force: another one stays in force until this is approved. */
+/** Which roster the sheet shows, for the card under its title, with a line of its own below; force: another one stays in force until this is approved. */
 export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effective">): {
-  status: SheetStatus; title: string; force: boolean; details: StatusDetail[]
+  status: SheetStatus; title: string; force: boolean; detail: string
 } {
   const { version, people, effective: force } = sheet
   const planned = people.filter((person) => person.status !== "leave")
   const handedIn = people.filter((person) => person.source === "member").length
   const at = (value: string) => {
     const [date, time] = taipeiStamp(value).split("T")
-    return `${shortRosterDate(date)} ${time}`
+    return `${shortRosterDate(date)}\u00a0${time}`
   }
-  const later: StatusDetail[] = handedIn ? [["另有 ", `${handedIn} 人`, "之後送出"]] : []
+  const joined = (detail: string) => [detail, handedIn > 0 && `另有 ${handedIn} 人之後送出`].filter(Boolean).join("・")
   if (version?.status === "submitted") {
-    const sent = `第 ${version.sent} 次送出，`
-    const when = `・${at(version.submittedAt)} 送出`
     return { status: "waiting", title: "簽核中", force,
-      details: [version.waitingFor ? [`${sent}等 `, version.waitingFor, ` 簽核${when}`] : [sent, "等待簽核人分派", when], ...later] }
+      detail: joined(`第 ${version.sent} 次送出，${version.waitingFor ? `等${version.waitingFor}簽核` : "等待簽核人分派"}・${at(version.submittedAt)}`) }
   }
   if (version?.status === "returned") {
     const { by, reason } = version.returned ?? {}
-    return { status: "returned", title: "已退回", force, details: [...by ? [["", by, `退回${reason ? `：${reason}` : ""}`] as StatusDetail] : [], ...later] }
+    return { status: "returned", title: "已退回", force, detail: joined(by ? reason ? `${by}：${reason}` : `由${by}退回` : "調整後可重新送出") }
   }
-  if (version?.status === "withdrawn") return { status: "taken", title: "已取回", force, details: [["調整後可重新送出", "", ""], ...later] }
-  if (force) return { status: "live", title: "已生效的班表", force: false, details: later }
-  return { status: "unsent", title: "尚未送簽", force, details: [["同仁已送出 ", `${handedIn}／${planned.length} 人`, ""]] }
+  if (version?.status === "withdrawn") return { status: "taken", title: "已取回", force, detail: joined("調整後可重新送出") }
+  if (force) return { status: "live", title: "已生效的班表", force: false, detail: joined(liveDetail) }
+  return { status: "unsent", title: "尚未送簽", force, detail: handedInText(handedIn, planned.length) }
 }
 
 const segmentKey = (entry: RosterEntry) =>
@@ -335,20 +333,17 @@ export function dutyIssues(people: Pick<SheetPerson, "employeeId" | "name">[], r
   const issues = people.flatMap(({ employeeId, name }) =>
     [...dutyNotices(employeeId, rows.get(employeeId)!, sheet)].sort(([first], [second]) => first.localeCompare(second))
       .map(([date, notice]) => ({ kind: notice.kind, name, day: shortRosterDate(date) })))
-  const list = (kind: "leave" | "time", few: string, many: (total: string) => string) => {
+  const list = (kind: "leave" | "time", title: string, after = "") => {
     const groups = noteGroups(issues.filter((issue) => issue.kind === kind).map(({ name, day }) => [name, day]))
-    return noteList(groups, few, many(`共 ${groups.length} 人 ${groups.reduce((total, [, days]) => total + days.length, 0)} 天`))
+    return noteList(groups, title, { total: `${groups.length} 人 ${groups.reduce((total, [, days]) => total + days.length, 0)} 天`, after })
   }
-  return {
-    reassign: list("leave", "已請假，值班請改派", (total) => `已請假，值班請改派，${total}`),
-    check: list("time", "值班和前後的班太近或重疊，請確認", (total) => `值班和前後的班太近或重疊，${total}，請確認`),
-  }
+  return { reassign: list("leave", "值班請改派", "已請假"), check: list("time", "值班太近或重疊") }
 }
 
 /** What belongs together in a list: a person with days, or a day with its shortages. */
 export type NoteGroup = [name: string, items: string[]]
-/** A line of the message block: full is the whole of it, and list is there when that is too long for the line, which then only counts. */
-export type NoteList = { text: string; full: string; list?: NoteGroup[] }
+/** A card of the message block: full is the whole of it, and list is there when that is too long for the card, which then only counts. */
+export type NoteList = { title: string; detail: string; full: string; list?: NoteGroup[] }
 
 /** Those of one name together, in the order they come. */
 export function noteGroups(items: [name: string, item: string][]): NoteGroup[] {
@@ -357,11 +352,15 @@ export function noteGroups(items: [name: string, item: string][]): NoteGroup[] {
   return [...groups]
 }
 
-/** Up to three items are named after few; of more, many tells the number and the rest is for a window of its own. Nothing is cut off. */
-export function noteList(groups: NoteGroup[], few: string, many = few): NoteList | undefined {
+/** Up to three items are named under the title; of more, total tells the number and the rest is for a window of its own. Nothing is
+ * cut off. after follows either. */
+export function noteList(groups: NoteGroup[], title: string, { total = "", after = "" } = {}): NoteList | undefined {
   if (!groups.length) return
-  const full = `${few}：${groups.map(([name, items]) => `${name} ${items.join("、")}`).join("；")}`
-  return groups.reduce((total, [, items]) => total + items.length, 0) > 3 ? { text: many, full, list: groups } : { text: full, full }
+  const said = (text: string) => [text, after].filter(Boolean).join(" ")
+  const names = said(groups.map(([name, items]) => `${name} ${items.join("、")}`).join("；"))
+  const full = `${title}：${names}`
+  return groups.reduce((count, [, items]) => count + items.length, 0) > 3
+    ? { title, detail: said(total), full, list: groups } : { title, detail: names, full }
 }
 
 /** The days nobody planned, 長假 aside. */
