@@ -97,21 +97,50 @@ export const serviceNote = ({ joined, resigned }: Pick<ReportPerson, "joined" | 
 
 type Query = Record<string, string | string[] | undefined>
 
-/** The month and the unit asked for; undefined for an address that means nothing. */
-export function parseReportQuery(query: Query, today: string) {
-  const month = query.month ?? today.slice(0, 7)
-  const unit = query.unit
-  if (!validAttendanceMonth(month)) return
-  if (unit === undefined) return { month, unit: null }
-  if (typeof unit !== "string" || !/^[1-9][0-9]{0,9}$/.test(unit) || Number(unit) > 2_147_483_647) return
-  return { month, unit: Number(unit) }
+/** 統計圖表 opens first; 班別統計 is the other view. */
+export type ReportView = "charts" | "shifts"
+export const reportMetrics = ["hours", "late", "overtime", "balance"] as const
+export type ReportMetric = (typeof reportMetrics)[number]
+
+export type ReportQuery = {
+  month: string
+  /** The unit picked, with those below it, or null for the whole hospital. */
+  unit: number | null
+  view: ReportView
+  /** What the charts measure. */
+  metric: ReportMetric
+  /** The unit whose people the chart shows one by one. */
+  members: number | null
 }
 
-/** This month stays out of the address, so the page opened again next month shows that one. */
-export function reportQuery({ month, unit, today }: { month: string; unit: number | null; today: string }) {
+function parseUnit(value: string | string[] | undefined) {
+  if (value === undefined) return null
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,9}$/.test(value) || Number(value) > 2_147_483_647) return
+  return Number(value)
+}
+
+/** What the address asks for; undefined for one that means nothing. */
+export function parseReportQuery(query: Query, today: string): ReportQuery | undefined {
+  const { month = today.slice(0, 7), view = "charts", item = "hours" } = query
+  const unit = parseUnit(query.unit)
+  const members = parseUnit(query.members)
+  const metric = reportMetrics.find((name) => name === item)
+  if (!validAttendanceMonth(month) || unit === undefined || members === undefined || !metric) return
+  if (view !== "charts" && view !== "shifts") return
+  return { month, unit, view, metric, members }
+}
+
+/** This month and the first choices stay out of the address, so the page opened again next month shows that one. */
+export function reportQuery({ month, unit, today, view = "charts", metric = "hours", members = null }:
+  Pick<ReportQuery, "month" | "unit"> & Partial<ReportQuery> & { today: string }) {
   const params = new URLSearchParams()
+  if (view === "shifts") params.set("view", view)
   if (month !== today.slice(0, 7)) params.set("month", month)
   if (unit !== null) params.set("unit", String(unit))
+  if (view === "charts") {
+    if (metric !== "hours") params.set("item", metric)
+    if (members !== null) params.set("members", String(members))
+  }
   return params.size ? `?${params}` : ""
 }
 

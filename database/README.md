@@ -305,6 +305,14 @@ PostgreSQL 使用標準 schema 備份／還原流程，由維護者以管理連�
 
 資料庫測試在 `database/tests/test_monthly_report.py`，使用合成資料。部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含月報與月結的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-monthly-report.sql`。該功能已有個別指定紀錄（含已移除的）時會停止執行，需先決定如何處理這些紀錄。
 
+`20270101090000_add_monthly_report_charts` migration 提供統計圖表的資料。新增一個唯讀函式、更新一個既有函式與一筆功能說明，不新增資料表、欄位、索引、限制條件、檢視表或觸發器，也不修改人事、班表與出勤資料。
+
+- `hr.monthly_report_people(月份)`：回傳每位同仁當月的班表工時、請假時數、遲到次數與分鐘、認列加班時數，以及截至今天的特休與補休剩餘時數，一律以分鐘計。只供 `hr.monthly_report` 使用，撤銷 PUBLIC 與各服務角色的權限。
+- `hr.monthly_report`：新增 `chart` 檢視，回傳全院資料，`unitId` 只檢查單位是否存在。原有的 `access` 與 `shifts` 結果不變。
+- `hr.access_feature`：`monthly_report` 的說明改為「查看全院同仁每月的班別統計與圖表，並匯出班別統計」。
+
+測試同在 `database/tests/test_monthly_report.py`。部署時先套用資料庫再更新網頁；舊網頁不受影響。回復時先切回不含統計圖表的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-monthly-report-charts.sql`，且須早於 `rollback-monthly-report.sql`。
+
 ## 補打卡
 
 `20261210220000_add_punch_corrections` migration 新增共用簽核案件與補打卡，不修改既有資料表的結構與資料，也不寫入任何資料。

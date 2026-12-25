@@ -19,6 +19,7 @@ import { shiftTone } from "../lib/roster-view"
 import { EmptyDayArt } from "./calendar-art"
 import { LoadingFeedback } from "./loading-state"
 import { MonthlyReportArt } from "./monthly-report-art"
+import { MonthlyReportTabs } from "./monthly-report-tabs"
 import { Notice } from "./notice"
 import { PeriodNav } from "./period-nav"
 import { ShiftChip } from "./shift-chip"
@@ -56,7 +57,7 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
 
   const go = (to: { month?: string; unit?: number | null }) => {
     setDownloadError("")
-    startNavigation(() => router.push(`/monthly-report${reportQuery({ month, unit: unitId, today, ...to })}`, { scroll: false }))
+    startNavigation(() => router.push(`/monthly-report${reportQuery({ month, unit: unitId, today, view: "shifts", ...to })}`, { scroll: false }))
   }
 
   useGSAP(() => {
@@ -132,6 +133,8 @@ export function MonthlyReportBoard({ report }: { report: MonthlyReport }) {
         </Button>
       </section>
       {downloadError && <Notice tone="error" text={downloadError} />}
+
+      <MonthlyReportTabs current="shifts" month={month} unit={unitId} today={today} />
 
       <section className={`${panel.panel} ${styles.hero}`} aria-labelledby="report-month">
         <MonthlyReportArt className={styles.art} />

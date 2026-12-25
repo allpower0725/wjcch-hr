@@ -1,11 +1,14 @@
-"""Exercise 月報與月結's read-only functions with synthetic units, rosters and leave in wjcch_db_test."""
+"""Exercise 月報與月結's read-only functions with synthetic units, rosters, punches and leave in wjcch_db_test."""
 
 from datetime import date, timedelta
 
 from psycopg.types.json import Jsonb
 
 from test_employee_maintenance import (WEB_ROLES, department, employee, isolated_db, make_admin, sign_in, staff, token_hash)
-from test_my_attendance import PAST, Ward, at
+from test_comp_leave import opening
+from test_leave_requests import set_opening
+from test_my_attendance import PAST, Ward, at, judge_breaks_from
+from test_overtime import overtime, shift_fix
 from test_punch_roster_check import check
 
 MONTH = "2026-10"
@@ -276,11 +279,150 @@ def test_only_the_roster_in_effect_counts(isolated_db):
     assert (shifts(seen), seen["off"]) == ([("A", DAY, on(2))], on(1))
 
 
+def chart(conn, login, month=MONTH, **fields):
+    """The chart view of the month, with its people by id."""
+    result = ask(conn, login, "chart", month=month, **fields)
+    return result, {person["employeeId"]: person for person in result["people"]}
+
+
+def test_charts_have_the_access_months_and_units_of_the_report(isolated_db):
+    conn = isolated_db
+    ward, people, top, login = opened(conn)
+    person = ward.person()
+    ward.preset(person, PAST, "A")
+    result, found = chart(conn, login)
+    shifts_view = report(conn, login)
+    for key in ("today", "month", "firstMonth", "lastMonth", "units"):
+        assert result[key] == shifts_view[key], key
+    # Always the whole hospital, whichever unit is asked for, so the page changes units by itself.
+    assert set(chart(conn, login, unitId=top)[1]) == set(found) and {person, people["executive"]} <= set(found)
+    empty = department(conn, top)
+    assert empty not in {unit["id"] for unit in result["units"]}
+    assert empty in {unit["id"] for unit in chart(conn, login, unitId=empty)[0]["units"]}
+    assert ask(conn, login, "chart", month=MONTH, unitId=2147483647)["status"] == 404
+    assert ask(conn, login, "chart", month="1999-01") == {"status": 400, "error": "查詢的月份有誤。"}
+    for role in ("department", "unit", "employee"):
+        assert ask(conn, sign_in(conn, people[role]), "chart", month=MONTH) == FORBIDDEN
+    assert ask(conn, token_hash(), "chart", month=MONTH)["status"] == 401
+
+
+def test_chart_hours_are_the_roster_less_approved_leave(isolated_db):
+    conn = isolated_db
+    ward, _, _, login = opened(conn)
+    hourly = conn.execute("INSERT INTO hr.employment_type(name) VALUES ('計時') ON CONFLICT DO NOTHING RETURNING employment_type_id").fetchone()
+    hourly = hourly or conn.execute("SELECT employment_type_id FROM hr.employment_type WHERE name = '計時'").fetchone()
+    person, night, resting = ward.person(), ward.person(employment_type_id=hourly[0]), ward.person()
+    for day in range(1, 5):
+        ward.preset(person, oct_(day), "A")
+    leave(conn, person, "sick", "approved", at(oct_(1), 8), at(oct_(1), 12))
+    leave(conn, person, "personal", "submitted", at(oct_(2), 8), at(oct_(2), 17))
+    # 20:00 to 08:00 on the last day: four hours belong to October and eight to November.
+    ward.shift(night, oct_(31), (at(oct_(31), 20), at(date(2026, 11, 1), 8)))
+    ward.preset(resting, oct_(1), "R")
+    _, found = chart(conn, login)
+    seen = {key: found[key]["month"] for key in (person, night, resting, ward.author)}
+    hours = {key: (value["rostered"], value["workMinutes"], value["leaveMinutes"]) for key, value in seen.items()}
+    assert hours == {person: (True, 1920, 240), night: (True, 240, 0), resting: (True, 0, 0), ward.author: (False, 0, 0)}
+    assert (found[person]["hourly"], found[night]["hourly"]) == (False, True)
+    # The same hours as 月結時數 has.
+    for key in (person, night):
+        assert conn.execute("SELECT hr.employee_month_minutes(%s, %s, NULL)", (key, oct_(1))).fetchone()[0] == {
+            "workMinutes": seen[key]["workMinutes"], "leaveMinutes": seen[key]["leaveMinutes"]}
+
+
+def test_chart_lateness_follows_the_judged_punches(isolated_db):
+    conn = isolated_db
+    judge_breaks_from(conn, PAST)
+    ward, _, _, login = opened(conn)
+    person, exempt = ward.person(), ward.person(attendance_required=False, attendance_exception_reason="合成免打卡")
+    without = ward.person(account=False)
+    for who in (person, exempt, without):
+        for day in (5, 6, 7, 8):
+            ward.day_shift(who, oct_(day))
+    for who in (person, exempt):
+        for day, minute in ((5, 12), (6, 0), (7, 30)):
+            ward.punch(who, at(oct_(day), 8, minute))
+            ward.punch(who, at(oct_(day), 17, 5))
+    # Put right by an approved 補打卡, so no longer late. The 8th has no punch: missing, not late.
+    shift_fix(conn, person, oct_(7), at(oct_(7), 8), at(oct_(7), 17), in_at=at(oct_(7), 7, 55))
+    # Back late from a break with punches of its own.
+    split = ward.person()
+    ward.shift(split, oct_(5), (at(oct_(5), 8), at(oct_(5), 12)), (at(oct_(5), 15), at(oct_(5), 19)))
+    for hour, minute in ((7, 55), (12, 2), (15, 9), (19, 1)):
+        ward.punch(split, at(oct_(5), hour, minute))
+    _, found = chart(conn, login)
+    late = {key: tuple(found[key]["month"][name] for name in ("punch", "judged", "lateCount", "lateMinutes"))
+            for key in (person, split, exempt, without)}
+    assert late == {person: (None, 3, 1, 12), split: (None, 2, 1, 9), exempt: ("exempt", 0, 0, 0),
+                    without: ("none", 0, 0, 0)}
+
+
+def test_chart_overtime_is_what_the_punches_confirm(isolated_db):
+    conn = isolated_db
+    ward, _, _, login = opened(conn)
+    person = ward.person()
+    for day in (5, 6, 7, 8):
+        ward.day_shift(person, oct_(day))
+        ward.punch(person, at(oct_(day), 7, 58))
+    for day, hour, minute in ((5, 19, 0), (6, 18, 0), (7, 19, 0)):
+        ward.punch(person, at(oct_(day), hour, minute))
+    overtime(conn, person, at(oct_(5), 17), at(oct_(5), 19))
+    # Left an hour early; the other cases are not approved, or have no punch at the end.
+    overtime(conn, person, at(oct_(6), 17), at(oct_(6), 19), compensation="pay")
+    overtime(conn, person, at(oct_(7), 17), at(oct_(7), 19), status="submitted")
+    overtime(conn, person, at(oct_(8), 17), at(oct_(8), 19))
+    _, found = chart(conn, login)
+    assert (found[person]["month"]["overtimeComp"], found[person]["month"]["overtimePay"]) == (120, 60)
+    assert found[person]["balance"]["compMinutes"] == 120
+
+
+def test_chart_balances_are_todays_whatever_the_month(isolated_db):
+    conn = isolated_db
+    ward, _, top, login = opened(conn)
+    person, unset = ward.person(hire_date=date(2020, 1, 1)), ward.person()
+    ward.preset(person, oct_(1), "A")
+    set_opening(conn, person, 960)
+    opening(conn, person, 300)
+    elsewhere = department(conn, top)
+    conn.execute("UPDATE hr.employee SET department_id = %s WHERE employee_id = %s", (elsewhere, person))
+    first, second = chart(conn, login)[1], chart(conn, login, chart(conn, login)[0]["today"][:7])[1]
+    assert first[person]["balance"] == second[person]["balance"]
+    # The month's numbers stay with the unit of its roster, the balances with the unit of today.
+    assert (first[person]["month"]["unitId"], first[person]["balance"]["unitId"]) == (ward.unit, elsewhere)
+    for key, name in ((person, "annual"), (person, "comp"), (unset, "annual"), (unset, "comp")):
+        balance = conn.execute(f"SELECT hr.{name}_leave_balance(%s)->'balanceMinutes'", (key,)).fetchone()[0]
+        assert first[key]["balance"][f"{name}Minutes"] == balance
+    assert first[unset]["balance"] == {"unitId": ward.unit, "annualMinutes": None, "compMinutes": 0}
+
+
+def test_chart_lists_people_of_the_month_and_of_today(isolated_db):
+    conn = isolated_db
+    ward, _, _, login = opened(conn)
+    left = ward.person(employment_status="resigned", resign_date=oct_(4))
+    gone = ward.person(employment_status="resigned", resign_date=date(2026, 9, 30))
+    later, joined = ward.person(hire_date=date(2026, 11, 1)), ward.person(hire_date=oct_(29))
+    away = ward.person(employment_status="on_leave")
+    for person in (left, gone, later, joined):
+        for day in (3, 5, 30):
+            ward.preset(person, oct_(day), "A")
+    leave(conn, away, "maternity", "approved", at(oct_(1), 0), at(date(2026, 12, 1), 0), by_day=True)
+    _, found = chart(conn, login)
+    assert gone not in found
+    assert found[later]["month"] is None and found[later]["balance"] is not None
+    # Days rostered outside the dates of service are left out.
+    assert (found[left]["month"]["resigned"], found[left]["month"]["workMinutes"], found[left]["balance"]) == (on(4)[0], 480, None)
+    assert (found[joined]["month"]["joined"], found[joined]["month"]["workMinutes"]) == (on(29)[0], 480)
+    assert (found[away]["month"]["onLeave"], found[away]["month"]["longLeave"], found[away]["month"]["rostered"]) == (
+        True, True, False)
+    assert found[away]["balance"] is not None
+
+
 def test_web_roles_reach_the_entry_only(isolated_db):
     conn = isolated_db
     for role in WEB_ROLES:
         if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
             continue
-        for function in ("hr.monthly_report(integer,jsonb)", "hr.my_monthly_report(bytea,jsonb)"):
+        for function in ("hr.monthly_report(integer,jsonb)", "hr.monthly_report_people(date)",
+                         "hr.my_monthly_report(bytea,jsonb)"):
             can = conn.execute("SELECT has_function_privilege(%s, %s, 'EXECUTE')", (role, function)).fetchone()[0]
             assert can is (role == "hr_web_pilot" and "my_" in function), (role, function)

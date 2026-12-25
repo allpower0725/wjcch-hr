@@ -1,0 +1,518 @@
+/* 統計圖表. The page's container, controls and summary are 班別統計's, in monthly-report.module.css. */
+.views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: 0.5rem;
+}
+
+/* Two rows of tabs stand close together here, so the one that is open is tinted as well. */
+:is(.views, .metrics) a[data-tone][aria-current="page"] {
+  background: var(--blue-pale);
+}
+
+.card {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.body {
+  min-inline-size: 0;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-block-end: 0.25rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  /* The page's bar stays over the top of the screen. */
+  scroll-margin-block-start: 6rem;
+}
+
+.title:focus {
+  outline: none;
+}
+
+.title:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 0.25rem;
+}
+
+.sort {
+  display: grid;
+  grid-template-columns: max-content minmax(8.5rem, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.sortLabel {
+  color: var(--muted);
+}
+
+.plot {
+  --name: 14.5rem;
+  /* Room after the longest bar for its value. */
+  --room: 5.75rem;
+  --row: 2.625rem;
+
+  min-inline-size: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1.125rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend i {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 3px;
+}
+
+/* A series keeps its colour on every chart. */
+.plot i[data-series] { background: var(--blue); }
+.plot i[data-series="hourly"] { background: #81a9dc; }
+.plot i[data-series="comp"] { background: #c9714f; }
+
+.axis,
+.row,
+.referenceRow {
+  display: grid;
+  grid-template-columns: var(--name) minmax(0, 1fr);
+  align-items: center;
+  inline-size: 100%;
+}
+
+.plot[data-split] :is(.axis, .row) {
+  grid-template-columns: var(--name) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 1.25rem;
+}
+
+.axis > :first-child,
+.referenceRow > :first-child {
+  grid-column-start: 2;
+}
+
+.names {
+  font-weight: 700;
+}
+
+.scale {
+  position: relative;
+  display: block;
+  block-size: 1.75rem;
+  margin-inline-end: var(--room);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.referenceRow .scale {
+  block-size: 1.5rem;
+}
+
+.tick,
+.reference {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: var(--at);
+  translate: -50%;
+  white-space: nowrap;
+}
+
+.tick:first-child { translate: none; }
+.reference[data-kind="mean"] { color: var(--ink); font-weight: 650; }
+.reference[data-edge="start"] { translate: -10%; }
+.reference[data-edge="end"] { translate: -85%; }
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row is as tall as what it holds and its text wraps, unlike a button's. */
+.row.row {
+  position: relative;
+  block-size: auto;
+  white-space: normal;
+  min-block-size: var(--row);
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.row:is(a, button) {
+  cursor: pointer;
+}
+
+.row:is(a, button):is(:hover, [data-open]) {
+  background: #f3f8fe;
+}
+
+.row:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  min-inline-size: 0;
+  padding-inline: 0.375rem 0.75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.who strong {
+  font-weight: 700;
+}
+
+a.row .who strong {
+  color: var(--blue-hover);
+}
+
+a.row:hover .who strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.about {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.tag {
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.track {
+  position: relative;
+  align-self: stretch;
+  min-block-size: var(--row);
+  margin-inline-end: var(--room);
+}
+
+.grid,
+.line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--at);
+}
+
+.grid {
+  inline-size: 1px;
+  background: #e3ebf3;
+}
+
+.grid[data-zero] {
+  background: #a9bccd;
+}
+
+.line {
+  z-index: 2;
+  border-inline-start: 1.5px dashed var(--muted);
+}
+
+.line[data-kind="mean"] {
+  border-inline-start: 1.5px solid var(--ink);
+}
+
+.bar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  gap: 2px;
+  inline-size: var(--at);
+  block-size: 1.25rem;
+  margin-block: auto;
+}
+
+.bar i {
+  flex-basis: 0;
+  min-inline-size: 1px;
+}
+
+.bar i:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.value {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline-start: var(--at);
+  display: flex;
+  align-items: center;
+  padding-inline-start: 0.375rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Where a line runs through the number, it stays readable. */
+.value > :last-child {
+  padding-inline: 0.125rem;
+  border-radius: 0.25rem;
+  background: #ffffffd9;
+}
+
+.value[data-unset] {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Which track it is stands over the columns; here it is for assistive technology. */
+.series {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.go {
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  color: var(--blue);
+}
+
+/* Over dark bars the box lets less through than elsewhere. */
+.tip.tip {
+  --tip-surface: #effaf7f7;
+
+  display: grid;
+  min-inline-size: 11rem;
+  padding: 0.5rem 0.875rem;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.tipTitle {
+  margin: 0;
+  color: #123f36;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.detail strong {
+  white-space: nowrap;
+}
+
+.leftOut {
+  margin-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+/* A finger needs the whole row to aim at. */
+@media (pointer: coarse) {
+  .plot {
+    --row: 3rem;
+  }
+}
+
+/* A tablet: two axes side by side leave each little room. */
+@container monthly-report (inline-size < 60rem) {
+  .plot[data-split] {
+    --name: 11rem;
+  }
+
+  .plot[data-split] .tick[data-crowded] {
+    display: none;
+  }
+}
+
+/* A phone: the name and its value on one line, the bar over the full width under them. */
+@container monthly-report (inline-size < 42rem) {
+  .metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 34%)), 1fr));
+  }
+
+  .sort {
+    flex: 1 1 100%;
+    grid-template-columns: max-content minmax(0, 1fr);
+    margin-inline-start: 0;
+  }
+
+  .plot {
+    --room: 0rem;
+  }
+
+  .plot :is(.axis, .row, .referenceRow),
+  .plot[data-split] :is(.axis, .row) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .axis > :first-child,
+  .referenceRow > :first-child {
+    grid-column-start: 1;
+  }
+
+  /* Each track has its name beside it, and both share the axis above. */
+  .names,
+  .plot[data-split] .axis .scale + .scale,
+  .tick[data-crowded],
+  .go {
+    display: none;
+  }
+
+  .tick:last-child {
+    translate: -100%;
+  }
+
+  .rows li {
+    border-block-end: 1px solid #e3ebf3;
+  }
+
+  .row.row {
+    gap: 0.25rem;
+    min-block-size: 3rem;
+    padding-block: 0.375rem 0.5rem;
+    border-radius: 0;
+  }
+
+  .who {
+    padding-inline: 0 6.75rem;
+  }
+
+  .track {
+    min-block-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+
+  .track .value {
+    inset-block: auto calc(100% + 0.25rem);
+    inset-inline: auto 0;
+    padding: 0;
+    line-height: 1.35;
+  }
+
+  .plot[data-split] {
+    --room: 8rem;
+  }
+
+  .plot[data-split] .row.row {
+    gap: 0.125rem;
+  }
+
+  .plot[data-split] .who {
+    padding-inline-end: 0;
+  }
+
+  .plot[data-split] .value {
+    inset-block: 0;
+    inset-inline: calc(100% + 0.5rem) auto;
+    justify-content: space-between;
+    inline-size: 7.5rem;
+  }
+
+  .plot[data-split] .series {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
+    color: var(--muted);
+    font-weight: 400;
+  }
+}
+
+/* With large text the value goes under the name rather than over it, and what a line stands for is a line of its own. */
+@container monthly-report (inline-size < 16rem) {
+  .sort {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
+
+  .who {
+    padding-inline-end: 0;
+  }
+
+  .plot:not([data-split]) .row.row {
+    gap: 2rem;
+  }
+
+  .track .value {
+    inset-inline: 0 auto;
+  }
+
+  .plot[data-split] {
+    --room: 0rem;
+  }
+
+  .plot[data-split] .row.row {
+    gap: 1.75rem;
+  }
+
+  .plot[data-split] .value {
+    inset-block: auto calc(100% + 0.125rem);
+    inset-inline: 0 auto;
+    gap: 0.5rem;
+    justify-content: start;
+    inline-size: auto;
+  }
+
+  .referenceRow .scale {
+    block-size: auto;
+  }
+
+  .reference.reference {
+    position: static;
+    white-space: normal;
+  }
+
+  .tick:not(:first-child, :last-child) {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .plot i[data-series] { background: Highlight; forced-color-adjust: none; }
+  .plot i[data-series="hourly"] { background: GrayText; }
+  .plot i[data-series="comp"] { background: CanvasText; }
+  .grid { background: GrayText; }
+  .value > :last-child { background: Canvas; }
+}

@@ -81,7 +81,7 @@ export const unitAttendanceFeature = {
 } as const
 
 export const monthlyReportFeature = {
-  slug: "monthly-report", title: "月報與月結", description: "查看與匯出同仁每月的班別統計", icon: "report", group: "management",
+  slug: "monthly-report", title: "月報與月結", description: "查看同仁每月的班別統計與圖表", icon: "report", group: "management",
 } as const
 
 export const features = [

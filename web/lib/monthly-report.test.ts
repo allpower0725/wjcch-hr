@@ -63,13 +63,18 @@ test("someone who came or left during the month is marked", () => {
 
 test("addresses outside the page's are refused, and this month stays out of its own", () => {
   const today = "2026-12-24"
-  assert.deepEqual(parseReportQuery({}, today), { month: "2026-12", unit: null })
-  assert.deepEqual(parseReportQuery({ month: "2026-11", unit: "7" }, today), { month: "2026-11", unit: 7 })
+  const first = { month: "2026-12", unit: null, view: "charts", metric: "hours", members: null }
+  assert.deepEqual(parseReportQuery({}, today), first)
+  assert.deepEqual(parseReportQuery({ month: "2026-11", unit: "7" }, today), { ...first, month: "2026-11", unit: 7 })
+  assert.deepEqual(parseReportQuery({ view: "shifts", item: "late", members: "3" }, today), { ...first, view: "shifts", metric: "late", members: 3 })
   for (const query of [{ month: "2026-13" }, { month: "" }, { month: ["2026-11"] }, { unit: "0" }, { unit: "x" }, { unit: "2147483648" }, { unit: ["1"] }]) {
     assert.equal(parseReportQuery(query, today), undefined, JSON.stringify(query))
   }
   assert.equal(reportQuery({ month: "2026-12", unit: null, today }), "")
   assert.equal(reportQuery({ month: "2026-11", unit: 7, today }), "?month=2026-11&unit=7")
+  assert.equal(reportQuery({ month: "2026-12", unit: 7, today, metric: "late", members: 3 }), "?unit=7&item=late&members=3")
+  // 班別統計 has neither.
+  assert.equal(reportQuery({ month: "2026-12", unit: 7, today, view: "shifts", metric: "late", members: 3 }), "?view=shifts&unit=7")
 })
 
 test("月報與月結 is a management service", () => {
