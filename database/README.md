@@ -427,6 +427,18 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 回復：先切回不含全單位排班的網頁部署，匯出 `roster_unit_plan` 與 `roster_unit_order`，再以 `psql -1` 執行 `database/tools/rollback-unit-roster-sheet.sql`。`replaced` 的送出改為 `withdrawn`，`replace` 事件改記為 `withdraw`；已有班表使用預約休時，`RQ` 只停用不刪除。
 
+### 主管簽核月表
+
+`20270105090000_show_unit_sheet_in_roster_review` migration 讓主管簽核以「全單位排班」的月表呈現班表。只取代 `hr.roster_review_month`，名稱、參數與權限不變；不改資料表、欄位、索引、限制條件與觸發器，除 journal 列外不寫入資料。
+
+- `people` 的每人多 `annualLeave` 與 `compLeave`（是否設定起始餘額、扣除其他月份預排後可用的分鐘），和 `hr.roster_unit_sheet` 的算法相同。
+- `before`：前一月最後一天已生效的班，用來計算 1 日凌晨的大夜人數。
+- `leaveDays`：值班當天整班請假時，值班待改派或已由代班人承接。
+
+套用順序：須在 `20270104090000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試（`database/tests/test_unit_roster_sheet.py`、`test_on_duty_shifts.py`），核對正式環境的函式與 migration 的基礎相同，再寫入 journal，最後推送網頁。舊網頁可以使用新函式。
+
+回復：先切回以月曆呈現的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-roster-review-sheet.sql`，還原函式並刪除 journal 列，不影響資料。
+
 ### 自動排班
 
 `20261229090000_add_auto_roster` migration 保存單位的自動排班設定與每次的草稿。計算在網站主機執行，資料庫只負責讀取、權限與保存。除開放「呼吸照護組」的 1 列與 journal 列外不寫入資料，不改動班表；規則見[開發規範 §3.2](../docs/development-requirements.md#32-班表設定與生效)。

@@ -2,8 +2,9 @@ import "server-only"
 
 import { queryCloudPilot } from "./cloud-pilot-db"
 import { rosterPool, rosterSessionHash, type RosterMode } from "./roster-db"
-import { rosterHolidayMonths, rosterHolidays, type CalendarRequest, type CalendarResult, type HomeAnnouncements } from "./hospital-calendar"
+import { monthStats, rosterHolidayMonths, rosterHolidays, validCalendarMonth, type CalendarRequest, type CalendarResult, type HomeAnnouncements } from "./hospital-calendar"
 import { nationalHolidays } from "./national-holidays"
+import type { SheetCalendar } from "./unit-sheet"
 
 type Row = { body: CalendarResult }
 const signedOut = { status: 401, error: "請重新登入。" }
@@ -25,6 +26,16 @@ export async function readCalendar(mode: RosterMode, month: string): Promise<Cal
   } catch {
     return unavailableRead
   }
+}
+
+/** What the sheet of 全單位排班 takes from it: how many days off the month has, and its holidays. */
+export async function readSheetCalendar(mode: RosterMode, month: string): Promise<SheetCalendar | null> {
+  if (!validCalendarMonth(month)) return null
+  const hospital = await readCalendar(mode, month)
+  return "holidays" in hospital ? {
+    daysOff: monthStats(month, hospital.holidays.map((holiday) => holiday.date)).off,
+    holidays: hospital.holidays.map(({ date, title }) => ({ date, title })),
+  } : null
 }
 
 /** The holidays 班表編輯 marks on a month and its weeks. */

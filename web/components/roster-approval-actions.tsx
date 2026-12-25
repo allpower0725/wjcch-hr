@@ -96,7 +96,7 @@ export function HospitalActionField({ value, recipient, disabled, change }: {
   )
 }
 
-export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, facts, outlined, prominent,
+export function ApprovalAction({ request, disabled, needsHospitalAction, hospitalRecipient, subject, facts, outlined, prominent, iconClass,
   endpoint = "/api/roster/approval", noun = "班表簽核", description }: {
   request: ConfirmedPost | CaseReview
   disabled?: boolean
@@ -108,6 +108,8 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
   outlined?: boolean
   /** The one thing left to do on the page: a large filled button. */
   prominent?: boolean
+  /** Shows only the icon, in this style; subject goes into its name. */
+  iconClass?: string
   /** Where the action is sent; noun names the work in progress and error messages; description replaces the default, its key words
    *  between **. */
   endpoint?: string
@@ -190,11 +192,11 @@ export function ApprovalAction({ request, disabled, needsHospitalAction, hospita
       else resetDialog()
     }}>
       <LoadingFeedback message={pending ? `正在處理${noun}…` : undefined} />
-      <DialogTrigger render={<Button />} type="button" className={outlined ? buttons.basic : prominent ? `${styles.action} ${styles.submitButton}` : styles.action}
-        data-primary={outlined ? undefined : primary} data-tone={outlined ? (primary ? "primary" : action === "reject" ? "danger" : "neutral") : undefined}
+      <DialogTrigger render={<Button />} type="button" className={iconClass ?? (outlined ? buttons.basic : prominent ? `${styles.action} ${styles.submitButton}` : styles.action)}
+        data-primary={outlined || iconClass ? undefined : primary} data-tone={outlined ? (primary ? "primary" : action === "reject" ? "danger" : "neutral") : undefined}
         aria-label={subject && (action === "returnMember" || action === "return") ? `${label} ${subject}` : undefined}
-        disabled={disabled || pending}>
-        {outlined || prominent ? <><Icon size={prominent ? 22 : 17} aria-hidden="true" /><span>{label}</span></> : label}
+        title={iconClass && label} disabled={disabled || pending}>
+        {iconClass ? <Icon size={18} aria-hidden="true" /> : outlined || prominent ? <><Icon size={prominent ? 22 : 17} aria-hidden="true" /><span>{label}</span></> : label}
       </DialogTrigger>
       <DialogContent className={styles.dialog}>
         <ConfirmHead icon={Icon} titleId={titleId} message={{ tone: actionTones[action], title: `確認${label}`, facts,

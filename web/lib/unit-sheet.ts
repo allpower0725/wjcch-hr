@@ -319,6 +319,19 @@ export function dutyNotices(employeeId: number, row: SheetRow, { before, leaveDa
   return notices
 }
 
+/** Every such day of the unit, as 王美惠 12/10: 值班 someone else has to take, and 值班 to check against the person's shifts. */
+export function dutyIssues(people: Pick<SheetPerson, "employeeId" | "name">[], rows: ReadonlyMap<number, SheetRow>,
+  sheet: Pick<UnitSheet, "before" | "leaveDays" | "shifts">) {
+  const issues = people.flatMap(({ employeeId, name }) =>
+    [...dutyNotices(employeeId, rows.get(employeeId)!, sheet)].sort(([first], [second]) => first.localeCompare(second))
+      .map(([date, notice]) => ({ kind: notice.kind, day: `${name} ${shortRosterDate(date)}` })))
+  const days = (kind: "leave" | "time") => issues.filter((issue) => issue.kind === kind).map((issue) => issue.day)
+  return { reassign: days("leave"), check: days("time") }
+}
+
+/** The first of a list, for a line that names a few. */
+export const firstFew = (items: string[]) => `${items.slice(0, 3).join("、")}${items.length > 3 ? "…" : ""}`
+
 /** The days nobody planned, 長假 aside. */
 export const blankDates = (row: SheetRow, employeeId: number, month: string, longLeaves: LongLeave[] | null) =>
   monthDates(month).filter((date) => !row.has(date) && !longLeaveOn(longLeaves ?? undefined, employeeId, date))

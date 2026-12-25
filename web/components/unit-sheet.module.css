@@ -330,6 +330,11 @@
   min-block-size: 100%;
 }
 
+.grid:not([data-lead]) thead .name,
+.grid:not([data-lead]) .name > div {
+  padding-inline-start: 0.875rem;
+}
+
 .handle {
   display: grid;
   flex: none;
@@ -410,6 +415,10 @@
 
 .grid [data-cell]:hover {
   background: #d9e8fa;
+}
+
+.grid[aria-readonly] [data-cell]:empty {
+  cursor: default;
 }
 
 .grid [data-cell]:focus-visible {
@@ -824,6 +833,15 @@
 
   .name .handle {
     grid-row: 1 / span 2;
+  }
+
+  .grid:not([data-lead]) thead .name,
+  .grid:not([data-lead]) .name > div {
+    padding-inline-start: 0.625rem;
+  }
+
+  .grid:not([data-lead]) .name > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .name .person:last-child {

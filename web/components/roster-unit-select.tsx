@@ -44,7 +44,8 @@ export function RosterUnitSelect({ units, selectedId, month, date, review = fals
   units: ReviewUnit[]
   selectedId: number
   month: string
-  date: string
+  /** The day the next unit opens on. */
+  date?: string
   review?: boolean
   caseId?: string
 }) {
@@ -58,7 +59,8 @@ export function RosterUnitSelect({ units, selectedId, month, date, review = fals
   const select = (
       <Select items={items} value={value} presentation="auto" onValueChange={(next) => {
         if (next === null || next === value) return
-        const search = new URLSearchParams({ unit: next, month, date })
+        const search = new URLSearchParams({ unit: next, month })
+        if (date) search.set("date", date)
         if (caseId) search.set("case", caseId)
         startTransition(() => router.replace(`${review ? "/approvals" : "/roster"}?${search}`, { scroll: false }))
       }}>

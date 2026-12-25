@@ -3,6 +3,11 @@
   padding-block: 0.75rem 2rem;
 }
 
+/* For a page that holds a whole month side by side. */
+.wide:global(.workspace) {
+  width: min(calc(100% - 1.5rem), 108rem);
+}
+
 .workspace {
   container: roster / inline-size;
 }

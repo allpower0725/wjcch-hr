@@ -1,6 +1,5 @@
 import { memo, type CSSProperties, type ReactNode } from "react"
-import { GripVertical } from "lucide-react"
-import { dutyBadge, withDuty } from "../lib/duty"
+import { dutyBadge, dutyTimes, withDuty } from "../lib/duty"
 import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
 import { longLeaveLabel, longLeaveOn, type LongLeave } from "../lib/long-leave"
@@ -10,7 +9,7 @@ import {
   type dutyCounts, type SheetCalendar, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet,
 } from "../lib/unit-sheet"
 import type { SheetCell } from "../lib/unit-sheet-state"
-import { entryTone } from "./shift-chip"
+import { entryTone, ShiftChip, shiftTimes, typeTone } from "./shift-chip"
 import chips from "./shift-chip.module.css"
 import styles from "./unit-sheet.module.css"
 
@@ -31,8 +30,19 @@ export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftT
     entry.duty ? `，加排${dutyName(entry.duty, shifts)}` : ""}${entry.note ? `，備註 ${entry.note}` : ""}`
 }
 
+/** What a card says of a shift: its code on its colour, then its times, or the name of a day off. */
+export function CardFace({ shift, named }: { shift: RosterShiftType; named?: boolean }) {
+  const duty = shift.kind === "duty"
+  const times = shift.kind === "off" || !shift.defaults.length ? undefined : duty ? dutyTimes(shift.defaults[0]) : shiftTimes(shift.defaults)
+  return <>
+    <span data-face=""><ShiftChip tone={typeTone(shift)}>{duty ? dutyBadge(shift.name) : shiftBadge(shift, false)}</ShiftChip></span>
+    <span className={times && !named ? "sr-only" : undefined}>{shift.name}</span>
+    {times && <span className={styles.cardTimes}>{times}</span>}
+  </>
+}
+
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, short, offShort, active, viewerId, wide }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, short, offShort, active, viewerId, wide, lead, readOnly }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -55,6 +65,10 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   viewerId: number
   /** The longest code a cell has to hold, in characters. */
   wide: number
+  /** What stands before each name: a handle to move the person, or 退回. */
+  lead?: (person: SheetPerson, place: number) => ReactNode
+  /** Days open to be read, not changed. */
+  readOnly?: boolean
 }) {
   const dates = monthDates(month)
   const sums = duties ? 5 : 4
@@ -62,9 +76,9 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   const kind = (date: string) => holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined
   return (
     <table className={styles.grid} role="grid" aria-rowcount={people.length + (duties ? 5 : 4)} aria-colcount={dates.length + 1 + sums}
-      data-duty={duties ? "" : undefined}
+      data-duty={duties ? "" : undefined} data-lead={lead ? "" : undefined} aria-readonly={readOnly || undefined}
       style={{ "--days": dates.length, "--code": wide } as CSSProperties}>
-      <caption className="sr-only">全單位班表，方向鍵移動，Enter 排入選取的班別或微調時段，Delete 清除</caption>
+      <caption className="sr-only">全單位班表，方向鍵移動，{readOnly ? "Enter 查看當天明細" : "Enter 排入選取的班別或微調時段，Delete 清除"}</caption>
       <colgroup><col className={styles.nameColumn} />{dates.map((date) => <col key={date} />)}<col className={styles.sumColumn} span={sums} /></colgroup>
       <thead><tr>
         <th scope="col" className={styles.name}>人員</th>
@@ -80,7 +94,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
         <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
           reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
           problems={problems.get(person.employeeId)} offShort={offShort.get(person.employeeId)} own={person.employeeId === viewerId}
-          duties={duties?.people.get(person.employeeId)} before={before} leaveDays={leaveDays}
+          duties={duties?.people.get(person.employeeId)} before={before} leaveDays={leaveDays} lead={lead}
           activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
       ))}</tbody>
       <tfoot>{staffingSpans.map((span, index) => (
@@ -109,7 +123,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
 const DayChips = ({ duty, children }: { duty: ReactNode; children: ReactNode }) =>
   duty ? <span className={styles.stack}>{children}{duty}</span> : children
 
-const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, duties, before, leaveDays, own, activeDate }: {
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offShort, duties, before, leaveDays, lead, own, activeDate }: {
   person: SheetPerson
   place: number
   row: SheetRow
@@ -123,6 +137,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   duties: number | undefined
   before: UnitSheet["before"]
   leaveDays: UnitSheet["leaveDays"]
+  lead: ((person: SheetPerson, place: number) => ReactNode) | undefined
   own: boolean
   activeDate: string | undefined
 }) {
@@ -140,8 +155,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
     <tr data-person={person.employeeId} data-problem={personProblem ? "" : undefined}>
       <th scope="row" className={styles.name}>
         <div>
-          <button type="button" className={styles.handle} data-handle={person.employeeId}
-            aria-label={`調整${person.name}的順序，目前第 ${place} 位，上下方向鍵移動`}><GripVertical size={18} aria-hidden="true" /></button>
+          {lead?.(person, place)}
           <span className={styles.person} data-own={own || undefined}>{person.name}</span>
           {badge && <span className={styles.badge} title={person.returnReason ? `${badge.title}：${person.returnReason}` : badge.title}>{badge.text}</span>}
         </div>

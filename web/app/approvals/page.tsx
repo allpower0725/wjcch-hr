@@ -12,7 +12,7 @@ import { OvertimeApprovals, OvertimeReviewCase, type OvertimeInbox } from "../..
 import { PortalEntry } from "../../components/portal"
 import { ProfileApprovals, ProfileReviewCase } from "../../components/profile-approvals"
 import { RosterApprovals, RosterCaseHistory, RosterCaseSummary, RosterUnitStage } from "../../components/roster-approvals"
-import { RosterReviewOverview } from "../../components/roster-review-overview"
+import { RosterReviewSheet } from "../../components/roster-review-sheet"
 import { RosterUnitSelect } from "../../components/roster-unit-select"
 import { AppShell } from "../../components/shell"
 import { rosterApprovalFeature } from "../../lib/features"
@@ -24,12 +24,15 @@ import type { OvertimeCase } from "../../lib/overtime"
 import type { ProfileCase, ProfileInbox } from "../../lib/profile-change"
 import type { ApprovalInbox as CorrectionInbox, CorrectionCase, CorrectionFailure, OvertimeCorrectionCase } from "../../lib/punch-correction"
 import { approvalCases } from "../../lib/punch-correction-db"
-import { approvalCaseId, type ReviewCase, type ReviewInbox, type ReviewMonth } from "../../lib/roster-approval"
+import { readSheetCalendar } from "../../lib/hospital-calendar-db"
+import {
+  approvalCaseId, approvalStatusLabels, reviewUnitStatusLabels, type ReviewCase, type ReviewInbox, type ReviewMonth,
+} from "../../lib/roster-approval"
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { readUnitRosterProgress } from "../../lib/attention-items-db"
 import { offsetMonth } from "../../lib/roster-calendar"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
-import { taipeiDate, validRosterDate, validRosterMonth } from "../../lib/roster-draft"
+import { taipeiDate, validRosterMonth } from "../../lib/roster-draft"
 import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import styles from "../../components/roster-approval.module.css"
@@ -77,12 +80,9 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const today = taipeiDate()
   const employeeNo = identity.employee.employeeNo
   const signIn = <PortalEntry feature={rosterApprovalFeature} database hosted={hosted} />
-  // The calendar of a roster opens on the day asked for, today within the month, or else the month's first day.
-  const dayIn = (month: string) => validRosterDate(date) && date.startsWith(`${month}-`) ? date
-    : today.startsWith(`${month}-`) ? today : `${month}-01`
-  const shell = (back: string, backLabel: string, children: ReactNode) => (
+  const shell = (back: string, backLabel: string, children: ReactNode, wide = false) => (
     <AppShell employee={identity.employee} database hosted={hosted} identitySwitch={identitySwitch}>
-      <AnimatedMain className={`site-width workspace ${panel.page}`} scene="feature">
+      <AnimatedMain className={`site-width workspace ${panel.page} ${wide ? panel.wide : ""}`} scene="feature">
         <div className={`${panel.workspace} ${styles.workflow}`} data-reveal>
           <FeatureHeader feature={rosterApprovalFeature} back={back} backLabel={backLabel} intro={back === "/"} />
           {children}
@@ -90,6 +90,14 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       </AnimatedMain>
     </AppShell>
   )
+
+  /** A unit's month as the sheet of 全單位排班, with where it stands. */
+  const sheet = async (overview: ReviewMonth, month: string, status: string | undefined, statusText: string | undefined) => {
+    const viewerNo = identitySwitch?.person.employeeNo ?? employeeNo
+    return <RosterReviewSheet key={`${month}/${overview.unit.id}/${overview.caseId}`} overview={overview} month={month} today={today}
+      calendar={await readSheetCalendar(mode, month)} viewerId={overview.people.find((person) => person.employeeNo === viewerNo)?.employeeId ?? 0}
+      status={status} statusText={statusText} />
+  }
 
   // A case a manager opened from the 補打卡, 請假/調班, 加班 or 個人資料 tab; the database decides who may see it, and each
   // tab opens only its own kind.
@@ -117,21 +125,20 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         .catch(() => monthUnavailable)
       : null
     if (overview && "error" in overview && (overview.status === 403 || overview.status === 404)) notFound()
-    const initialDate = dayIn(month)
+    const status = detail.replaced ? "superseded" : detail.status
     return shell(rosterList, `返回${title}`, <>
       <RosterCaseSummary detail={detail} />
       {selected && detail.units.length > 1 && <section className={`${panel.panel} ${styles.reviewFilters}`} aria-label="案件單位">
-        <RosterUnitSelect units={detail.units} selectedId={selected.id} month={month} date={initialDate} review caseId={caseId} />
+        <RosterUnitSelect units={detail.units} selectedId={selected.id} month={month} review caseId={caseId} />
       </section>}
       {overview && ("error" in overview ? <Notice tone="error" role="alert" text={overview.error} />
-        : <RosterReviewOverview key={`${overview.unit.id}/${caseId}`} overview={overview} month={month} today={today}
-          initialDate={initialDate} />)}
+        : await sheet(overview, month, status, approvalStatusLabels[status]))}
       <RosterCaseHistory detail={detail} />
-    </>)
+    </>, true)
   }
 
   // A unit's roster for one month, opened from a unit ready to send or a 通知信: where its batch stands and the action to
-  // send it, then each day's roster with what everyone sent; a case of the unit at the viewer's step shows here as well.
+  // send it, then the month with what everyone sent; a case of the unit at the viewer's step shows here as well.
   if (unit !== undefined) {
     const month = requestedMonth ?? offsetMonth(today.slice(0, 7), 1)
     const overview = await rosterApproval<ReviewMonth>(mode, { action: "reviewMonth", unitId: Number(unit), month }, employeeNo)
@@ -147,10 +154,9 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       <RosterUnitStage overview={overview} month={month} />
       {assigned && ("error" in assigned ? <Notice tone="error" role="alert" text={assigned.error} />
         : <RosterCaseSummary detail={assigned} />)}
-      <RosterReviewOverview key={`${month}/${overview.unit.id}`} overview={overview} month={month} today={today}
-        initialDate={dayIn(month)} />
+      {await sheet(overview, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined)}
       {assigned && !("error" in assigned) && <RosterCaseHistory detail={assigned} />}
-    </>)
+    </>, true)
   }
 
   // The lists of every tab are read together for their counts. Without a choice, the page opens on the first kind with

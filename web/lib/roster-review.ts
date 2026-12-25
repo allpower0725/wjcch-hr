@@ -1,0 +1,38 @@
+import type { ReviewMonth } from "./roster-approval"
+import { rosterShiftFor } from "./roster-calendar"
+import type { RosterEntry, RosterShiftType } from "./roster-draft"
+import { sheetRows, type SheetPerson, type SheetRow } from "./unit-sheet"
+
+/** A unit's month under review as the sheet of 全單位排班 holds it: the people, their days, and the days before the change. */
+export function reviewSheet({ people, days, changes, caseId }: Pick<ReviewMonth, "people" | "days" | "changes" | "caseId">) {
+  // As in 全單位排班, a roster given back to someone is theirs again until they send it.
+  const back = new Set(caseId ? [] : people.filter((person) => person.status === "returned").map((person) => person.employeeId))
+  const own = sheetRows(days.filter((day) => !back.has(day.employeeId)))
+  const rows = new Map<number, SheetRow>(people.map(({ employeeId }) => [employeeId, own.get(employeeId) ?? new Map()]))
+  const reference = new Map(rows)
+  const before = sheetRows((changes ?? []).flatMap((change) => change.before ?? []))
+  for (const { employeeId, date } of changes ?? []) {
+    const row = new Map(reference.get(employeeId))
+    const entry = before.get(employeeId)?.get(date)
+    if (entry) row.set(date, entry)
+    else row.delete(date)
+    reference.set(employeeId, row)
+  }
+  return {
+    people: people.map(({ status, returnSubmissionId: _, jobTitle, ...person }): SheetPerson => ({
+      ...person, jobTitle: jobTitle ?? undefined, key: "", status,
+      // Where the whole case stands is said above the sheet; in it, only who is not part of the case stands out.
+      source: status === "draft" ? "none" : caseId ? "case" : status === "submitted" ? "member" : status === "effective" ? "effective" : "none",
+    })),
+    rows,
+    reference,
+  }
+}
+
+/** The shifts, 值班 and days off someone has in these rows, in the unit's order. */
+export function usedShifts(rows: ReadonlyMap<number, SheetRow>, shifts: RosterShiftType[]) {
+  const entries: RosterEntry[] = [...rows.values()].flatMap((row) => [...row.values()])
+  const used = new Set(entries.map((entry) => rosterShiftFor(entry, shifts)?.id))
+  const duties = new Set(entries.map((entry) => entry.duty?.code))
+  return shifts.filter((shift) => shift.kind === "duty" ? duties.has(shift.code) : used.has(shift.id))
+}

@@ -8,11 +8,11 @@ import { bindDrag, createAutoScroll, dragThreshold } from "@ui-sdk/core"
 import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { CircleCheck, Download, Eraser, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
+import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import { shortageText, type AutoSetting } from "../lib/auto-roster"
 import { daysOffShort, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
-import { dutyBadge, dutyNeighbours, dutyNotice, dutyOf, dutyShifts, dutyTimes } from "../lib/duty"
+import { dutyNeighbours, dutyNotice, dutyOf, dutyShifts } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
@@ -21,17 +21,16 @@ import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterDuty, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyNotices, editTotals, hasDuty, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
-  type SheetCalendar, type SheetEdits, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
+  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, editTotals, firstFew, hasDuty, inOrder, leaveShortage, moved, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
+  type SheetCalendar, type SheetEdits, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
-import { openSheet, sheetReducer, type SheetCell } from "../lib/unit-sheet-state"
+import { openSheet, sheetReducer, stepCell, type SheetCell } from "../lib/unit-sheet-state"
 import { downloadSheet } from "../lib/unit-sheet-xlsx"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { PeriodNav } from "./period-nav"
-import { ShiftChip, shiftTimes, typeTone } from "./shift-chip"
 import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
-import { badgeOf, cellSummary, SheetGrid } from "./unit-sheet-grid"
+import { badgeOf, CardFace, cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
 import { Notice, NoticeText } from "./notice"
 import { ConfirmHead } from "./message"
@@ -192,6 +191,12 @@ const eraser: Card = { id: "eraser", entry: null, name: "清除" }
 const cardOf = (shift: RosterShiftType): Card => shift.kind === "duty" ? { id: String(shift.id), entry: null, name: shift.name, duty: dutyOf(shift) }
   : { id: String(shift.id), entry: shiftEntry(shift), name: shift.name }
 
+/** Moves a person up or down the list. */
+const handle = (person: SheetPerson, place: number) => (
+  <button type="button" className={styles.handle} data-handle={person.employeeId}
+    aria-label={`調整${person.name}的順序，目前第 ${place} 位，上下方向鍵移動`}><GripVertical size={18} aria-hidden="true" /></button>
+)
+
 function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, rereading, reload }: {
   loaded: Loaded
   today: string
@@ -250,11 +255,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changed = useMemo(() => differences(people, reference, work.rows, month), [people, reference, work.rows, month])
   const counts = useMemo(() => staffing(work.rows, month, sheet.before, longLeaves), [work.rows, month, sheet, longLeaves])
   const duties = useMemo(() => hasDuty(shifts, work.rows.values()) ? dutyCounts(work.rows, sheet) : undefined, [shifts, work.rows, sheet])
-  const dutyIssues = useMemo(() => !duties ? [] : people.flatMap((person) =>
-    [...dutyNotices(person.employeeId, work.rows.get(person.employeeId)!, sheet)].sort(([first], [second]) => first.localeCompare(second))
-      .map(([date, notice]) => ({ ...notice, day: `${person.name} ${shortRosterDate(date)}` }))), [duties, people, work.rows, sheet])
-  const toReassign = dutyIssues.filter((issue) => issue.kind === "leave").map((issue) => issue.day)
-  const toCheck = dutyIssues.filter((issue) => issue.kind === "time").map((issue) => issue.day)
+  const { reassign: toReassign, check: toCheck } = useMemo(() => dutyIssues(people, work.rows, sheet), [people, work.rows, sheet])
   const problems = useMemo(() => {
     const kept = new Map<number, SheetProblem[]>()
     for (const problem of refused?.problems ?? []) {
@@ -287,10 +288,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
   // What the line under the title says, which the Excel file repeats.
   const sizeText = `${people.length} 人・未排 ${blanks} 格`
-  const listed = (items: string[]) => `${items.slice(0, 3).join("、")}${items.length > 3 ? "…" : ""}`
   const ranTexts = ran && short && { count: `已自動排入 ${ran.count} 格`,
-    staff: short.length ? `人力不足 ${short.length} 處：${listed(short.map(shortageText))}` : "各時段人力都足夠",
-    rest: restless.length > 0 && `休假不足 ${restless.length} 人：${listed(restless.map((person) => `${person.name} 少 ${offShort.get(person.employeeId)} 天`))}` }
+    staff: short.length ? `人力不足 ${short.length} 處：${firstFew(short.map(shortageText))}` : "各時段人力都足夠",
+    rest: restless.length > 0 && `休假不足 ${restless.length} 人：${firstFew(restless.map((person) => `${person.name} 少 ${offShort.get(person.employeeId)} 天`))}` }
   const changedText = changed.length > 0 && `${sheet.previous.length ? "橘框和生效中班表不同" : "橘框是您改過的格子"}，共 ${changed.length} 人 ${changedDays} 天`
   const nameOf = (id: number) => people.find((person) => person.employeeId === id)?.name ?? ""
   const cellNode = (cell: SheetCell | undefined) => cell ? root.current?.querySelector<HTMLElement>(
@@ -642,17 +642,14 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
     const cell = cellOf(event.target as Element)
     if (!cell) return
-    const dates = monthDates(month)
-    const [row, column] = [order.indexOf(cell.employeeId), dates.indexOf(cell.date)]
-    const go = (toRow: number, toColumn: number) => {
-      const next = { employeeId: order[Math.max(0, Math.min(order.length - 1, toRow))], date: dates[Math.max(0, Math.min(dates.length - 1, toColumn))] }
+    const next = stepCell(event.key, cell, order, monthDates(month))
+    if (next) {
+      event.preventDefault()
       setActive(next)
       cellNode(next)?.focus()
+      return
     }
     const keys: Record<string, () => void> = {
-      ArrowLeft: () => go(row, column - 1), ArrowRight: () => go(row, column + 1),
-      ArrowUp: () => go(row - 1, column), ArrowDown: () => go(row + 1, column),
-      Home: () => go(row, 0), End: () => go(row, dates.length - 1),
       Enter: () => use(cell), " ": () => use(cell),
       Delete: () => { stroke.current += 1; put([cell], null) },
       Backspace: () => { stroke.current += 1; put([cell], null) },
@@ -736,9 +733,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
             if (!off) pick(cardOf(shift))
             else tell(spent === "未設定" ? `全單位都尚未設定${shift.name}餘額。請洽人事。` : `沒有人的${shift.name}餘額足夠再排一天。`)
           }}>
-          <span data-face=""><ShiftChip tone={typeTone(shift)}>{kind === "duty" ? dutyBadge(shift.name) : shiftBadge(shift, false)}</ShiftChip></span>
-          {kind === "duty" ? <><span className={shown.length > 1 ? undefined : "sr-only"}>{shift.name}</span><span className={styles.cardTimes}>{dutyTimes(shift.defaults[0])}</span></>
-            : kind === "work" ? <><span className="sr-only">{shift.name}</span><span className={styles.cardTimes}>{shiftTimes(shift.defaults)}</span></> : <span>{shift.name}</span>}
+          <CardFace shift={shift} named={kind === "duty" && shown.length > 1} />
           {spent && <span className={styles.spent}>{spent}</span>}
         </button>
       })}
@@ -774,7 +769,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </div>
         {closeButton}
       </header>
-      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || dutyIssues.length > 0 || conflict !== "" || undefined}>
+      <div className={styles.state} data-alert={ran !== undefined || version.alert || changed.length > 0 || toReassign.length > 0 || toCheck.length > 0 || conflict !== "" || undefined}>
         <Info size={18} aria-hidden="true" />
         <span className={styles.who}>{sheet.unit.name}・{sizeText}</span>
         {version.live && <strong className={styles.live}><CircleCheck size={20} aria-hidden="true" />{version.title}</strong>}
@@ -786,8 +781,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         </> : !version.live && <strong>{version.title}</strong>}
         {!ran && version.details.map((detail) => <span key={detail} data-minor={!version.alert && changed.length > 0 || undefined}>{detail}</span>)}
         {!ran && changedText && <span>{changedText}<span className={styles.more}>，送出後才會送簽</span></span>}
-        {toReassign.length > 0 && <strong>已請假，值班請改派：{listed(toReassign)}</strong>}
-        {toCheck.length > 0 && <span>值班和前後的班太近或重疊，請確認：{listed(toCheck)}</span>}
+        {toReassign.length > 0 && <strong>已請假，值班請改派：{firstFew(toReassign)}</strong>}
+        {toCheck.length > 0 && <span>值班和前後的班太近或重疊，請確認：{firstFew(toCheck)}</span>}
         {conflict && <span className={styles.conflict} role="alert">{conflict}
           <Button className={buttons.basic} data-tone="neutral" onClick={() => reload({ keep: work.edits })}><RefreshCw size={17} aria-hidden="true" /><span>重新載入，保留我的編輯</span></Button></span>}
       </div>
@@ -801,7 +796,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offShort={offShort} active={active} viewerId={viewerId} wide={wide} />
+          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offShort={offShort} active={active} viewerId={viewerId} wide={wide} lead={handle} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />

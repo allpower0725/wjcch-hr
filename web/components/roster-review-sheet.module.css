@@ -1,0 +1,231 @@
+/* The sheet of 全單位排班 on 主管簽核's page: to read, so its rows are thin and its cards only tell the shifts' times. */
+.sheet.sheet {
+  /* Its fixed names and dates stay below the title of the page. */
+  isolation: isolate;
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+
+.who {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.who:not(:last-child) {
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-block-end: 1px solid var(--line);
+  background: #f7fbff;
+}
+
+.legend {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  min-inline-size: 0;
+}
+
+.legend h3 {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.legend ul {
+  display: contents;
+  list-style: none;
+}
+
+.card.card {
+  min-block-size: 2.75rem;
+  box-shadow: none;
+  cursor: default;
+}
+
+.card.card:hover {
+  border-color: var(--line);
+}
+
+.export {
+  flex: none;
+}
+
+.failure {
+  padding: 0.5rem 1rem;
+}
+
+/* A large unit scrolls inside, its dates and staffing in view below the title of the page; at either end the page scrolls on. */
+.scroller.scroller {
+  /* Holds the text only read out, which would widen the page from the days out of view. */
+  position: relative;
+  max-block-size: max(24rem, calc(100vh - 6rem));
+  max-block-size: max(24rem, calc(100svh - 6rem));
+  padding: 0;
+  overscroll-behavior: contain auto;
+}
+
+@media (min-width: 48.01rem) {
+  .scroller > table {
+    --head: 3rem;
+    --row: 2.25rem;
+    --foot: 1.75rem;
+  }
+}
+
+.lead {
+  flex: none;
+  display: grid;
+  align-self: center;
+  inline-size: 2.25rem;
+  block-size: calc(var(--row) - 1px);
+  /* The dialog it opens is inside the heading of the row. */
+  font-weight: 400;
+}
+
+.return {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue-hover);
+  cursor: pointer;
+}
+
+.return:hover:not(:disabled) {
+  background: var(--blue-pale);
+}
+
+.return:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.dayTitle {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.was {
+  color: var(--muted);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: #a43d41;
+}
+
+.notice > svg {
+  flex: none;
+}
+
+@media (max-width: 48rem) {
+  .state.state {
+    min-block-size: 0;
+  }
+
+  .state.state > :is(span, strong) {
+    flex-basis: auto;
+  }
+
+  .who:not(:last-child) {
+    border: 0;
+  }
+
+  .bar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .legend {
+    position: relative;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .legend h3 {
+    white-space: nowrap;
+  }
+
+  .export {
+    inline-size: 3rem;
+  }
+
+  .export > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .scroller > table:not([data-lead]) {
+    --name: 6.25rem;
+  }
+
+  .scroller > [data-lead] > thead th:first-child {
+    padding-inline-start: 3.125rem;
+  }
+
+  .lead {
+    grid-row: 1 / span 2;
+    inline-size: 3rem;
+  }
+}
+
+/* Enlarged text leaves the names and days no room beside each other's fixed parts: the page scrolls instead. */
+@media (max-width: 22rem) {
+  .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

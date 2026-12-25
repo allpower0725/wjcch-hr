@@ -221,8 +221,13 @@ def test_a_substitute_takes_it_over_for_the_whole_shift(isolated_db):
     assert "caseId" in alone, alone
 
     def found():
-        return {item["date"]: item.get("duty") for month in {date.replace(day=1), second.replace(day=1)}
-                for item in sheet(conn, org.head, org.unit, month)["leaveDays"]}
+        months = {date.replace(day=1), second.replace(day=1)}
+        listed = {item["date"]: item.get("duty") for month in months for item in sheet(conn, org.head, org.unit, month)["leaveDays"]}
+        # 主管簽核 has the same, without the leave that leaves 值班 as it was.
+        review = [check(conn, "hr.roster_review_month(%s, %s, %s, NULL)", org.head, org.unit, month) for month in months]
+        assert {item["date"]: item["duty"] for seen in review for item in seen["leaveDays"]} == {
+            day: duty for day, duty in listed.items() if duty}
+        return listed
 
     # The 值班 stays with the one on leave until the 代班人 is approved, and is the 代班人's from then on.
     assert found() == {date.isoformat(): None, second.isoformat(): "open"}

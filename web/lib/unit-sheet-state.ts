@@ -5,6 +5,16 @@ import {
 } from "./unit-sheet"
 
 export type SheetCell = { employeeId: number; date: string }
+/** The cell a key leads to from another: the arrows by one, Home and End to the ends of the row. */
+export function stepCell(key: string, { employeeId, date }: SheetCell, people: number[], dates: string[]): SheetCell | undefined {
+  const steps: Record<string, [row: number, column: number]> = {
+    ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -dates.length], End: [0, dates.length],
+  }
+  if (!Object.hasOwn(steps, key)) return undefined
+  const within = (place: number, length: number) => Math.max(0, Math.min(length - 1, place))
+  return { employeeId: people[within(people.indexOf(employeeId) + steps[key][0], people.length)],
+    date: dates[within(dates.indexOf(date) + steps[key][1], dates.length)] }
+}
 /** The code 自動排班 gave each cell. */
 export type FilledCells = ReadonlyMap<string, string>
 export const cellKey = ({ employeeId, date }: SheetCell) => `${employeeId}/${date}`

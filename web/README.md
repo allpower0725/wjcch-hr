@@ -122,6 +122,8 @@ Vercel Production 設定 `HR_ROSTER_CLOUD_DRAFTS=1` 後可從班表頁儲存草�
 
 「班表」分頁的跨月份清單使用 `list_roster_approvals_across_months` migration：`hr.roster_review_inbox` 回傳待我處理（可送出的單位與待本人簽核的案件，件數與 `hr.roster_review_waiting` 一致）、最近 30 天的知會與本人最近 30 天送出、核准或退回的案件，簽核入口與身分切換以唯讀動作 `reviewInbox` 讀取；本人退回的案件也可再開啟。清單點選後以 `?month=&unit=` 開啟單位明細、以 `?case=` 開啟案件，與通知信連結相同，只帶月份的舊連結開啟清單。部署時先套用 migration 再推送網頁，舊網頁不呼叫新動作。回復時先切回先前的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-roster-review-inbox.sql`。
 
+單位與案件明細的月表使用 `show_unit_sheet_in_roster_review` migration。`components/roster-review-sheet.tsx` 以唯讀方式沿用「全單位排班」的 `SheetGrid`、小卡與匯出 Excel；`lib/roster-review.ts` 把 `hr.roster_review_month` 的結果轉成月表的人員、班表與比對基準，統計與每日人數沿用 `lib/unit-sheet.ts`。休假天數與假日由伺服器端 `readSheetCalendar` 讀取全院行事曆，和 `/api/roster/sheet` 共用。部署時先套用 migration 再推送網頁，舊網頁不讀新欄位。
+
 「班別設定」與單位班別選單使用 `add_unit_shift_types` migration。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 備份班別相關的五張表、套用 migration 並寫入 journal，接著以 `node -e "process.stdout.write(require('./database/tools/render-line-web-pilot.cjs').rosterWebPilotDraftFunctions())"` 產生的 SQL 更新 `hr.roster_web_pilot_shift_options`。舊網頁在這段期間仍可讀取選單。推送 `main` 並確認 Vercel 部署完成後，才匯入初始單位班別，避免舊網頁遇到 `P:6-10` 這類代號。匯入、撤回與回復的 SQL 見 [資料庫說明](../database/README.md#班別時段版本)。若需回復網頁，切回先前的部署即可，相容版 `hr.roster_shift_options()` 仍保留。
 
 「班表編輯」的單位行事曆使用 `add_roster_unit_view` migration：每筆班次標示是否已生效，一般使用者一律唯讀查看所屬單位的全部人員，本人排第一並以紅色標示。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，接著以同一個產生指令更新雲端函式，新增的 `hr.roster_web_pilot_unit_view` 會一併授權給 `hr_web_pilot`。回復時以 `psql -1` 執行 `database/tools/rollback-roster-unit-view.sql`，再切回先前的網頁部署。

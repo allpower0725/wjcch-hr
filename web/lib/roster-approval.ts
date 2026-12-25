@@ -4,7 +4,7 @@ import type { LongLeave } from "./long-leave"
 import type { AnnualPlan, CompPlan } from "./roster-days-off"
 import { validRosterMonth, type RosterDay, type RosterShiftType } from "./roster-draft"
 import type { RosterPerson, RosterUnit } from "./roster-db"
-import { parseSheetChanges, type SheetChange, type SheetProblem } from "./unit-sheet"
+import { parseSheetChanges, type SheetBalance, type SheetChange, type SheetProblem, type UnitSheet } from "./unit-sheet"
 
 export type ApprovalState = {
   members?: Record<number, ApprovalMemberState>
@@ -148,7 +148,9 @@ export type ReviewInbox = { waiting: InboxItem[]; notices: InboxCase[]; recent: 
 
 export type ReviewMonth = {
   unit: RosterUnit
-  people: (RosterPerson & { status: ApprovalMemberStatus; returnSubmissionId?: string })[]
+  people: (RosterPerson & { status: ApprovalMemberStatus; returnSubmissionId?: string;
+    /** Hours free before the 特休假 and 補休假 shown, as they are today. */
+    annualLeave: SheetBalance; compLeave: SheetBalance })[]
   days: RosterDay[]
   /** Approved 長假 in the month. */
   longLeaves?: LongLeave[]
@@ -169,6 +171,9 @@ export type ReviewMonth = {
     /** Sending stops the approval of the case before. */
     replaces?: boolean
   } | null
+  before: UnitSheet["before"]
+  /** Only 值班 on shifts wholly on leave. */
+  leaveDays: UnitSheet["leaveDays"]
   /** The days a unit's case changes in the roster in force. */
   changes?: { employeeId: number; date: string; before: RosterDay | null; after: RosterDay | null }[]
 }

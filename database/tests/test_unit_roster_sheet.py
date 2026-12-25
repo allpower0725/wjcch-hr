@@ -404,6 +404,71 @@ def test_balances(isolated_db):
     assert hours(conn, org.staff) == (8, 0, 8, 0)
 
 
+
+def reviewed(conn, actor, unit, month, case=None):
+    found = ask_sheet(conn, actor, "reviewMonth", unit, month, **({"caseId": str(case)} if case else {}))
+    assert "error" not in found, found
+    return found
+
+
+def balances(found):
+    return {row["employeeId"]: (row["annualLeave"], row["compLeave"]) for row in found["people"]}
+
+
+def test_a_review_counts_as_the_sheet_does(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    month = next_month()
+    second, third = month + timedelta(days=1), month + timedelta(days=2)
+    opened(conn, org.staff, 3)
+    opening(conn, org.other, 960)
+
+    def same(case=None, actors=(org.chief, org.executive)):
+        """Whoever opens the roster sees the balances the sender's sheet starts from."""
+        seen = balances(sheet(conn, org.head, org.unit, month))
+        assert (seen[org.staff][0]["openMinutes"], seen[org.other][1]["openMinutes"]) == (1440, 960)
+        for actor in actors if case else (org.head,):
+            review = balances(reviewed(conn, actor, org.unit, month, case))
+            assert review == {person: seen[person] for person in review} and {org.staff, org.other} <= set(review)
+
+    # Nothing set reads as not set, and a draft nobody sent has its day given back.
+    same()
+    assert balances(reviewed(conn, org.head, org.unit, month))[org.other][0] == {"set": False}
+    assert "revision" in plan_days(conn, org.staff, org.unit, org.staff, month, [month])
+    same()
+    assert "submissionId" in send_own(conn, org, org.staff, month)
+    same()
+    first = sent(conn, org, month, off(org.other, month, "CL"))
+    assert hours(conn, org.staff)[2] == comp_hours(conn, org.other)[2] == 8
+    same(first, [org.chief])
+    approve(conn, org, first)
+    same(first)
+
+    # Sent again on a roster in force, sent back, and an older case after it: the days are given back once each.
+    again = sent(conn, org, month, off(org.staff, second, "AL"), off(org.other, second, "CL"))
+    same(again, [org.chief])
+    position = roster_request(conn, org.chief, "reviewCase", caseId=again)["position"]
+    assert "error" not in roster_request(conn, org.chief, "return", caseId=again, position=position, reason="請核對")
+    same()
+    last = sent(conn, org, month, off(org.staff, third, "AL"), cell(org.other, month, "A"))
+    approve(conn, org, last)
+    same(last)
+    same(first)
+
+
+def test_a_review_has_the_day_before_the_month(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    month = next_month()
+    following = (month + timedelta(days=32)).replace(day=1)
+    last = following - timedelta(days=1)
+    approve(conn, org, sent(conn, org, month, cell(org.staff, last, "E", times=[(960, 1440)]), cell(org.staff, last - timedelta(days=1), "A")))
+    case = sent(conn, org, following, cell(org.staff, following, "A"))
+    before = reviewed(conn, org.chief, org.unit, following, case)["before"]
+    assert [(day["employeeId"], day["date"], day["code"]) for day in before] == [(org.staff, last.isoformat(), "E")]
+    assert before == sheet(conn, org.head, org.unit, following)["before"]
+
+
 # --- Times ------------------------------------------------------------------------------------------------------------
 
 def test_times_of_a_shift_can_be_adjusted(isolated_db):

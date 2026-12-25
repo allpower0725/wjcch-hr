@@ -6,7 +6,7 @@
 
 .footer { margin-block-start: 0.625rem; }
 .workflow { gap: 0.875rem; }
-.reviewFilters, .reviewOverview { display: grid; gap: 0.625rem; align-items: start; min-inline-size: 0; }
+.reviewFilters { display: grid; gap: 0.625rem; align-items: start; min-inline-size: 0; }
 .reviewFilters { grid-template-columns: minmax(0, 1fr); background: #f8fbff; }
 .reviewUnitField {
   display: flex;
@@ -34,12 +34,6 @@
 .reviewStatusIcon:is([data-status="submitted"], [data-status="effective"]) { color: #23734d; }
 .reviewStatusIcon[data-status="awaitingUnit"] { color: #8a581b; }
 .reviewStatusIcon[data-status="returned"] { color: #9b3940; }
-.reviewChanges { grid-column: 1 / -1; }
-.reviewOverview [data-changed] { box-shadow: inset 0 0 0 2px #e08a5c; }
-.reviewDayCount { max-inline-size: 100%; overflow-wrap: anywhere; }
-@container roster (min-width: 52rem) {
-  .reviewOverview { grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); }
-}
 
 /* 送出班表 while the roster waits to be sent: the one block of the page with a filled heading and a large button. */
 .submit.submit {

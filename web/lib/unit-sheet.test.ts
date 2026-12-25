@@ -6,7 +6,7 @@ import {
   adjustedTimes, blankDates, dateRuns, differences, fromChanges, inOrder, leaveShortage, moved, parseSheetChanges, personTotals, sameEntry, sendProblem,
   sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText, withEdits, type SheetPerson, type UnitSheet,
 } from "./unit-sheet"
-import { openSheet, sheetReducer } from "./unit-sheet-state"
+import { openSheet, sheetReducer, stepCell } from "./unit-sheet-state"
 import { sheetExport, sheetFileName } from "./unit-sheet-xlsx"
 
 const shift = (id: number, code: string, kind: "work" | "off", ...defaults: [number, number][]) => ({
@@ -225,4 +225,19 @@ test("requests of 全單位排班 are read strictly", () => {
   assert.equal(parseApprovalPost({ action: "unitSave", unitId: 1, month, revision: -1, changes: [], keys: {} }), undefined)
   assert.ok(parseApprovalPost({ action: "unitOrder", unitId: 1, month, employeeIds: [2, 1] }))
   assert.equal(parseApprovalPost({ action: "unitOrder", unitId: 1, month, employeeIds: [2, 2] }), undefined)
+})
+
+test("keys lead from cell to cell and stop at the edges", () => {
+  const dates = ["2027-01-01", "2027-01-02", "2027-01-03"]
+  const step = (key: string, employeeId: number, date: string) => {
+    const next = stepCell(key, { employeeId, date }, [7, 3], dates)
+    return next && [next.employeeId, next.date]
+  }
+  assert.deepEqual(step("ArrowRight", 7, "2027-01-01"), [7, "2027-01-02"])
+  assert.deepEqual(step("ArrowDown", 7, "2027-01-02"), [3, "2027-01-02"])
+  assert.deepEqual(step("ArrowUp", 7, "2027-01-02"), [7, "2027-01-02"])
+  assert.deepEqual(step("ArrowRight", 3, "2027-01-03"), [3, "2027-01-03"])
+  assert.deepEqual(step("End", 3, "2027-01-01"), [3, "2027-01-03"])
+  assert.deepEqual(step("Home", 3, "2027-01-02"), [3, "2027-01-01"])
+  assert.equal(step("toString", 3, "2027-01-02"), undefined)
 })
