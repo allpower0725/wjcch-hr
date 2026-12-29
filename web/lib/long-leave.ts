@@ -20,6 +20,10 @@ export const onLeaveDay = (leaveDays: LeaveDay[] | undefined, day: RosterDay | u
 export const longLeaveOn = (leaves: LongLeave[] | undefined, employeeId: number | undefined, date: string) =>
   leaves?.find((leave) => leave.employeeId === employeeId && leave.first <= date && date <= leave.last)
 
+/** Whether approved leave takes the person's whole shift of the date, on a sheet that lists such days. */
+export const wholeLeaveOn = (leaveDays: LeaveDay[], employeeId: number, date: string) =>
+  leaveDays.some((leave) => leave.employeeId === employeeId && leave.date === date)
+
 /** 長假（產假）, or 長假 when the type is not the viewer's to know. */
 export const longLeaveLabel = (leave: LongLeave) => leave.type ? `長假（${leaveTypeLabels[leave.type]}）` : "長假"
 

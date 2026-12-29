@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/d
 import { Download, TriangleAlert, X } from "lucide-react"
 import { dutyBadge } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
-import { longLeaveLabel, longLeaveOn, type LongLeave } from "../lib/long-leave"
+import { leaveDayLabel, longLeaveLabel, longLeaveOn, wholeLeaveOn, type LongLeave } from "../lib/long-leave"
 import { rosterMonthLabel, type ReviewMonth } from "../lib/roster-approval"
 import { dutyName, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
@@ -45,11 +45,11 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
   /** Whose turn it is to approve. */
   waitingFor?: string
 }) {
-  const { unit, shifts, before, leaveDays } = overview
+  const { unit, shifts, before, leaveDays, wholeLeaveDays } = overview
   const longLeaves = overview.longLeaves ?? null
   const { people, rows, reference } = useMemo(() => reviewSheet(overview), [overview])
   const changed = useMemo(() => differences(people, reference, rows, month), [people, reference, rows, month])
-  const counts = useMemo(() => staffing(rows, month, before, longLeaves), [rows, month, before, longLeaves])
+  const counts = useMemo(() => staffing(rows, { month, before, longLeaves, wholeLeaveDays }), [rows, month, before, longLeaves, wholeLeaveDays])
   const duties = useMemo(() => hasDuty(shifts, rows.values()) ? dutyCounts(rows, { month, longLeaves, leaveDays }) : undefined,
     [shifts, rows, month, longLeaves, leaveDays])
   const issues = useMemo(() => dutyIssues(people, rows, { before, leaveDays, shifts }), [people, rows, before, leaveDays, shifts])
@@ -114,7 +114,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     setExporting(true)
     setFailure("")
     try {
-      await downloadSheet({ sheet: { unit, month, shifts, longLeaves }, rows, reference, calendar, counts, duties, short: nothing, offGaps: nothing,
+      await downloadSheet({ sheet: { unit, month, shifts, longLeaves, wholeLeaveDays }, rows, reference, calendar, counts, duties, short: nothing, offGaps: nothing,
         at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
         notes: [statusText, standing.force && forceText, sizeText, changedNote && `${changedNote.title}：${changedNote.detail}`, issues.reassign?.full, issues.check?.full]
           .filter((note) => typeof note === "string") })
@@ -149,7 +149,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       <div className={`${sheetStyles.scroller} ${styles.scroller}`} ref={scroller} role="region" aria-label={`${unit.name}全單位班表，可捲動`}
         onClick={(event: MouseEvent) => { const cell = cellOf(event.target); if (cell) read(cell) }} onKeyDown={gridKey}>
         <SheetGrid people={people} rows={rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves} problems={nothing}
-          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} short={nothing} offGaps={nothing}
+          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} wholeLeaveDays={wholeLeaveDays} short={nothing} offGaps={nothing}
           active={active} viewerId={viewerId} wide={wide} lead={returnable ? lead : undefined} readOnly />
       </div>
     </section>
@@ -159,19 +159,22 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     </section>}
     {reading && <DayDialog name={people.find((person) => person.employeeId === reading.employeeId)?.name ?? ""} date={reading.date}
       entry={rows.get(reading.employeeId)?.get(reading.date)} before={reference.get(reading.employeeId)?.get(reading.date)}
-      away={longLeaveOn(overview.longLeaves, reading.employeeId, reading.date)} shifts={shifts}
+      away={longLeaveOn(overview.longLeaves, reading.employeeId, reading.date)} onLeave={wholeLeaveOn(wholeLeaveDays, reading.employeeId, reading.date)}
+      shifts={shifts}
       notice={dutyNotices(reading.employeeId, rows.get(reading.employeeId)!, { before, leaveDays, shifts }).get(reading.date)?.text}
       finalFocus={() => cellNode(reading)} close={() => setReading(undefined)} />}
   </>
 }
 
 /** Someone's day: the shift with its times, 值班 and note, and what the day was where it changes. */
-function DayDialog({ name, date, entry, before, away, shifts, notice, close, finalFocus }: {
+function DayDialog({ name, date, entry, before, away, onLeave, shifts, notice, close, finalFocus }: {
   name: string
   date: string
   entry: RosterEntry | undefined
   before: RosterEntry | undefined
   away: LongLeave | undefined
+  /** Approved leave takes the whole shift. */
+  onLeave: boolean
   shifts: RosterShiftType[]
   notice: string | undefined
   close(): void
@@ -185,7 +188,7 @@ function DayDialog({ name, date, entry, before, away, shifts, notice, close, fin
         <DialogTitle className={styles.dayTitle}>{name} {rosterDateLabel(date)}</DialogTitle>
         <dl className={styles.facts}>
           {away && <div><dt>請假</dt><dd>{longLeaveLabel(away)}</dd></div>}
-          {(entry || !away) && <div><dt>班別</dt><dd><DayShift entry={entry} shifts={shifts} /></dd></div>}
+          {(entry || !away) && <div><dt>班別</dt><dd><DayShift entry={entry} shifts={shifts} onLeave={onLeave && !away} /></dd></div>}
           {!sameEntry(entry, before) && <div><dt>原班表</dt><dd><DayShift entry={before} shifts={shifts} />{duty(before)}
             {before?.note && <span className={styles.was}>{before.note}</span>}</dd></div>}
           {entry?.duty && <div><dt>值班</dt><dd>{duty(entry)}{notice && <span className={styles.notice}>
@@ -198,8 +201,9 @@ function DayDialog({ name, date, entry, before, away, shifts, notice, close, fin
   )
 }
 
-function DayShift({ entry, shifts }: { entry: RosterEntry | undefined; shifts: RosterShiftType[] }) {
+function DayShift({ entry, shifts, onLeave }: { entry: RosterEntry | undefined; shifts: RosterShiftType[]; onLeave?: boolean }) {
   if (!entry) return <span className={styles.was}>未排</span>
   return <span className={styles.day}><ShiftChip tone={entryTone(entry)}>{shiftBadge(entry, false)}</ShiftChip>
-    {entry.kind === "work" ? segmentRanges(entry.segments).map(rangeLabel).join("、") : rosterShiftFor(entry, shifts)?.name ?? entry.code}</span>
+    {entry.kind === "work" ? segmentRanges(entry.segments).map(rangeLabel).join("、") : rosterShiftFor(entry, shifts)?.name ?? entry.code}
+    {onLeave && entry.kind === "work" && <ShiftChip tone="away">{leaveDayLabel}</ShiftChip>}</span>
 }

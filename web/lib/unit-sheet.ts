@@ -1,7 +1,7 @@
 import { onDuty } from "./auto-roster"
 import { dutyNotice, dutyOf, withDuty } from "./duty"
 import { taipeiStamp } from "./leave-request"
-import { longLeaveOn, type LongLeave } from "./long-leave"
+import { longLeaveOn, wholeLeaveOn, type LeaveDay, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus, HospitalRecipient } from "./roster-approval"
 import {
   concurrentStaffing, dayMinutes, dutyName, monthDates, offsetDate, presetSegments, rosterMonthHours, rosterShiftFor, segmentRanges,
@@ -65,6 +65,8 @@ export type UnitSheet = {
   /** Days in force that 請假 was asked for on; they stay until it is cancelled. */
   /** duty: the whole shift is on leave and the day has 值班, which a 代班人 takes over (covered) or nobody yet (open). */
   leaveDays: { employeeId: number; date: string; duty?: "covered" | "open" }[]
+  /** The shifts approved leave takes whole, from the last day of the month before; nobody is at work for them. */
+  wholeLeaveDays: LeaveDay[]
   longLeaves: LongLeave[] | null
   shifts: RosterShiftType[]
   plan: { revision: number; changes: SheetChange[]; updatedAt: string; updatedBy: string } | null
@@ -271,16 +273,25 @@ export const staffingSpans = [
   { label: "大夜", hours: "00–08", start: 0, end: 8 * 60 },
 ] as const
 
-/** The fewest people on at once within each span of each day. A break under three hours, as at noon, leaves nobody out. */
-export function staffing(rows: ReadonlyMap<number, SheetRow>, month: string, before: RosterDay[], longLeaves: LongLeave[] | null) {
-  const people = [...rows].map(([employeeId, row]) => {
-    const days = new Map<string, MinuteRange[]>()
-    for (const [date, entry] of row) {
-      if (entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, employeeId, date)) days.set(date, onDuty(segmentRanges(entry.segments)))
+type AtWork = Pick<UnitSheet, "before" | "longLeaves" | "wholeLeaveDays">
+/** The hours of each day a person is at work, the last day of the month before included; 長假 and shifts wholly on leave have none. */
+export function workedRanges({ before, longLeaves, wholeLeaveDays }: AtWork, employeeId: number, row: SheetRow) {
+  const days = new Map<string, MinuteRange[]>()
+  const add = (date: string, entry: RosterEntry) => {
+    if (entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, employeeId, date) && !wholeLeaveOn(wholeLeaveDays, employeeId, date)) {
+      days.set(date, segmentRanges(entry.segments))
     }
-    for (const day of before) if (day.employeeId === employeeId) days.set(day.date, onDuty(segmentRanges(day.segments)))
-    return days
-  })
+  }
+  for (const day of before) if (day.employeeId === employeeId) add(day.date, day)
+  for (const [date, entry] of row) add(date, entry)
+  return days
+}
+
+/** The fewest people on at once within each span of each day. A break under three hours, as at noon, leaves nobody out. */
+export function staffing(rows: ReadonlyMap<number, SheetRow>, sheet: Pick<UnitSheet, "month"> & AtWork) {
+  const { month } = sheet
+  const people = [...rows].map(([employeeId, row]) =>
+    new Map([...workedRanges(sheet, employeeId, row)].map(([date, ranges]) => [date, onDuty(ranges)])))
   const within = (days: ReadonlyMap<string, MinuteRange[]>, date: string, start: number, end: number) => [
     ...days.get(date) ?? [],
     ...(days.get(offsetDate(date, -1)) ?? []).map((part) => ({ start: part.start - dayMinutes, end: part.end - dayMinutes })),

@@ -793,3 +793,15 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_leave_lists.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁會忽略新增的欄位，不受影響。
 
 回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-and-swap-lists.sql`，還原五個函式並刪除 journal 列。
+
+## 全單位排班的每日人數
+
+`20270108090000_leave_out_of_sheet_staffing` migration 新增一個函式、調整三個函式。不新增資料表、欄位、索引或限制條件，除 journal 列外不寫入資料。規則見[開發規範的全單位排班](../docs/development-requirements.md#全單位排班)。
+
+- `hr.whole_leave_days(員工編號陣列, 起日, 迄日)`：新增，列出整班都在已核准請假內的人員與日期，不含長假與假別。只有 `hr` 可以執行。
+- `hr.roster_unit_sheet`、`hr.roster_review_month`：多回傳 `wholeLeaveDays`，範圍為前一月最後一天到該月月底，供全單位排班、自動排班與主管簽核的月表使用。
+- `hr.roster_unit_view`：改用新函式，回傳內容不變。
+
+資料庫測試在 `database/tests/test_sheet_leave_days.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；網頁需要 `wholeLeaveDays`，不能先於資料庫上線。
+
+回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-sheet-leave-days.sql`，還原三個函式，刪除新函式與 journal 列。

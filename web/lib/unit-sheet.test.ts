@@ -27,7 +27,7 @@ const person = (employeeId: number, more: Partial<SheetPerson> = {}): SheetPerso
 })
 const sheet = (more: Partial<UnitSheet> = {}): UnitSheet => ({
   unit: { id: 1, name: "合成單位" } as UnitSheet["unit"], month, baseKey: "b", people: [person(1), person(2)],
-  days: [day(1, "01", D), day(1, "02", R), day(2, "01", A)], previous: [], before: [], leaveDays: [], longLeaves: null, shifts, plan: null,
+  days: [day(1, "01", D), day(1, "02", R), day(2, "01", A)], previous: [], before: [], leaveDays: [], wholeLeaveDays: [], longLeaves: null, shifts, plan: null,
   version: null, effective: false, route: [],
   stage: { replaces: false, hospitalSender: false, needsHospitalAction: false, routeReason: null }, ...more,
 })
@@ -129,14 +129,26 @@ test("特休 and 補休 take a day only while one is left, 特休 only once it i
 
 test("staffing is the fewest people on at once, with the night shift that began the day before", () => {
   const rows = sheetRows([day(1, "01", D), day(2, "01", A), day(1, "02", N)])
-  const [daytime, , night] = staffing(rows, month, [], null)
+  const [daytime, , night] = staffing(rows, sheet())
   assert.deepEqual(daytime.slice(0, 2), [2, 0])
   assert.deepEqual(night.slice(0, 3), [0, 0, 1])
   // The hour off at noon leaves the day shift as it is; a break of three hours does not.
-  assert.equal(staffing(sheetRows([day(1, "03", A)]), month, [], null)[0][2], 1)
-  assert.equal(staffing(sheetRows([day(1, "03", shift(9, "S", "work", [480, 720], [900, 1200]))]), month, [], null)[0][2], 0)
+  assert.equal(staffing(sheetRows([day(1, "03", A)]), sheet())[0][2], 1)
+  assert.equal(staffing(sheetRows([day(1, "03", shift(9, "S", "work", [480, 720], [900, 1200]))]), sheet())[0][2], 0)
   const before = [{ ...day(1, "01", N), date: "2027-02-28" }]
-  assert.equal(staffing(rows, month, before, null)[2][0], 1)
+  assert.equal(staffing(rows, sheet({ before }))[2][0], 1)
+})
+
+test("leave of a whole shift staffs nothing, the night before the month included", () => {
+  const rows = sheetRows([day(1, "01", D), day(2, "01", A), day(1, "02", N), day(2, "02", D), day(1, "04", R)])
+  const before = [{ ...day(1, "01", N), date: "2027-02-28" }, { ...day(2, "01", N), date: "2027-02-28" }]
+  const wholeLeaveDays = [{ employeeId: 1, date: "2027-02-28" }, { employeeId: 1, date: `${month}-01` }, { employeeId: 1, date: `${month}-02` }]
+  const [daytime, , night] = staffing(rows, sheet({ before, wholeLeaveDays }))
+  assert.deepEqual(daytime.slice(0, 2), [1, 1])
+  assert.deepEqual(night.slice(0, 3), [1, 0, 0])
+  assert.deepEqual(staffing(rows, sheet({ before }))[2].slice(0, 3), [2, 0, 1])
+  // The hours planned stay as they are.
+  assert.equal(personTotals(person(1), rows.get(1)!, month, null).workMinutes, 960)
 })
 
 test("blank days leave 長假 out and read as runs", () => {
@@ -198,7 +210,7 @@ test("匯出 Excel holds what the screen shows, changes not saved included", () 
   const rows = new Map([[1, new Map(reference.get(1)).set(`${month}-02`, shiftEntry(AL))],
     [2, new Map(reference.get(2)).set(`${month}-01`, adjusted).set(`${month}-03`, shiftEntry(CL))]])
   const { data, options } = sheetExport({ sheet: base, people: [{ person: people[0], badge: "退回" }, { person: people[1] }], rows, reference,
-    calendar: { daysOff: 9, holidays: [{ date: `${month}-01`, title: "補假" }] }, counts: staffing(rows, month, [], null),
+    calendar: { daysOff: 9, holidays: [{ date: `${month}-01`, title: "補假" }] }, counts: staffing(rows, base),
     short: new Map([[`0/${month}-02`, "缺 1 人"]]), offGaps: new Map([[1, -2]]), notes: ["已生效的班表", "2 人・未排 58 格"], at: "2027-03-01T09:30" })
   type Styled = { value?: unknown; backgroundColor?: string; borderStyle?: string } | null
   const at = (row: number, column: number) => (data[row] as Styled[])[column]
@@ -220,6 +232,18 @@ test("匯出 Excel holds what the screen shows, changes not saved included", () 
   assert.ok(data.every((row) => !row?.length || (row as Styled[]).length === 36 || (row as Styled[]).length === 32))
   assert.equal(options.columns?.length, 36)
   assert.equal(sheetFileName({ unit: { id: 1, name: "3A/3B 病房" } as UnitSheet["unit"], month }), "全單位班表_3A_3B 病房_202703.xlsx")
+})
+
+test("匯出 Excel marks leave of a whole shift under the shift", () => {
+  const people = [person(1), person(2)]
+  const base = sheet({ people, wholeLeaveDays: [{ employeeId: 1, date: `${month}-01` }, { employeeId: 1, date: `${month}-02` }] })
+  const rows = sheetRows(base.days)
+  const { data } = sheetExport({ sheet: base, people: people.map((item) => ({ person: item })), rows, reference: rows, calendar: null,
+    counts: staffing(rows, base), short: new Map(), offGaps: new Map(), notes: [], at: "2027-03-01T09:30" })
+  const row = (index: number) => data[index] as ({ value?: unknown; height?: number } | null)[]
+  assert.deepEqual(row(4).slice(1, 3).map((cell) => cell?.value), ["D\n休", "休"])
+  assert.deepEqual([row(4)[0]?.height, row(5)[0]?.height, row(5)[1]?.value], [34, 22, "A"])
+  assert.equal(row(6)[1]?.value, 1)
 })
 
 test("the unit's own order puts newcomers last", () => {

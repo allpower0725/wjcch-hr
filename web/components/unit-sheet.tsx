@@ -257,7 +257,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     return new Map(sheet.people.map(({ employeeId: id }) => [id, force.get(id) ?? work.base.get(id)!]))
   }, [sheet, work.base])
   const changed = useMemo(() => differences(people, reference, work.rows, month), [people, reference, work.rows, month])
-  const counts = useMemo(() => staffing(work.rows, month, sheet.before, longLeaves), [work.rows, month, sheet, longLeaves])
+  const counts = useMemo(() => staffing(work.rows, sheet), [work.rows, sheet])
   const duties = useMemo(() => hasDuty(shifts, work.rows.values()) ? dutyCounts(work.rows, sheet) : undefined, [shifts, work.rows, sheet])
   const { reassign: toReassign, check: toCheck } = useMemo(() => dutyIssues(people, work.rows, sheet), [people, work.rows, sheet])
   const problems = useMemo(() => {
@@ -806,7 +806,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} short={shortDays} offGaps={offGaps} active={active} viewerId={viewerId} wide={wide} lead={handle} />
+          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} wholeLeaveDays={sheet.wholeLeaveDays} short={shortDays} offGaps={offGaps} active={active} viewerId={viewerId} wide={wide} lead={handle} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />

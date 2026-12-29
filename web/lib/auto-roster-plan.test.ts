@@ -23,7 +23,7 @@ const person = (employeeId: number): SheetPerson => ({ employeeId, employeeNo: `
   status: "submitted", annualLeave: {}, compLeave: {} })
 const sheet = (more: Partial<UnitSheet> = {}): UnitSheet => ({
   unit: { id: 1, name: "合成單位" } as UnitSheet["unit"], month, baseKey: "b", people: [person(1), person(2), person(3)],
-  days: [day(1, date(2), RQ), day(2, date(3), D)], previous: [], before: [day(2, "2027-02-28", N)], leaveDays: [], longLeaves: null, shifts, plan: null,
+  days: [day(1, date(2), RQ), day(2, date(3), D)], previous: [], before: [day(2, "2027-02-28", N)], leaveDays: [], wholeLeaveDays: [], longLeaves: null, shifts, plan: null,
   version: null, effective: false, route: [],
   stage: { replaces: false, hospitalSender: false, needsHospitalAction: false, routeReason: null }, ...more,
 })
@@ -101,6 +101,15 @@ test("nobody is planned on 長假, and a shift left there staffs nothing", () =>
   assert.equal(input.people[1].open[0], date(21))
   assert.ok(sheetShortages(away, openSheet(away).rows, setting, none).some((item) => item.date === date(3)))
   assert.ok(!sheetShortages(sheet(), openSheet(sheet()).rows, setting, none).some((item) => item.date === date(3)))
+})
+
+test("leave of a whole shift staffs nothing either, and the day is not filled", () => {
+  const away = sheet({ wholeLeaveDays: [{ employeeId: 2, date: "2027-02-28" }, { employeeId: 2, date: date(3) }] })
+  const { input } = autoInput({ sheet: away, read: read(), setting, holidays: none, changes: [], daysOff: {} })
+  const { row, open } = input.people[1]
+  assert.deepEqual([row.get("2027-02-28")?.ranges, row.get(date(3))], [[], { employeeId: 2, date: date(3), code: "D", ranges: [] }])
+  assert.equal(open.includes(date(3)), false)
+  assert.ok(sheetShortages(away, openSheet(away).rows, setting, none).some((item) => item.date === date(3)))
 })
 
 test("days off too few or too many are told for those whose days are filled", () => {

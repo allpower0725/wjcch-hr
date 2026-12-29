@@ -1,6 +1,6 @@
 import type { Cell, Row, SheetData, SheetOptions } from "write-excel-file/browser"
 import { dutyBadge } from "./duty"
-import { longLeaveOn } from "./long-leave"
+import { longLeaveOn, wholeLeaveOn } from "./long-leave"
 import {
   dateWeekday, dutyName, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges, weekdayName,
 } from "./roster-calendar"
@@ -12,7 +12,7 @@ import {
 
 /** 全單位排班 as it stands on the screen, changes not saved included. */
 export type SheetExport = {
-  sheet: Pick<UnitSheet, "unit" | "month" | "shifts" | "longLeaves">
+  sheet: Pick<UnitSheet, "unit" | "month" | "shifts" | "longLeaves" | "wholeLeaveDays">
   /** In the order on the screen, each with what the badge beside the name says. */
   people: { person: SheetPerson; badge?: string }[]
   rows: ReadonlyMap<number, SheetRow>
@@ -59,7 +59,7 @@ export const sheetFileName = ({ unit, month }: Pick<UnitSheet, "unit" | "month">
 
 /** One sheet: the month with its totals and staffing, then the shifts' times and the days with times or a note of their own. */
 export function sheetExport({ sheet, people, rows, reference, calendar, counts, duties, short, offGaps, notes, at }: SheetExport) {
-  const { unit, month, shifts, longLeaves } = sheet
+  const { unit, month, shifts, longLeaves, wholeLeaveDays } = sheet
   const dates = monthDates(month)
   const span = dates.length + (duties ? 6 : 5)
   const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
@@ -70,13 +70,22 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
   const names = people.map(({ person, badge }) => `${person.name}${badge ? `（${badge}）` : ""}`)
   const rowOf = (person: SheetPerson): SheetRow => rows.get(person.employeeId) ?? new Map()
 
+  // One cell holds one colour, so 休 for leave of the whole shift and 值班 are lines of their own under the shift's.
+  const linesOf = (person: SheetPerson, date: string) => {
+    const entry = rowOf(person).get(date)
+    if (!entry) return []
+    const onLeave = entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, person.employeeId, date) &&
+      wholeLeaveOn(wholeLeaveDays, person.employeeId, date)
+    return [shiftBadge(entry, false), ...onLeave ? ["休"] : [], ...entry.duty ? [dutyBadge(dutyName(entry.duty, shifts))] : []]
+  }
+  const rowHeight = (person: SheetPerson) => 10 + 12 * Math.max(1, ...dates.map((date) => linesOf(person, date).length))
   const cells = (person: SheetPerson) => dates.map((date): Cell => {
     const entry = rowOf(person).get(date)
+    const lines = linesOf(person, date)
     const away = !entry && longLeaveOn(longLeaves ?? undefined, person.employeeId, date)
     const tone = entry ? toneOf(entry) : away ? tones.away : undefined
     return {
-      // One cell holds one colour, so 值班 is a second line under the shift's.
-      value: entry ? `${shiftBadge(entry, false)}${entry.duty ? `\n${dutyBadge(dutyName(entry.duty, shifts))}` : ""}` : away ? "假" : undefined, type: String, fontWeight: "bold", ...middle, ...entry?.duty && { wrap: true },
+      value: entry ? lines.join("\n") : away ? "假" : undefined, type: String, fontWeight: "bold", ...middle, ...lines.length > 1 && { wrap: true },
       backgroundColor: dayFill(date, "#FDF1EC", "#EFF6FD"), ...tone && Object.fromEntries(Object.entries(tone).filter(([, color]) => color)),
       ...!sameEntry(entry, reference.get(person.employeeId)?.get(date)) && changedLine,
     }
@@ -113,7 +122,7 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
         backgroundColor: dayFill(date, "#F9DCD0", "#DFECFA", "#F0F6FD"), ...heading })),
       ...["休假\n天", "工時\n小時", ...duties ? ["值班\n次"] : [], "特休\n小時", "補休\n小時"].map((value): Cell => ({ value, type: String, backgroundColor: "#E0EDFC", ...heading }))],
     ...people.map(({ person }, index): Row => [
-      { value: names[index], type: String, height: [...rowOf(person).values()].some((entry) => entry.duty) ? 34 : 22, fontWeight: "bold", alignVertical: "center", ...line }, ...cells(person), ...totals(person)]),
+      { value: names[index], type: String, height: rowHeight(person), fontWeight: "bold", alignVertical: "center", ...line }, ...cells(person), ...totals(person)]),
     ...staffingSpans.map(({ label, hours }, index): Row => [
       { value: `${label} ${hours}`, type: String, backgroundColor: "#F0F6FD", fontWeight: "bold", ...line },
       ...counts[index].map((value, day): Cell => ({ value, type: Number, backgroundColor: "#F0F6FD", fontWeight: "bold", ...middle,

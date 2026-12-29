@@ -29,7 +29,7 @@ const person = (employeeId: number): SheetPerson => ({ employeeId, employeeNo: `
   status: "submitted", annualLeave: { set: true, openMinutes: 960 }, compLeave: { openMinutes: 480 } })
 const sheet = (more: Partial<UnitSheet> = {}): UnitSheet => ({
   unit: { id: 1, name: "合成單位" } as UnitSheet["unit"], month, baseKey: "b", people: [person(1), person(2)],
-  days: [day(1, "01", B, true), day(1, "02", R), day(2, "01", A)], previous: [], before: [], leaveDays: [], longLeaves: null, shifts, plan: null,
+  days: [day(1, "01", B, true), day(1, "02", R), day(2, "01", A)], previous: [], before: [], leaveDays: [], wholeLeaveDays: [], longLeaves: null, shifts, plan: null,
   version: null, effective: false, route: [],
   stage: { replaces: false, hospitalSender: false, needsHospitalAction: false, routeReason: null }, ...more,
 })

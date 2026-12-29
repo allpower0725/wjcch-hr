@@ -4,12 +4,13 @@ import {
 } from "./auto-roster"
 import type { AutoPreferences } from "./auto-roster-model"
 import { monthStats } from "./hospital-calendar"
-import { longLeaveOn } from "./long-leave"
-import { monthDates, offsetDate, segmentRanges, type MinuteRange } from "./roster-calendar"
+import { longLeaveOn, wholeLeaveOn } from "./long-leave"
+import { monthDates, offsetDate, segmentRanges } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "./roster-draft"
 import {
-  editedRow, fromChanges, parseSheetChanges, sameEntry, sheetRows, shiftEntry, type SheetChange, type SheetEdits, type SheetRow, type UnitSheet,
+  editedRow, fromChanges, parseSheetChanges, sameEntry, sheetRows, shiftEntry, workedRanges, type SheetChange, type SheetEdits, type SheetRow,
+  type UnitSheet,
 } from "./unit-sheet"
 import { cellKey, type FilledCells, type SheetCell } from "./unit-sheet-state"
 
@@ -128,10 +129,13 @@ export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: 
     const past: Record<string, number> = {}
     for (const day of own) if (day.ranges.length) past[day.code] = (past[day.code] ?? 0) + 1
     const row = new Map(own.filter((day) => day.date >= recent).map((day) => [day.date, day]))
-    for (const { date, ...entry } of sheet.before) if (entry.employeeId === employeeId) row.set(date, dayOf(employeeId, date, entry))
+    // 長假 and leave of the whole shift take the person off the shift that stays on their roster.
+    const set = (date: string, entry: RosterEntry) => row.set(date,
+      longLeaveOn(sheet.longLeaves ?? undefined, employeeId, date) || wholeLeaveOn(sheet.wholeLeaveDays, employeeId, date)
+        ? { employeeId, date, code: entry.code, ranges: [] } : dayOf(employeeId, date, entry))
+    for (const day of sheet.before) if (day.employeeId === employeeId) set(day.date, day)
     for (const [date, entry] of rows.get(employeeId)!) {
-      // 長假 takes the person off the shift that stays on their roster.
-      row.set(date, longLeaveOn(sheet.longLeaves ?? undefined, employeeId, date) ? { employeeId, date, code: entry.code, ranges: [] } : dayOf(employeeId, date, entry))
+      set(date, entry)
       kept.push({ employeeId, date, code: entry.code })
     }
     return { employeeId, daysOff: daysOff[employeeId] ?? 0, row, open: blanks.get(employeeId) ?? [], past }
@@ -140,16 +144,9 @@ export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: 
 }
 
 /** What is short on the sheet as it stands now. */
-export function sheetShortages(sheet: Pick<UnitSheet, "month" | "before" | "longLeaves">, rows: ReadonlyMap<number, SheetRow>,
+export function sheetShortages(sheet: Pick<UnitSheet, "month" | "before" | "longLeaves" | "wholeLeaveDays">, rows: ReadonlyMap<number, SheetRow>,
   setting: Pick<AutoSetting, "spans">, holidays: ReadonlySet<string>): AutoShortage[] {
-  return shortages([...rows].map(([id, row]) => {
-    const days = new Map<string, MinuteRange[]>()
-    for (const { employeeId, date, ...entry } of sheet.before) if (employeeId === id && entry.kind === "work") days.set(date, segmentRanges(entry.segments))
-    for (const [date, entry] of row) {
-      if (entry.kind === "work" && !longLeaveOn(sheet.longLeaves ?? undefined, id, date)) days.set(date, segmentRanges(entry.segments))
-    }
-    return days
-  }), setting, sheet.month, holidays)
+  return shortages([...rows].map(([id, row]) => workedRanges(sheet, id, row)), setting, sheet.month, holidays)
 }
 
 /** The days off a row holds, 特休 and other leave aside. */
