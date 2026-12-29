@@ -9,6 +9,7 @@ import {
 } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
 import type { RosterUnit } from "./roster-db"
+import type { SheetRules } from "./roster-reminders"
 import { rosterCodePattern, rosterNoteLimit, validRosterDate, type RosterDay, type RosterEntry, type RosterShiftType } from "./roster-draft"
 
 /** 全單位排班: one unit's month as the person who sends it arranges it, people down and dates across. */
@@ -80,6 +81,8 @@ export type UnitSheet = {
     routeReason: string | null
   }
   route: SheetStep[]
+  /** What the reminders hold the month against; none for a month that is over. */
+  rules?: SheetRules
 }
 /** 全院行事曆's month beside the sheet: the days off it has and its holidays; nothing when it cannot be read. */
 export type SheetCalendar = { daysOff: number; holidays: { date: string; title: string }[] }

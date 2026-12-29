@@ -1,17 +1,19 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useMemo, useRef, useState, type FormEvent } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog"
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { ArrowRight, Send, X } from "lucide-react"
 import { shortRosterDate, weekdayName } from "../lib/roster-calendar"
+import { sheetReminders, type SheetRules } from "../lib/roster-reminders"
 import { rosterMonthLabel, type ApprovalFailure, type ApprovalPost, type HospitalAction } from "../lib/roster-approval"
 import { taipeiStamp } from "../lib/leave-request"
 import { blankDates, dateRuns, type SheetDifference, type SheetProblem, type SheetRow, type UnitSheet } from "../lib/unit-sheet"
 import { HospitalActionField } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
+import { ReminderLines } from "./sheet-status"
 import buttons from "./action-button.module.css"
 import dialog from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
@@ -20,9 +22,11 @@ import styles from "./unit-sheet-send.module.css"
 const peopleShown = 4
 export type SendRequest = Omit<Extract<ApprovalPost, { action: "unitSend" }>, "action" | "unitId" | "month" | "baseKey" | "revision" | "changes">
 
-export function SheetSendDialog({ sheet, rows, changed, senderName, send, close, reload, finalFocus }: {
+export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderName, send, close, reload, finalFocus }: {
   sheet: UnitSheet
   rows: ReadonlyMap<number, SheetRow>
+  rules: SheetRules | undefined
+  holidays: ReadonlySet<string> | undefined
   changed: SheetDifference[]
   senderName: string | undefined
   /** Sends it; what comes back is why it was not. */
@@ -44,6 +48,8 @@ export function SheetSendDialog({ sheet, rows, changed, senderName, send, close,
   const blanks = sent.map((person) => ({ person, dates: blankDates(row(person.employeeId), person.employeeId, month, sheet.longLeaves) }))
     .filter((item) => item.dates.length)
   const blankDays = blanks.reduce((total, item) => total + item.dates.length, 0)
+  // Whoever is still blank is sent that way, so the blanks no longer count as days that can be filled.
+  const { list: reminders } = useMemo(() => sheetReminders({ sheet, people: sheet.people, rows, rules, holidays, settled: true }), [sheet, rows, rules, holidays])
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
 
   async function submit(event: FormEvent) {
@@ -90,6 +96,10 @@ export function SheetSendDialog({ sheet, rows, changed, senderName, send, close,
             </div>}
             {empty.length > 0 && <p className={styles.box} data-tone="notice">
               <strong>整月未排，這次不會送出：</strong>{empty.map((person) => person.name).join("、")}</p>}
+            {reminders.length > 0 && <div className={styles.box} data-tone="notice">
+              <h3>送出前提醒</h3>
+              <ReminderLines list={reminders} />
+            </div>}
             {changed.length > 0 && <section>
               <h3>{sheet.previous.length ? "和生效中的班表不同" : "您改過的內容"}（{changed.length} 人 {changedDays} 天）</h3>
               <RosterChanges changes={changed} shifts={sheet.shifts} />

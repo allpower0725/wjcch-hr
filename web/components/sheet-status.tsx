@@ -4,6 +4,7 @@ import type { ComponentType, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { ChevronRight, CircleCheck, Clock, RotateCcw, TriangleAlert, Undo2, Users, WandSparkles, X } from "lucide-react"
+import type { Reminder } from "../lib/roster-reminders"
 import { forceText, type NoteGroup, type SheetStatus } from "../lib/unit-sheet"
 import buttons from "./action-button.module.css"
 import approval from "./roster-approval.module.css"
@@ -53,7 +54,7 @@ export function SheetStatusBar({ unit, size, status, title, detail, force, editi
 
 /** One thing to mind: red has to be dealt with or is a shortage, orange is to look at, green is well and blue only tells. With a list,
  * which is too long for the card, it opens a window that names them all; with onClick, detail says what the card does. */
-export function StatusNote({ tone, icon, title, detail, list, wide, onClick }: {
+export function StatusNote({ tone, icon, title, detail, list, wide, gathered, onClick }: {
   tone: "red" | "orange" | "green" | "blue"
   /** changed: the orange edge that changed days have. */
   icon: keyof typeof noteIcons | "changed"
@@ -62,22 +63,58 @@ export function StatusNote({ tone, icon, title, detail, list, wide, onClick }: {
   list?: NoteGroup[]
   /** Left out on a phone, where the state's card tells it. */
   wide?: boolean
+  /** Left out on a phone, where one card stands for them all. */
+  gathered?: boolean
   onClick?: () => void
 }) {
   const NoteIcon = icon === "changed" ? undefined : noteIcons[icon]
   const face = <><span className={styles.icon}>{NoteIcon ? <NoteIcon size={22} aria-hidden="true" /> : <i className={styles.edge} aria-hidden="true" />}</span>
-    <Words title={title}>{list ? <>{detail && `${detail}・`}<span className={styles.go}>查看清單<ChevronRight size={18} aria-hidden="true" /></span></>
+    <Words title={title}>{list ? <>{detail && `${detail}・`}<Go /></>
       : onClick ? <span className={styles.go}>{detail}<ChevronRight size={18} aria-hidden="true" /></span> : detail}</Words></>
   if (onClick) return <Button className={styles.card} data-tone={tone} onClick={onClick}>{face}</Button>
-  if (!list) return <div className={styles.card} data-tone={tone} data-wide={wide || undefined}>{face}</div>
+  if (!list) return <div className={styles.card} data-tone={tone} data-wide={wide || undefined} data-gathered={gathered || undefined}>{face}</div>
+  return <NoteWindow title={detail ? `${title}，${detail}` : title}
+    trigger={<DialogTrigger render={<Button />} className={styles.card} data-tone={tone} data-gathered={gathered || undefined}>{face}</DialogTrigger>}><NoteItems list={list} /></NoteWindow>
+}
+
+/** What the month is reminded of, a card each. A phone has one card for them all, or the days would be off the screen. */
+export function SheetReminders({ list }: { list: Reminder[] }) {
+  const several = list.length > 1
+  return <>
+    {list.map((item) => <StatusNote key={item.title} tone={item.tone} icon="alert" title={item.title} detail={item.detail} list={item.list} gathered={several} />)}
+    {several && <NoteWindow title={`${list.length} 項提醒`} trigger={<DialogTrigger render={<Button />} className={styles.card} data-tone={list[0].tone} data-narrow>
+      <span className={styles.icon}><TriangleAlert size={22} aria-hidden="true" /></span>
+      <Words title={`${list.length} 項提醒`}>{[...new Set(list.map((item) => item.about))].join("、")}・<Go /></Words></DialogTrigger>}>
+      {list.map((item) => <section key={item.title} className={styles.part}>
+        <h3 data-tone={item.tone}>{item.title}{item.list && `，${item.detail}`}</h3>
+        {item.list ? <NoteItems list={item.list} /> : <p>{item.detail}</p>}
+      </section>)}
+    </NoteWindow>}
+  </>
+}
+
+/** The same in a line each, where the roster is about to be sent. */
+export function ReminderLines({ list }: { list: Reminder[] }) {
+  return <ul>{list.map((item) => <li key={item.title}><strong>{item.title}</strong>
+    {item.list ? <NoteWindow title={`${item.title}，${item.detail}`} trigger={<DialogTrigger render={<Button />} type="button" className={styles.more}
+      aria-label={`${item.title}，${item.detail}，查看清單`}>{item.detail}・<Go /></DialogTrigger>}><NoteItems list={item.list} /></NoteWindow>
+      : <span>{item.detail}</span>}</li>)}</ul>
+}
+
+const Go = () => <span className={styles.go}>查看清單<ChevronRight size={18} aria-hidden="true" /></span>
+
+const NoteItems = ({ list }: { list: NoteGroup[] }) => <dl className={styles.list}>{list.map(([name, items]) => <div key={name}>
+  <dt>{name}</dt><dd>{items.map((item, index) => <span key={index}>{item}</span>)}</dd></div>)}</dl>
+
+/** A window that names what a card only counts. */
+function NoteWindow({ title, trigger, children }: { title: string; trigger: ReactNode; children: ReactNode }) {
   return (
     <Dialog presentation="auto">
-      <DialogTrigger render={<Button />} className={styles.card} data-tone={tone}>{face}</DialogTrigger>
+      {trigger}
       {/* The sheet behind it takes no keys, such as Ctrl+Z, while the list is read. */}
       <DialogContent className={approval.dialog} initialFocus="content" onKeyDown={(event) => event.stopPropagation()}>
-        <DialogTitle className={styles.listTitle}>{title}{detail && `，${detail}`}</DialogTitle>
-        <dl className={styles.list}>{list.map(([name, items]) => <div key={name}>
-          <dt>{name}</dt><dd>{items.map((item, index) => <span key={index}>{item}</span>)}</dd></div>)}</dl>
+        <DialogTitle className={styles.listTitle}>{title}</DialogTitle>
+        {children}
         <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral"><X size={17} aria-hidden="true" /><span>關閉</span></DialogClose>
       </DialogContent>
     </Dialog>

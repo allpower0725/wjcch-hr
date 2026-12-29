@@ -176,6 +176,7 @@ export type ReviewMonth = {
   /** Only 值班 on shifts wholly on leave. */
   leaveDays: UnitSheet["leaveDays"]
   wholeLeaveDays: UnitSheet["wholeLeaveDays"]
+  rules?: UnitSheet["rules"]
   /** The days a unit's case changes in the roster in force. */
   changes?: { employeeId: number; date: string; before: RosterDay | null; after: RosterDay | null }[]
 }

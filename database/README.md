@@ -806,6 +806,17 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-sheet-leave-days.sql`，還原三個函式，刪除新函式與 journal 列。
 
+## 全單位排班的提醒標準
+
+`20270110090000_tell_what_a_month_lacks` migration 新增一個唯讀函式、調整兩個函式。不新增資料表、欄位、索引或限制條件，除 journal 列外不寫入資料。須在 `20270109090000` 之後套用。規則見[開發規範的全單位排班](../docs/development-requirements.md#全單位排班)。
+
+- `hr.roster_sheet_rules(單位, 月份, 員工編號陣列)`：新增，回傳單位的自動排班設定、到職與離職日、該月最近一次自動排班的每人休假天數、上個月月底的連續上班天數；單位沒有設定時另回傳近 6 個月上班日的起迄時間。只有 `hr` 可以執行。
+- `hr.roster_unit_sheet`、`hr.roster_review_month`：本月與之後的月份多回傳 `rules`，已過去的月份為 null。
+
+網頁伺服器把 `rules` 換算成提醒標準後才傳給瀏覽器。資料庫測試在 `database/tests/test_sheet_rules.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁。舊網頁可以使用新函式；沒有 `rules` 時新網頁只顯示值班提醒。
+
+回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-sheet-rules.sql`，還原兩個函式，刪除新函式與 journal 列。
+
 ## 全單位排班送出前核對進度
 
 `20270109090000_keep_saved_sheet_changes_on_send` migration 只調整 `hr.roster_approval_request`。不新增資料表、欄位、索引或限制條件，權限不變，除 journal 列外不寫入資料。

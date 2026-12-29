@@ -4,6 +4,7 @@ import { lineTestMode } from "../../../../lib/line-test-db"
 import { rosterApproval } from "../../../../lib/roster-approval-db"
 import { canUseRosterDrafts } from "../../../../lib/roster-db"
 import { validRosterMonth } from "../../../../lib/roster-draft"
+import { withRules, type WithRead } from "../../../../lib/roster-reminders"
 import type { UnitSheet } from "../../../../lib/unit-sheet"
 
 /** One unit's month for 全單位排班; the database allows only whoever sends that unit's roster. */
@@ -17,11 +18,11 @@ export async function GET(request: NextRequest) {
   }
   try {
     const [sheet, calendar] = await Promise.all([
-      rosterApproval<UnitSheet>(mode, { action: "unitSheet", unitId: Number(unit), month }),
+      rosterApproval<WithRead<UnitSheet>>(mode, { action: "unitSheet", unitId: Number(unit), month }),
       readSheetCalendar(mode, month),
     ])
     if ("error" in sheet) return NextResponse.json({ error: sheet.error }, { status: sheet.status })
-    return NextResponse.json({ sheet, calendar }, { headers: { "Cache-Control": "no-store" } })
+    return NextResponse.json({ sheet: withRules(sheet, month, calendar), calendar }, { headers: { "Cache-Control": "no-store" } })
   } catch {
     return NextResponse.json({ error: "暫時無法讀取全單位班表，請稍後再試。" }, { status: 503 })
   }

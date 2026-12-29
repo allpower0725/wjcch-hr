@@ -60,13 +60,15 @@ const issueId = "auto-roster-issue"
 const failed = "暫時無法使用自動排班，請稍後再試。"
 
 /** 自動排班: how many days off each person has this month, and what the unit needs; it fills the blanks of the sheet, which is not saved by it. */
-export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff, apply, close, reload, finalFocus }: {
+export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff, changeSetting, apply, close, reload, finalFocus }: {
   work: SheetWork
   people: SheetPerson[]
   identity: string
   /** The days off changed for some of them, kept while the sheet is open. */
   daysOff: ReadonlyMap<number, number>
   changeDaysOff(employeeId: number, days: number): void
+  /** The unit's setting was saved. */
+  changeSetting(setting: AutoSetting): void
   apply(result: AutoResult): void
   close(): void
   /** Reads the sheet again, keeping what was changed. */
@@ -150,6 +152,7 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
     const setting = toSetting(draft)
     void ask("save", { action: "setting", unitId: unit.id, month, revision: view.revision, setting }, (result) => {
       setView({ ...view, revision: (result as { revision: number }).revision, setting, suggested: false })
+      changeSetting(setting)
       setSaved(true)
       setTab("month")
     })

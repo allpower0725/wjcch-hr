@@ -10,8 +10,8 @@ import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
-import { shortageText, spanLabel, type AutoSetting } from "../lib/auto-roster"
-import { daysOffGaps, daysOffGapText, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
+import type { AutoSetting } from "../lib/auto-roster"
+import { daysOffGaps, daysOffGapText, filledCells, filledEntry } from "../lib/auto-roster-plan"
 import { dutyNeighbours, dutyNotice, dutyOf, dutyShifts } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
 import { warnBeforeLeaving } from "../lib/leave-warning"
@@ -20,9 +20,10 @@ import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
 import { dutyName, monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
 import type { RosterUnit } from "../lib/roster-db"
 import { validRosterMonth, type RosterDuty, type RosterEntry, type RosterShiftType } from "../lib/roster-draft"
+import { sheetReminders, type Reminder, type SheetRules } from "../lib/roster-reminders"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
+  blankDates, differences, dutyCounts, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { mergeSheet, openSheet, sheetReducer, stepCell, type OnScreen, type SheetCell, type SheetClash } from "../lib/unit-sheet-state"
@@ -34,7 +35,7 @@ import { SheetCellDialog } from "./unit-sheet-cell-dialog"
 import { SheetClashDialog } from "./unit-sheet-clash-dialog"
 import { badgeOf, CardFace, cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
-import { SheetStatusBar, StatusNote } from "./sheet-status"
+import { SheetReminders, SheetStatusBar, StatusNote } from "./sheet-status"
 import { useBackClose } from "./use-back-close"
 import { Notice, NoticeText } from "./notice"
 import { ConfirmHead } from "./message"
@@ -237,6 +238,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const [daysOff, setDaysOff] = useState<ReadonlyMap<number, number>>(new Map())
   /** The runs of 自動排班, each with the edits there were before it. */
   const [runs, setRuns] = useState<{ before: SheetEdits; count: number; setting: AutoSetting; holidays: ReadonlySet<string>; daysOff: AutoResult["daysOff"] }[]>([])
+  /** The unit's setting once it was changed here. */
+  const [setting, setSetting] = useState<AutoSetting>()
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [conflict, setConflict] = useState("")
@@ -269,7 +272,6 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changed = useMemo(() => differences(people, reference, work.rows, month), [people, reference, work.rows, month])
   const counts = useMemo(() => staffing(work.rows, sheet), [work.rows, sheet])
   const duties = useMemo(() => hasDuty(shifts, work.rows.values()) ? dutyCounts(work.rows, sheet) : undefined, [shifts, work.rows, sheet])
-  const { reassign: toReassign, check: toCheck } = useMemo(() => dutyIssues(people, work.rows, sheet), [people, work.rows, sheet])
   const problems = useMemo(() => {
     const kept = new Map<number, SheetProblem[]>()
     for (const problem of refused?.problems ?? []) {
@@ -280,17 +282,17 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   }, [refused, work.rows])
   // Taken back with 復原, a run has nothing left to tell.
   const ran = runs.filter((run) => work.past.some((step) => step.edits === run.before)).at(-1)
-  const short = useMemo(() => ran && sheetShortages(sheet, work.rows, ran.setting, ran.holidays), [ran, sheet, work.rows])
-  const shortDays = useMemo(() => {
-    const days = new Map<string, string>()
-    for (const item of short ?? []) staffingSpans.forEach((span, index) => {
-      if (item.start >= span.end || item.end <= span.start) return
-      const key = `${index}/${item.date}`
-      days.set(key, [days.get(key), shortageText(item)].filter(Boolean).join("、"))
-    })
-    return days
-  }, [short])
-  const offGaps = useMemo(() => ran ? daysOffGaps(work.rows, ran.setting, ran.daysOff) : new Map<number, number>(), [ran, work.rows])
+  const rules = useMemo((): SheetRules | undefined => {
+    const own = setting ?? ran?.setting
+    // A month that is over has no reminders but those of a run.
+    if (!sheet.rules && !ran || !own) return sheet.rules
+    return { worked: {}, ...sheet.rules, spans: own.spans, maxRun: own.maxRun, minRest: own.minRest, daysOff: ran?.daysOff ?? sheet.rules?.daysOff ?? {} }
+  }, [sheet, setting, ran])
+  const holidays = useMemo(() => calendar ? new Set(calendar.holidays.map((holiday) => holiday.date)) : ran?.holidays, [calendar, ran])
+  const found = useMemo(() => sheetReminders({ sheet, people, rows: work.rows, rules, holidays, filled: Boolean(ran) }), [sheet, people, work.rows, rules, holidays, ran])
+  // A run that gave someone more days off than asked for tells of that as well.
+  const extra = useMemo(() => new Map([...ran ? daysOffGaps(work.rows, ran.setting, ran.daysOff) : []].filter(([, gap]) => gap > 0)), [ran, work.rows])
+  const offGaps = useMemo(() => new Map([...found.offGaps, ...extra]), [found, extra])
   const blanks = people.reduce((total, person) =>
     total + blankDates(work.rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const cards = shifts.filter((shift) => shift.selectable)
@@ -301,17 +303,13 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
   // What the cards under the title say, which the Excel file repeats.
   const sizeText = `${people.length} 人・未排 ${blanks} 格`
-  const gapsNote = (label: string, fits: (gap: number) => boolean) => {
-    const found = people.flatMap((person): [string, string][] => {
-      const gap = offGaps.get(person.employeeId)
-      return gap && fits(gap) ? [[person.name, daysOffGapText(gap)]] : []
-    })
-    return noteList(noteGroups(found), `${label} ${found.length} 人`)
-  }
-  const ranNotes = ran && short && { count: `已自動排入 ${ran.count} 格`,
-    staff: noteList(noteGroups(short.map(({ date, missing, ...span }) => [shortRosterDate(date), `${spanLabel(span)} 少 ${missing} 人`])), `人力不足 ${short.length} 處`),
-    rest: gapsNote("休假不足", (gap) => gap < 0), extra: gapsNote("休假多出", (gap) => gap > 0) }
-  const staffed = { title: "人力足夠", detail: "各時段都達到需要人數" }
+  const extraNote = noteList(noteGroups(people.flatMap((person): [string, string][] => {
+    const gap = extra.get(person.employeeId)
+    return gap ? [[person.name, daysOffGapText(gap)]] : []
+  })), "休假多出", { total: `${extra.size} 人` })
+  const reminders: Reminder[] = [...found.list, ...extraNote ? [{ ...extraNote, tone: "orange", about: "休假" } as const] : []]
+  const ranText = ran && `已自動排入 ${ran.count} 格`
+  const staffed = ran && !found.short.size && { title: "人力足夠", detail: "各時段都達到需要人數" }
   const changedText = `橘框 ${changed.length} 人 ${changedDays} 天`
   const changedNote = changed.length > 0 && { title: sheet.previous.length ? "和生效中班表不同" : "您改過的格子",
     detail: `${changedText}，${version.status === "returned" || version.status === "taken" ? "重新" : ""}送出並核准後生效` }
@@ -446,6 +444,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       .map((cell) => [`${cell.employeeId}/${cell.date}`, cell]))
     popped.current = [...cells.values()]
     setRuns([...runs, { before: work.edits, count: filled.length, setting, holidays: new Set(holidays), daysOff }])
+    setSetting(setting)
     dispatch({ type: "fill", cells: [...cells.values()], filled: filledCells(filled), known })
     setArranging(false)
     setPicked(undefined)
@@ -721,10 +720,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (exporting) return
     setExporting(true)
     try {
-      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: shortDays, offGaps, at: taipeiStamp(new Date().toISOString()),
+      await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: found.short, offGaps, at: taipeiStamp(new Date().toISOString()),
         people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [version.title, version.force && forceText, version.detail, sizeText, ...ranNotes ? [ranNotes.count, ranNotes.staff?.full ?? staffed.title, ranNotes.rest?.full, ranNotes.extra?.full] : [], changedNote && `${changedNote.title}：${changedNote.detail}`,
-          toReassign?.full, toCheck?.full,
+        notes: [version.title, version.force && forceText, version.detail, sizeText, ranText, staffed && staffed.title, ...reminders.map((item) => item.full), changedNote && `${changedNote.title}：${changedNote.detail}`,
           unsaved > 0 && "含尚未儲存的變更"].filter((note) => typeof note === "string") })
     } catch {
       tell("暫時無法匯出全單位班表，請稍後再試。")
@@ -801,13 +799,10 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         edits={!ran && changedNote && !sheet.previous.length ? changedText : undefined}>
         {conflict && <div className={status.alert} role="alert"><StatusNote tone="red" icon="alert" title={conflict.split("，")[0]}
           detail="載入對方的修改，保留我的編輯" onClick={() => reload({ keep: work })} /></div>}
-        {toReassign && <StatusNote tone="red" icon="alert" {...toReassign} />}
-        {ranNotes && <StatusNote tone="blue" icon="filled" title={ranNotes.count}
+        <SheetReminders list={reminders} />
+        {ran && ranText && <StatusNote tone="blue" icon="filled" title={ranText}
           detail={!unsaved ? "已儲存" : work.past.at(-1)?.edits === ran.before ? "尚未儲存，可按「復原」取消" : "尚未儲存"} />}
-        {ranNotes && (ranNotes.staff ? <StatusNote tone="red" icon="alert" {...ranNotes.staff} /> : <StatusNote tone="green" icon="done" {...staffed} />)}
-        {ranNotes?.rest && <StatusNote tone="red" icon="alert" {...ranNotes.rest} />}
-        {ranNotes?.extra && <StatusNote tone="orange" icon="alert" {...ranNotes.extra} />}
-        {toCheck && <StatusNote tone="orange" icon="alert" {...toCheck} />}
+        {staffed && <StatusNote tone="green" icon="done" {...staffed} />}
         {!ran && changedNote && <StatusNote tone="orange" icon="changed" {...changedNote} wide={!sheet.previous.length} />}
       </SheetStatusBar>
       <div className={styles.tray}>
@@ -820,7 +815,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         onFocus={(event) => { const cell = cellOf(event.target); if (cell) setActive((now) => now?.employeeId === cell.employeeId && now.date === cell.date ? now : cell) }}
         onKeyDown={gridKey}>
         <SheetGrid people={people} rows={work.rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves}
-          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} wholeLeaveDays={sheet.wholeLeaveDays} short={shortDays} offGaps={offGaps} active={active} viewerId={viewerId} wide={wide} lead={handle} />
+          problems={problems} calendar={calendar} counts={counts} duties={duties} before={sheet.before} leaveDays={sheet.leaveDays} wholeLeaveDays={sheet.wholeLeaveDays} short={found.short} offGaps={offGaps} rules={rules} active={active} viewerId={viewerId} wide={wide} lead={handle} />
       </div>
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />
@@ -837,8 +832,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         }} />}
       {arranging && <SheetAutoDialog work={work} people={people} identity={identity} daysOff={daysOff}
         changeDaysOff={(id, days) => setDaysOff((before) => new Map(before).set(id, days))}
-        finalFocus={() => autoButton.current} apply={fill} close={() => setArranging(false)} reload={() => reload({ keep: work })} />}
-      {sending && <SheetSendDialog sheet={sheet} rows={work.rows} changed={changed} senderName={people.find((person) => person.employeeId === viewerId)?.name}
+        finalFocus={() => autoButton.current} apply={fill} changeSetting={setSetting} close={() => setArranging(false)} reload={() => reload({ keep: work })} />}
+      {sending && <SheetSendDialog sheet={sheet} rows={work.rows} rules={rules} holidays={holidays} changed={changed} senderName={people.find((person) => person.employeeId === viewerId)?.name}
         finalFocus={() => sendButton.current} send={send} close={() => setSending(false)} reload={() => reload({ keep: work })} />}
       {clashes.length > 0 && <SheetClashDialog sheet={sheet} clashes={clashes} finalFocus={() => cellNode(clashes[0])} choose={(side) => {
         setClashes([])

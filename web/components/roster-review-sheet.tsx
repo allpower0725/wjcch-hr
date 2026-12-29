@@ -10,17 +10,18 @@ import { leaveDayLabel, longLeaveLabel, longLeaveOn, wholeLeaveOn, type LongLeav
 import { rosterMonthLabel, type ReviewMonth } from "../lib/roster-approval"
 import { dutyName, monthDates, rangeLabel, rosterDateLabel, rosterShiftFor, segmentRanges } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
+import { sheetReminders, tightNotices } from "../lib/roster-reminders"
 import { reviewDetail, reviewSheet, reviewStatus, usedShifts } from "../lib/roster-review"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyIssues, dutyNotices, forceText, hasDuty, sameEntry, staffing, type SheetCalendar, type SheetPerson,
+  blankDates, differences, dutyCounts, dutyNotices, forceText, hasDuty, sameEntry, staffing, type SheetCalendar, type SheetPerson,
 } from "../lib/unit-sheet"
 import { stepCell, type SheetCell } from "../lib/unit-sheet-state"
 import { downloadSheet } from "../lib/unit-sheet-xlsx"
 import { Notice } from "./notice"
 import { ApprovalAction } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
-import { SheetStatusBar, StatusNote } from "./sheet-status"
+import { SheetReminders, SheetStatusBar, StatusNote } from "./sheet-status"
 import { entryTone, ShiftChip } from "./shift-chip"
 import { badgeOf, CardFace, SheetGrid } from "./unit-sheet-grid"
 import buttons from "./action-button.module.css"
@@ -45,14 +46,18 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
   /** Whose turn it is to approve. */
   waitingFor?: string
 }) {
-  const { unit, shifts, before, leaveDays, wholeLeaveDays } = overview
+  const { unit, shifts, before, leaveDays, wholeLeaveDays, rules } = overview
   const longLeaves = overview.longLeaves ?? null
   const { people, rows, reference } = useMemo(() => reviewSheet(overview), [overview])
   const changed = useMemo(() => differences(people, reference, rows, month), [people, reference, rows, month])
   const counts = useMemo(() => staffing(rows, { month, before, longLeaves, wholeLeaveDays }), [rows, month, before, longLeaves, wholeLeaveDays])
   const duties = useMemo(() => hasDuty(shifts, rows.values()) ? dutyCounts(rows, { month, longLeaves, leaveDays }) : undefined,
     [shifts, rows, month, longLeaves, leaveDays])
-  const issues = useMemo(() => dutyIssues(people, rows, { before, leaveDays, shifts }), [people, rows, before, leaveDays, shifts])
+  // A roster sent is taken as it is; one still being handed in can have its blank days filled.
+  const settled = overview.caseId !== null || overview.people.some((person) => person.status === "effective")
+  const found = useMemo(() => sheetReminders({ sheet: { month, before, leaveDays, wholeLeaveDays, longLeaves, shifts }, people, rows, rules, settled,
+    holidays: calendar ? new Set(calendar.holidays.map((holiday) => holiday.date)) : undefined }),
+  [month, before, leaveDays, wholeLeaveDays, longLeaves, shifts, people, rows, rules, settled, calendar])
   const used = useMemo(() => usedShifts(rows, shifts), [rows, shifts])
   const [active, setActive] = useState<SheetCell | undefined>(() =>
     people[0] && { employeeId: people[0].employeeId, date: today.startsWith(`${month}-`) ? today : `${month}-01` })
@@ -114,9 +119,9 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     setExporting(true)
     setFailure("")
     try {
-      await downloadSheet({ sheet: { unit, month, shifts, longLeaves, wholeLeaveDays }, rows, reference, calendar, counts, duties, short: nothing, offGaps: nothing,
+      await downloadSheet({ sheet: { unit, month, shifts, longLeaves, wholeLeaveDays }, rows, reference, calendar, counts, duties, short: found.short, offGaps: found.offGaps,
         at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [statusText, standing.force && forceText, sizeText, changedNote && `${changedNote.title}：${changedNote.detail}`, issues.reassign?.full, issues.check?.full]
+        notes: [statusText, standing.force && forceText, sizeText, changedNote && `${changedNote.title}：${changedNote.detail}`, ...found.list.map((item) => item.full)]
           .filter((note) => typeof note === "string") })
     } catch {
       setFailure("暫時無法匯出全單位班表，請稍後再試。")
@@ -130,8 +135,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       <h2 className="sr-only" id="review-sheet-title">{unit.name}全單位班表</h2>
       <SheetStatusBar unit={unit.name} size={sizeText} status={standing.status} title={standing.status === "live" ? "已生效的班表" : statusText}
         detail={standingDetail} force={standing.force}>
-        {issues.reassign && <StatusNote tone="red" icon="alert" {...issues.reassign} />}
-        {issues.check && <StatusNote tone="orange" icon="alert" {...issues.check} />}
+        <SheetReminders list={found.list} />
         {changedNote && <StatusNote tone="orange" icon="changed" {...changedNote} />}
       </SheetStatusBar>
       <div className={styles.bar}>
@@ -149,7 +153,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       <div className={`${sheetStyles.scroller} ${styles.scroller}`} ref={scroller} role="region" aria-label={`${unit.name}全單位班表，可捲動`}
         onClick={(event: MouseEvent) => { const cell = cellOf(event.target); if (cell) read(cell) }} onKeyDown={gridKey}>
         <SheetGrid people={people} rows={rows} reference={reference} month={month} shifts={shifts} longLeaves={longLeaves} problems={nothing}
-          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} wholeLeaveDays={wholeLeaveDays} short={nothing} offGaps={nothing}
+          calendar={calendar} counts={counts} duties={duties} before={before} leaveDays={leaveDays} wholeLeaveDays={wholeLeaveDays} short={found.short} offGaps={found.offGaps} rules={rules}
           active={active} viewerId={viewerId} wide={wide} lead={returnable ? lead : undefined} readOnly />
       </div>
     </section>
@@ -162,12 +166,13 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       away={longLeaveOn(overview.longLeaves, reading.employeeId, reading.date)} onLeave={wholeLeaveOn(wholeLeaveDays, reading.employeeId, reading.date)}
       shifts={shifts}
       notice={dutyNotices(reading.employeeId, rows.get(reading.employeeId)!, { before, leaveDays, shifts }).get(reading.date)?.text}
-      finalFocus={() => cellNode(reading)} close={() => setReading(undefined)} />}
+      close={rules && tightNotices(reading.employeeId, rows.get(reading.employeeId)!, { month, before, longLeaves, wholeLeaveDays }, rules, rules.worked[reading.employeeId]).get(reading.date)}
+      finalFocus={() => cellNode(reading)} dismiss={() => setReading(undefined)} />}
   </>
 }
 
 /** Someone's day: the shift with its times, 值班 and note, and what the day was where it changes. */
-function DayDialog({ name, date, entry, before, away, onLeave, shifts, notice, close, finalFocus }: {
+function DayDialog({ name, date, entry, before, away, onLeave, shifts, notice, close, dismiss, finalFocus }: {
   name: string
   date: string
   entry: RosterEntry | undefined
@@ -176,19 +181,23 @@ function DayDialog({ name, date, entry, before, away, onLeave, shifts, notice, c
   /** Approved leave takes the whole shift. */
   onLeave: boolean
   shifts: RosterShiftType[]
+  /** What to look at about the 值班. */
   notice: string | undefined
-  close(): void
+  /** Too many shifts in a row, or too close to the next. */
+  close: string | undefined
+  dismiss(): void
   finalFocus(): HTMLElement | null
 }) {
   const duty = (day: RosterEntry | undefined) => day?.duty && <span className={styles.day}>
     <ShiftChip tone="duty">{dutyBadge(dutyName(day.duty, shifts))}</ShiftChip>{dutyName(day.duty, shifts)}　{rangeLabel(day.duty)}</span>
   return (
-    <Dialog open presentation="auto" onOpenChange={(open) => { if (!open) close() }}>
+    <Dialog open presentation="auto" onOpenChange={(open) => { if (!open) dismiss() }}>
       <DialogContent className={approval.dialog} initialFocus="content" finalFocus={finalFocus}>
         <DialogTitle className={styles.dayTitle}>{name} {rosterDateLabel(date)}</DialogTitle>
         <dl className={styles.facts}>
           {away && <div><dt>請假</dt><dd>{longLeaveLabel(away)}</dd></div>}
-          {(entry || !away) && <div><dt>班別</dt><dd><DayShift entry={entry} shifts={shifts} onLeave={onLeave && !away} /></dd></div>}
+          {(entry || !away) && <div><dt>班別</dt><dd><DayShift entry={entry} shifts={shifts} onLeave={onLeave && !away} />{close && <span className={styles.notice}>
+            <TriangleAlert size={18} aria-hidden="true" />{close}</span>}</dd></div>}
           {!sameEntry(entry, before) && <div><dt>原班表</dt><dd><DayShift entry={before} shifts={shifts} />{duty(before)}
             {before?.note && <span className={styles.was}>{before.note}</span>}</dd></div>}
           {entry?.duty && <div><dt>值班</dt><dd>{duty(entry)}{notice && <span className={styles.notice}>

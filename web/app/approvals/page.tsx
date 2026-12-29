@@ -31,8 +31,10 @@ import {
 import { rosterApproval } from "../../lib/roster-approval-db"
 import { readUnitRosterProgress } from "../../lib/attention-items-db"
 import { offsetMonth } from "../../lib/roster-calendar"
+import { withRules, type WithRead } from "../../lib/roster-reminders"
 import { canUseRosterDrafts, isRosterMode, rosterSwitchView } from "../../lib/roster-db"
 import { taipeiDate, validRosterMonth } from "../../lib/roster-draft"
+import type { SheetCalendar } from "../../lib/unit-sheet"
 import { Notice } from "../../components/notice"
 import panel from "../../components/roster-workspace.module.css"
 import styles from "../../components/roster-approval.module.css"
@@ -94,10 +96,18 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const viewerNo = identitySwitch?.person.employeeNo ?? employeeNo
   const viewerIn = ({ people }: ReviewMonth) => people.find((person) => person.employeeNo === viewerNo)?.employeeId ?? 0
 
+  /** A unit's month with the days 全院行事曆 has for it. */
+  const readMonth = async (unitId: number, month: string, caseId?: string) => {
+    const [overview, calendar] = await Promise.all([
+      rosterApproval<WithRead<ReviewMonth>>(mode, { action: "reviewMonth", unitId, month, ...caseId && { caseId } }, employeeNo).catch(() => monthUnavailable),
+      readSheetCalendar(mode, month).catch(() => null),
+    ])
+    return { overview: "error" in overview ? overview : withRules(overview, month, calendar), calendar }
+  }
   /** A unit's month as the sheet of 全單位排班, with where it stands. */
-  const sheet = async (overview: ReviewMonth, month: string, status: string | undefined, statusText: string | undefined, waitingFor?: string) => {
+  const sheet = (overview: ReviewMonth, calendar: SheetCalendar | null, month: string, status: string | undefined, statusText: string | undefined, waitingFor?: string) => {
     return <RosterReviewSheet key={`${month}/${overview.unit.id}/${overview.caseId}`} overview={overview} month={month} today={today}
-      calendar={await readSheetCalendar(mode, month)} viewerId={viewerIn(overview)}
+      calendar={calendar} viewerId={viewerIn(overview)}
       status={status} statusText={statusText} waitingFor={waitingFor} />
   }
 
@@ -122,10 +132,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     const selected = unit === undefined ? detail.units[0] : detail.units.find((item) => item.id === Number(unit))
     if (unit !== undefined && !selected) notFound()
     const month = detail.month
-    const overview = selected
-      ? await rosterApproval<ReviewMonth>(mode, { action: "reviewMonth", unitId: selected.id, month, caseId }, employeeNo)
-        .catch(() => monthUnavailable)
-      : null
+    const { overview, calendar } = selected ? await readMonth(selected.id, month, caseId) : { overview: null, calendar: null }
     if (overview && "error" in overview && (overview.status === 403 || overview.status === 404)) notFound()
     const status = detail.replaced ? "superseded" : detail.status
     return shell(rosterList, `返回${title}`, <>
@@ -134,7 +141,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         <RosterUnitSelect units={detail.units} selectedId={selected.id} month={month} review caseId={caseId} />
       </section>}
       {overview && ("error" in overview ? <Notice tone="error" role="alert" text={overview.error} />
-        : await sheet(overview, month, status, approvalStatusLabels[status], detail.assignee ?? undefined))}
+        : sheet(overview, calendar, month, status, approvalStatusLabels[status], detail.assignee ?? undefined))}
       <RosterCaseHistory detail={detail} />
     </>, true)
   }
@@ -143,8 +150,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   // send it, then the month with what everyone sent; a case of the unit at the viewer's step shows here as well.
   if (unit !== undefined) {
     const month = requestedMonth ?? offsetMonth(today.slice(0, 7), 1)
-    const overview = await rosterApproval<ReviewMonth>(mode, { action: "reviewMonth", unitId: Number(unit), month }, employeeNo)
-      .catch(() => monthUnavailable)
+    const { overview, calendar } = await readMonth(Number(unit), month)
     if ("error" in overview && overview.status === 401) return signIn
     if ("error" in overview && overview.status !== 503) notFound()
     if ("error" in overview) return shell(rosterList, `返回${title}`, <Notice tone="error" role="alert" text={overview.error} />)
@@ -156,7 +162,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       <RosterUnitStage overview={overview} month={month} today={today} viewerId={viewerIn(overview)} />
       {assigned && ("error" in assigned ? <Notice tone="error" role="alert" text={assigned.error} />
         : <RosterCaseSummary detail={assigned} />)}
-      {await sheet(overview, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined,
+      {sheet(overview, calendar, month, overview.stage?.status, overview.stage ? reviewUnitStatusLabels[overview.stage.status] : undefined,
         assigned && !("error" in assigned) ? assigned.assignee ?? undefined : undefined)}
       {assigned && !("error" in assigned) && <RosterCaseHistory detail={assigned} />}
     </>, true)

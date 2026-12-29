@@ -3,6 +3,7 @@ import { daysOffGapText } from "../lib/auto-roster-plan"
 import { dutyBadge, dutyTimes, withDuty } from "../lib/duty"
 import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
+import { tightNotices, type SheetRules } from "../lib/roster-reminders"
 import { leaveDayLabel, longLeaveLabel, longLeaveOn, wholeLeaveOn, type LongLeave } from "../lib/long-leave"
 import { shiftBadge } from "../lib/roster-view"
 import {
@@ -43,7 +44,7 @@ export function CardFace({ shift, named }: { shift: RosterShiftType; named?: boo
 }
 
 /** 人員 × 日期, with each day's staffing under it. Pointer and keyboard work is done by the board, which finds a cell by its data. */
-export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, wholeLeaveDays, short, offGaps, active, viewerId, wide, lead, readOnly }: {
+export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, problems, calendar, counts, duties, before, leaveDays, wholeLeaveDays, short, offGaps, rules, active, viewerId, wide, lead, readOnly }: {
   people: SheetPerson[]
   rows: ReadonlyMap<number, SheetRow>
   /** What a changed cell differs from. */
@@ -59,10 +60,12 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
   before: UnitSheet["before"]
   leaveDays: UnitSheet["leaveDays"]
   wholeLeaveDays: UnitSheet["wholeLeaveDays"]
-  /** What 自動排班 found short, by the place of the span and the date. */
+  /** What is short, by the place of the span and the date. */
   short: ReadonlyMap<string, string>
-  /** The days off 自動排班 left someone without, below zero, or gave them beyond the target. */
+  /** The days off someone has too few, below zero, or 自動排班 gave them beyond the target. */
   offGaps: ReadonlyMap<number, number>
+  /** Marks shifts too many in a row or too close to each other. */
+  rules?: SheetRules
   active: SheetCell | undefined
   viewerId: number
   /** The longest code a cell has to hold, in characters. */
@@ -95,7 +98,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
       <tbody>{people.map((person, index) => (
         <PersonRow key={person.employeeId} person={person} place={index + 1} row={rows.get(person.employeeId)!}
           reference={reference.get(person.employeeId)} month={month} shifts={shifts} longLeaves={longLeaves} calendar={calendar}
-          problems={problems.get(person.employeeId)} offGap={offGaps.get(person.employeeId)} own={person.employeeId === viewerId}
+          problems={problems.get(person.employeeId)} offGap={offGaps.get(person.employeeId)} rules={rules} own={person.employeeId === viewerId}
           duties={duties?.people.get(person.employeeId)} before={before} leaveDays={leaveDays} wholeLeaveDays={wholeLeaveDays} lead={lead}
           activeDate={active?.employeeId === person.employeeId ? active.date : undefined} />
       ))}</tbody>
@@ -125,7 +128,7 @@ export function SheetGrid({ people, rows, reference, month, shifts, longLeaves, 
 const DayChips = ({ leave, duty, children }: { leave: ReactNode; duty: ReactNode; children: ReactNode }) =>
   leave || duty ? <span className={styles.stack}>{children}{leave}{duty}</span> : children
 
-const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offGap, duties, before, leaveDays, wholeLeaveDays, lead, own, activeDate }: {
+const PersonRow = memo(function PersonRow({ person, place, row, reference, month, shifts, longLeaves, calendar, problems, offGap, rules, duties, before, leaveDays, wholeLeaveDays, lead, own, activeDate }: {
   person: SheetPerson
   place: number
   row: SheetRow
@@ -136,6 +139,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   calendar: SheetCalendar | null
   problems: SheetProblem[] | undefined
   offGap: number | undefined
+  rules: SheetRules | undefined
   duties: number | undefined
   before: UnitSheet["before"]
   leaveDays: UnitSheet["leaveDays"]
@@ -148,6 +152,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   const badge = badgeOf(person)
   const gapText = offGap ? daysOffGapText(offGap) : undefined
   const notices = duties === undefined ? undefined : dutyNotices(person.employeeId, row, { before, leaveDays, shifts })
+  const tight = rules && tightNotices(person.employeeId, row, { month, before, longLeaves, wholeLeaveDays }, rules, rules.worked[person.employeeId])
   const holidays = new Set(calendar?.holidays.map((holiday) => holiday.date))
   const personProblem = problems?.find((problem) => problem.date === null)
   const balance = (minutes: number | undefined, label: string) => (
@@ -171,19 +176,20 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
         const changed = !sameEntry(entry, reference?.get(date))
         const problem = problems?.find((item) => item.date === date)
         const notice = notices?.get(date)
+        const close = tight?.get(date)
         const before = reference?.get(date)
         // A 值班 that is all that was added marks itself, not the shift above it.
         const shiftChanged = changed && !(entry?.duty && before && sameEntry(withDuty(entry, undefined), withDuty(before, undefined)))
         const summary = `${away ? `${longLeaveLabel(away)}${entry ? `，已排${cellSummary(entry, shifts)}` : ""}` : cellSummary(entry, shifts)}${onLeave ? `，${leaveDayLabel}` : ""}${
-          changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}${notice ? `，${notice.text}` : ""}`
+          changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}${notice ? `，${notice.text}` : ""}${close ? `，${close}` : ""}`
         return (
-          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message ?? notice?.text ?? (onLeave ? leaveDayLabel : undefined)}
+          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message ?? ([notice?.text, close].filter(Boolean).join("，") || (onLeave ? leaveDayLabel : undefined))}
             data-day={holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined}
             data-problem={problem ? "" : undefined} aria-label={`${person.name} ${rosterDateLabel(date)}，${summary}`}>
             {entry ? <DayChips leave={onLeave && <span className={`${chips.chip} ${styles.shift}`} data-tone="away">休</span>} duty={entry.duty && <span className={`${chips.chip} ${styles.shift}`} data-tone="duty"
               data-changed={changed && before?.duty?.code !== entry.duty.code || undefined} data-notice={notice ? "" : undefined}>
               {dutyBadge(dutyName(entry.duty, shifts))}</span>}>
-              <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={shiftChanged || undefined}
+              <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={shiftChanged || undefined} data-notice={close ? "" : undefined}
                 data-adjusted={adjustedTimes(entry, shifts) ? "" : undefined} data-noted={entry.note ? "" : undefined}>{shiftBadge(entry, false)}</span></DayChips>
               : away ? <span className={`${chips.chip} ${styles.shift}`} data-tone="away" data-changed={changed || undefined}>假</span>
                 : changed ? <span className={styles.cleared} /> : null}
