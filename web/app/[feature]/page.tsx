@@ -21,7 +21,7 @@ export default async function FeatureRoute({ params, searchParams }: PageProps<"
     const hosted = mode !== "local"
     return identity ? <FeaturePage identity={identity} feature={feature} database hosted={hosted} /> : <PortalEntry feature={feature} database hosted={hosted} />
   }
-  if (entry === "line") return <LineEntry scenario={demoSubject(demo) ?? "first"} feature={feature} />
+  if (entry === "line") return <LineEntry scenario={demoSubject(demo) ?? "first"} returnTo={`/${feature.slug}`} />
 
   const identity = await currentIdentity()
   return identity ? <FeaturePage identity={identity} feature={feature} /> : <PortalEntry feature={feature} />

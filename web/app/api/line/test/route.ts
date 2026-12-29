@@ -5,7 +5,8 @@ import {
   lineTestMode, matchLineTest, newLineWebToken,
 } from "../../../../lib/line-test-db"
 import { localLineTestSubject } from "../../../../lib/line-test-scenarios"
-import { safeReturnPath, sessionSeconds } from "../../../../lib/prototype-auth"
+import { sessionSeconds } from "../../../../lib/prototype-auth"
+import { safeReturnPath } from "../../../../lib/return-path"
 import { isRosterMode, rosterSwitchCookie, rosterSwitchRequest } from "../../../../lib/roster-db"
 import { cookieLife, isSharedComputer } from "../../../../lib/sign-in-device"
 

@@ -4,7 +4,7 @@ import { isLineUserId, verifyLineIdToken } from "../../../../lib/line-id-token"
 import { linePicture } from "../../../../lib/line-picture"
 import { lineTestMode, type LineTestMode } from "../../../../lib/line-test-db"
 import { readLineWebLogin, reusedLineSignIn, sameLineState } from "../../../../lib/line-web-login"
-import { safeReturnPath } from "../../../../lib/prototype-auth"
+import { safeReturnPath } from "../../../../lib/return-path"
 
 async function exchangeCode(settings: NonNullable<ReturnType<typeof lineWebSettings>>, code: string, verifier: string) {
   const response = await fetch("https://api.line.me/oauth2/v2.1/token", {

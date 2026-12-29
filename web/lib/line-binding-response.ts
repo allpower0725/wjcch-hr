@@ -6,7 +6,7 @@ import { bindingErrorBody } from "./line-binding-errors"
 import { endLineTest, lineCookieNames, lineWebTokenHash, newLineWebToken, openLineTest, recordLinePicture,
   type LineTestMode } from "./line-test-db"
 import { lineWebCallbackPath, type LineWebProblem } from "./line-web-login"
-import { safeReturnPath } from "./prototype-auth"
+import { safeReturnPath } from "./return-path"
 import { isRosterMode, rosterSwitchCookie } from "./roster-db"
 import { cookieLife } from "./sign-in-device"
 

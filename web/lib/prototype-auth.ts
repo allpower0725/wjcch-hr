@@ -2,7 +2,7 @@ import "server-only"
 import { randomUUID } from "node:crypto"
 import { cookies } from "next/headers"
 import { bindingMinutes } from "./binding-policy"
-import { featureForPath, type Role } from "./features"
+import type { Role } from "./features"
 
 const employees = [
   { id: 1001, employeeNo: "DEMO-1001", name: "林予安", department: "護理部／病房組", role: "employee", scope: "本人", employmentStatus: "active", documentNo: "TEST000001", birthDate: "1992-06-15" },
@@ -82,10 +82,6 @@ export function matchEmployee(documentNo: unknown, birthDate: unknown) {
     "documentNo" in employee && canUsePortal(employee)
       && employee.documentNo === normalized && employee.birthDate === birthDate,
   )
-}
-
-export function safeReturnPath(path: unknown) {
-  return typeof path === "string" && featureForPath(path) ? path : "/"
 }
 
 export function bindingWindowFor(subject: DemoSubject) {

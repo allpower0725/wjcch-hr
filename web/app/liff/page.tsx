@@ -6,12 +6,12 @@ import { LineWebLogin } from "../../components/line-web-login"
 import { HostedLiffLanding, LineEntry } from "../../components/portal"
 import { AppShell } from "../../components/shell"
 import { bindingFailureLimit } from "../../lib/binding-policy"
-import { featureForPath } from "../../lib/features"
 import { isLiffAutoLogin } from "../../lib/liff-entry"
 import { bindingErrorBody } from "../../lib/line-binding-errors"
 import { isLinePilot, lineCookieNames, lineTestMode } from "../../lib/line-test-db"
 import { lineWebProblem } from "../../lib/line-web-login"
 import { localLineTunnelOrigin } from "../../lib/prototype-host"
+import { liffEntry } from "../../lib/return-path"
 import { isSharedComputer } from "../../lib/sign-in-device"
 
 export const metadata: Metadata = {
@@ -23,16 +23,16 @@ export default async function LiffPage({ searchParams }: PageProps<"/liff">) {
   const requestHeaders = await headers()
   const mode = lineTestMode(requestHeaders)
   if (localLineTunnelOrigin() && mode !== "tunnel" && mode !== "pilot") notFound()
-  const { attempts, demo, problem, returnTo, start } = await searchParams
-  const feature = typeof returnTo === "string" ? featureForPath(returnTo) : undefined
+  const params = await searchParams
+  const { attempts, demo, problem } = params
+  const { returnTo, start } = liffEntry(params)
   const scenario = demo === "leave" ? "leave" : "first"
-  if (mode === "local") return <LineEntry database scenario={scenario} feature={feature} />
+  if (mode === "local") return <LineEntry database scenario={scenario} returnTo={returnTo} />
 
   const liffId = process.env.LINE_LIFF_ID?.trim()
   if (!liffId || !process.env.LINE_LOGIN_CHANNEL_ID?.trim()) return <HostedLiffLanding />
 
-  const shared = { autoLogin: isLiffAutoLogin(start), tunnel: mode === "tunnel", pilot: isLinePilot(mode), scenario,
-    returnTo: feature ? `/${feature.slug}` : "/" }
+  const shared = { autoLogin: isLiffAutoLogin(start), tunnel: mode === "tunnel", pilot: isLinePilot(mode), scenario, returnTo }
   if (mode && isSharedComputer(requestHeaders)) {
     const triesLeft = Number(attempts)
     const binding = (await cookies()).has(lineCookieNames(mode).binding)

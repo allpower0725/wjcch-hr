@@ -6,6 +6,7 @@ import { HomeAttentionProvider } from "./home-attention"
 import { HomeAnnouncementBoard } from "./home-announcements"
 import { HomeScene } from "./home-scene"
 import { HomeServices } from "./home-services"
+import { LineEntryLink } from "./line-entry-link"
 import { PortalLink } from "./loading-state"
 import { SignedOutNotice } from "./session-watch"
 import { AppShell, type PortalEmployee } from "./shell"
@@ -43,7 +44,10 @@ export function HostedLiffLanding({ showEntry = false }: { showEntry?: boolean }
 
 export function PortalEntry({ feature, database = false, hosted = false }: { feature?: Feature; database?: boolean; hosted?: boolean }) {
   const returnTo = feature ? `/${feature.slug}` : "/"
-  const lineEntry = database ? liffEntryPath(returnTo, true) : `${returnTo}?entry=line`
+  const lineEntry = `${returnTo}?entry=line`
+  const entryLabel = <>
+    <MessageCircle size={20} aria-hidden="true" /> {hosted ? "使用 LINE 驗證" : "模擬從 LINE 進入"} <ArrowRight size={19} aria-hidden="true" />
+  </>
   return (
     <AppShell employee={null} hosted={hosted}>
       <AnimatedMain className="site-width portal-entry" scene="entry">
@@ -57,9 +61,8 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
           </div>
           <SignedOutNotice />
           <div className="entry-actions" data-reveal>
-            <PortalLink className="button primary" href={lineEntry}>
-              <MessageCircle size={20} aria-hidden="true" /> {hosted ? "使用 LINE 驗證" : "模擬從 LINE 進入"} <ArrowRight size={19} aria-hidden="true" />
-            </PortalLink>
+            {database ? <LineEntryLink path={returnTo}>{entryLabel}</LineEntryLink>
+              : <PortalLink className="button primary" href={lineEntry}>{entryLabel}</PortalLink>}
             <p className="form-note">首次使用時，請先在 LINE 完成員工身分綁定。</p>
           </div>
           {!database && <details className="demo-scenarios">
@@ -89,11 +92,11 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
   )
 }
 
-export function LineEntry({ scenario, feature, database = false }: { scenario: string; feature?: Feature; database?: boolean }) {
+export function LineEntry({ scenario, returnTo = "/", database = false }: { scenario: string; returnTo?: string; database?: boolean }) {
   return (
     <AppShell employee={null}>
       <main id="main-content" tabIndex={-1} className="site-width binding-layout">
-        <LineBinding key={scenario + (feature?.slug ?? "/")} database={database} scenario={scenario} returnTo={feature ? "/" + feature.slug : "/"} />
+        <LineBinding key={scenario + returnTo} database={database} scenario={scenario} returnTo={returnTo} />
       </main>
     </AppShell>
   )

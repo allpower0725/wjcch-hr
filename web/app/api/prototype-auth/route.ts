@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { bindingFailureLimit } from "../../../lib/binding-policy"
 import {
   bindingCookie, bindingWindowFor, canUsePortal, confirmBinding, demoSubject, getBindingFlow,
-  linkedEmployee, matchEmployee, revokeBindingFlow, revokeSession, safeReturnPath, sessionCookie,
+  linkedEmployee, matchEmployee, revokeBindingFlow, revokeSession, sessionCookie,
   sessionSeconds, startBinding, startSession,
 } from "../../../lib/prototype-auth"
 import { isLocalPrototypeHost } from "../../../lib/prototype-host"
+import { safeReturnPath } from "../../../lib/return-path"
 
 export const runtime = "nodejs"
 

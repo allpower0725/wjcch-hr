@@ -31,7 +31,7 @@ export const qrContentId = "home-qr"
 /** The error code the sender gives when the Gmail variables are missing. */
 export const missingConfigCode = "ECONFIG"
 
-const brand = "人資工作台"
+export const brand = "人資工作台"
 const kindLabels: Record<Exclude<EmailItemKind, "progress">, string> = {
   punch_correction: "補打卡申請待您簽核",
   leave: "請假申請待您簽核",
@@ -59,14 +59,20 @@ const sections: { title: string; kinds: EmailItemKind[] }[] = [
   { title: "待您送出班表", kinds: ["roster_send"] },
   { title: "您的申請有新進度", kinds: ["progress"] },
 ]
-const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
+export const colors = { primary: "#2b598b", action: "#386da7", soft: "#eaf3ff", text: "#1f2d3d", muted: "#5b6b7d", page: "#f4f7fb" }
 const font = "'Noto Sans TC','Microsoft JhengHei','PingFang TC','Heiti TC',Arial,sans-serif"
 
 /** One card of the email: a case, or one unit's rosters for a month however many members sent theirs. `who` is the
  * applicant and unit, or the unit and month of a roster; the title is the kind's label and who. */
-export type EmailCard = { kind: EmailItemKind; path: string; who: string; title: string; facts: string[]; note: string | null }
+export type EmailCard = { kind: EmailItemKind; path: string; who: string; title: string; facts: string[]; note: string | null; rows: CardRow[] }
+/** A fact as a label and its value, for the LINE card's two columns. */
+export type CardRow = { label: string; value: string }
+/** The email writes a fact as label：value, or as `line` where it has its own wording; null where another fact's says it. */
+type Fact = CardRow & { line?: string | null }
 type Card = EmailCard
 
+const linesOf = (facts: Fact[]) => facts.flatMap(({ label, value, line }) => line === null ? [] : [line ?? `${label}：${value}`])
+const rowsOf = (facts: Fact[]): CardRow[] => facts.map(({ label, value }) => ({ label, value }))
 const text = (value: unknown) => (typeof value === "string" ? value : "")
 const hour = 60 * 60 * 1000
 /** A moment in Taipei as YYYY-MM-DDTHH:MM. */
@@ -90,19 +96,18 @@ function longLeaveText(startsAt: string, endsAt: string) {
 }
 
 /** Where a request the recipient sent stands. Why it came back stays on the page, so the email only points there. */
-type Progress = { of: ProgressOf; state: ProgressState; step: number | null; next: string | null; details: Record<string, unknown> }
-const progressOf = (item: EmailItem) => item.details as unknown as Progress
+export type Progress = { of: ProgressOf; state: ProgressState; step: number | null; next: string | null; details: Record<string, unknown> }
+export const progressOf = (item: EmailItem) => item.details as unknown as Progress
 
 /** 加班申請, or 2027 年 1 月個人班表. */
-function progressName({ of, details }: Progress) {
+export function progressName({ of, details }: Progress) {
   return of === "roster_member" || of === "roster_unit" ? `${monthText(text(details.month))}${progressOfLabels[of]}` : progressOfLabels[of]
 }
 
-function progressFacts(item: EmailItem): string[] {
-  const { of, state, next, details } = progressOf(item)
+function progressFacts(item: EmailItem): Fact[] {
+  const { of, next, details } = progressOf(item)
   const facts = of === "roster_member" ? [] : factsOf({ ...item, kind: of === "roster_unit" ? "roster_approve" : of, applicant: of === "roster_unit" ? null : item.applicant, details })
-  return [...facts, ...(next ? [`下一位：${next}`] : []),
-    ...(state === "returned" || state === "rejected" || state === "declined" ? ["原因請開啟這件查看。"] : [])]
+  return [...facts, ...(next ? [{ label: "下一位", value: next }] : [])]
 }
 
 /** Who the item is about: the applicant, or the unit and month of a roster. */
@@ -111,59 +116,77 @@ function subjectOf(item: EmailItem) {
   return item.applicant ?? item.unit
 }
 
-function factsOf(item: EmailItem): string[] {
+/** Whether the request came back with a reason to read on its page. */
+export const cameBack = (state: ProgressState) => state === "returned" || state === "rejected" || state === "declined"
+
+function factsOf(item: EmailItem): Fact[] {
   const details = item.details
   switch (item.kind) {
     case "punch_correction": {
       const date = text(details.date)
       const shift = details.shift as AttendanceShift | null | undefined
-      const facts = !date ? [] : [shift ? `${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim()
-        : rosterDateLabel(date)]
+      const facts = !date ? [] : [shift ? shiftFact(`${rosterDateLabel(date)}${shiftName(shift)} ${shiftTimes(shift, date).join("、")}`.trim())
+        : { label: "日期", value: rosterDateLabel(date), line: rosterDateLabel(date) }]
       const asked = askedEnds({ shift: shift ?? { kind: "work" }, inAt: text(details.inAt) || null, outAt: text(details.outAt) || null,
         breaks: details.breaks as CorrectionBreak[] | undefined }, date)
-      return [...facts, ...asked.map(({ label, at }) => label.includes(" ") ? `補 ${label}卡 ${taipeiStamp(at).slice(11)}`
-        : `補${label} ${taipeiStamp(at).slice(11)}`)]
+      return [...facts, ...asked.map(({ label, at }) => {
+        const name = label.includes(" ") ? `補 ${label}卡` : `補${label}`
+        const value = taipeiStamp(at).slice(11)
+        return { label: name, value, line: `${name} ${value}` }
+      })]
     }
     case "overtime": {
       const limits = [...(details.overDay === true ? ["單日 12 小時"] : []), ...(details.overMonth === true ? ["每月 46 小時"] : [])]
-      return [`時間：${rangeText(text(details.startsAt), text(details.endsAt))}`, `時數：${formatMinutes(Number(details.minutes) || 0)}`,
-        `換成：${compensationLabels[details.compensation as Compensation] ?? "未填"}`,
-        ...(details.late === true ? ["此為事後補申請"] : []), ...(limits.length ? [`超過上限：${limits.join("、")}`] : [])]
+      return [{ label: "時間", value: rangeText(text(details.startsAt), text(details.endsAt)) },
+        { label: "時數", value: formatMinutes(Number(details.minutes) || 0) },
+        { label: "換成", value: compensationLabels[details.compensation as Compensation] ?? "未填" },
+        ...(details.late === true ? [{ label: "申請", value: "事後補申請", line: "此為事後補申請" }] : []),
+        ...(limits.length ? [{ label: "超過上限", value: limits.join("、") }] : [])]
     }
     case "overtime_correction": {
       const overtime = (details.overtime ?? {}) as { startsAt?: unknown; endsAt?: unknown }
       const startsAt = text(overtime.startsAt)
-      return [`加班：${rangeText(startsAt, text(overtime.endsAt))}`,
-        ...askedOvertimeEnds({ inAt: text(details.inAt) || null, outAt: text(details.outAt) || null }, startsAt)]
+      return [{ label: "加班", value: rangeText(startsAt, text(overtime.endsAt)) },
+        ...askedOvertimeEnds({ inAt: text(details.inAt) || null, outAt: text(details.outAt) || null }, startsAt).map((line) => {
+          const [label, ...value] = line.split(" ")
+          return { label, value: value.join(" "), line }
+        })]
     }
     case "leave": {
-      const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`,
-        ...details.byDay === true ? [`長假：${longLeaveText(text(details.startsAt), text(details.endsAt))}`, `天數：共 ${Number(details.days)} 天`]
-          : [`時間：${rangeText(text(details.startsAt), text(details.endsAt))}`, `時數：${formatLeaveHours(Number(details.minutes) || 0)}`]]
-      if (text(details.substitute)) facts.push(`代班人：${text(details.substitute)}`)
-      if (details.late === true) facts.push("此為補申請")
+      const facts: Fact[] = [{ label: "假別", value: leaveTypeLabels[details.type as LeaveType] ?? "請假" },
+        ...details.byDay === true ? [{ label: "長假", value: longLeaveText(text(details.startsAt), text(details.endsAt)) },
+          { label: "天數", value: `共 ${Number(details.days)} 天` }]
+          : [{ label: "時間", value: rangeText(text(details.startsAt), text(details.endsAt)) },
+            { label: "時數", value: formatLeaveHours(Number(details.minutes) || 0) }]]
+      if (text(details.substitute)) facts.push({ label: "代班人", value: text(details.substitute) })
+      if (details.late === true) facts.push({ label: "申請", value: "補申請", line: "此為補申請" })
       return facts
     }
     case "leave_cancel": {
       const byDay = details.byDay === true
       const { before, after } = cancelPeriods({ byDay, startsAt: text(details.startsAt), endsAt: text(details.endsAt) || null,
         beforeEndsAt: text(details.beforeEndsAt) })
-      const facts = [`假別：${leaveTypeLabels[details.type as LeaveType] ?? "請假"}`, `原請假：${before}`, `銷假後：${after}`,
-        byDay ? `取消天數：共 ${Number(details.days)} 天` : `取消時數：${formatLeaveHours(Number(details.minutes) || 0)}`]
-      if (text(details.substitute)) facts.push(`代班人：${text(details.substitute)}`)
+      const facts: Fact[] = [{ label: "假別", value: leaveTypeLabels[details.type as LeaveType] ?? "請假" }, { label: "原請假", value: before },
+        { label: "銷假後", value: after }, byDay ? { label: "取消天數", value: `共 ${Number(details.days)} 天` }
+          : { label: "取消時數", value: formatLeaveHours(Number(details.minutes) || 0) }]
+      if (text(details.substitute)) facts.push({ label: "代班人", value: text(details.substitute) })
       return facts
     }
     case "shift_swap":
-    case "swap_confirm":
+    case "swap_confirm": {
       // Without a colleague the shift moves to a day off of the applicant's own.
-      return [`${rosterDateLabel(text(details.date))}${item.applicant ?? ""} ${text(details.target) ? "↔" : "→"} ${
-        rosterDateLabel(text(details.targetDate))}${text(details.target)}`]
+      const target = text(details.target)
+      const [from, to] = [rosterDateLabel(text(details.date)), rosterDateLabel(text(details.targetDate))]
+      return [{ label: target ? item.applicant || "申請人" : "原上班日", value: from,
+        line: `${from}${item.applicant ?? ""} ${target ? "↔" : "→"} ${to}${target}` },
+      { label: target || "改到", value: to, line: null }]
+    }
     case "profile_change":
-      return [`申請修改：${profileSectionLabels[details.section as ProfileSection] ?? "個人資料"}`]
+      return [{ label: "申請修改", value: profileSectionLabels[details.section as ProfileSection] ?? "個人資料" }]
     case "roster_approve": {
       const units = Array.isArray(details.units) ? details.units.filter((unit) => typeof unit === "string") : []
-      const facts = [`送審單位：${units.length ? units.join("、") : item.unit}`]
-      if (item.applicant) facts.push(`送出人：${item.applicant}`)
+      const facts = [{ label: "送審單位", value: units.length ? units.join("、") : item.unit }]
+      if (item.applicant) facts.push({ label: "送出人", value: item.applicant })
       return facts
     }
     case "roster_send":
@@ -176,11 +199,14 @@ function factsOf(item: EmailItem): string[] {
       return shifts.map((shift) => {
         const date = text(shift.date)
         const day = shift.day as Parameters<typeof dayLabelText>[0] | null | undefined
-        return day ? `${rosterDateLabel(date)}${dayLabelText(day, date)}` : rosterDateLabel(date)
+        return shiftFact(day ? `${rosterDateLabel(date)}${dayLabelText(day, date)}` : rosterDateLabel(date))
       })
     }
   }
 }
+
+/** 12/30（三）白班 08:00–17:00, whose times go below the shift in the narrow LINE card. */
+const shiftFact = (line: string): Fact => ({ label: "班次", value: line.replace(/ (?=\d\d:\d\d)/, "\n"), line })
 
 function noteOf(item: EmailItem) {
   if (item.kind === "leave_confirm") return `${item.applicant ?? "同仁"}請您代以下班次，請確認是否同意。`
@@ -202,7 +228,7 @@ export function emailCards(items: EmailItem[]): EmailCard[] {
         known.members.push(member)
       } else {
         const who = subjectOf(item)
-        const card: Card = { kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: [], note: null }
+        const card: Card = { kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: [], note: null, rows: [] }
         rosters.set(group, { card, members: [member] })
         cards.push(card)
       }
@@ -211,26 +237,33 @@ export function emailCards(items: EmailItem[]): EmailCard[] {
     if (item.kind === "progress") {
       const progress = progressOf(item)
       const who = `${progressName(progress)}：${progressStatus(progress).label}`
-      cards.push({ kind: item.kind, path: item.path, who, title: who, facts: factsOf(item), note: null })
+      const facts = factsOf(item)
+      cards.push({ kind: item.kind, path: item.path, who, title: who, note: null, rows: rowsOf(facts),
+        facts: [...linesOf(facts), ...(cameBack(progress.state) ? ["原因請開啟這件查看。"] : [])] })
       continue
     }
     const who = item.kind === "roster_approve" ? subjectOf(item) : `${item.applicant ?? ""}（${item.unit}）`
-    cards.push({ kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: factsOf(item), note: noteOf(item) })
+    const facts = factsOf(item)
+    cards.push({ kind: item.kind, path: item.path, who, title: `${emailCardLabels[item.kind]} · ${who}`, facts: linesOf(facts), note: noteOf(item), rows: rowsOf(facts) })
   }
-  for (const { card, members } of rosters.values()) card.facts = [`已送出個人班表：${members.join("、")}`]
+  for (const { card, members } of rosters.values()) {
+    card.facts = [`已送出個人班表：${members.join("、")}`]
+    card.rows = [{ label: "已送出", value: members.join("、") }]
+  }
   return cards
 }
 
-function subjectFor(items: EmailItem[], cards: Card[]) {
+/** The message in one line: the email's subject after the brand, and what LINE shows as the phone's notification. */
+export function headlineFor(items: EmailItem[], cards: Card[]) {
   const [{ kind }] = items
   if (cards.length === 1) {
-    if (kind !== "progress") return `【${brand}】${kindLabels[kind]}：${subjectOf(items[0])}`
+    if (kind !== "progress") return `${kindLabels[kind]}：${subjectOf(items[0])}`
     const progress = progressOf(items[0])
-    return `【${brand}】您的${progressName(progress).replace(/^\d/, " $&")}${progressStatus(progress).label}`
+    return `您的${progressName(progress).replace(/^\d/, " $&")}${progressStatus(progress).label}`
   }
   const news = cards.filter((card) => card.kind === "progress").length
-  if (news === cards.length) return `【${brand}】您有 ${news} 件申請有新進度`
-  return `【${brand}】有 ${cards.length - news} 件事項待您處理${news ? `、${news} 件申請有新進度` : ""}`
+  if (news === cards.length) return `您有 ${news} 件申請有新進度`
+  return `有 ${cards.length - news} 件事項待您處理${news ? `、${news} 件申請有新進度` : ""}`
 }
 
 function leadFor(cards: Card[], checked: string) {
@@ -260,7 +293,7 @@ function groupsOf(cards: Card[]) {
 /** The email for one person: every item waiting on them and the progress of what they sent, grouped, with a link to each and the home page QR code. */
 export function composeEmail(batch: EmailBatch, origin: string, now: Date): ComposedEmail {
   const cards = emailCards(batch.items)
-  const subject = subjectFor(batch.items, cards)
+  const subject = `【${brand}】${headlineFor(batch.items, cards)}`
   const time = new Date(now.getTime() + 8 * hour).toISOString()
   const checked = `${time.slice(0, 10).replaceAll("-", "/")} ${time.slice(11, 16)}`
   const greeting = `${batch.name} 您好：`

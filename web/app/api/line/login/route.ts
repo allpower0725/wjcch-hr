@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { lineCookieOptions, lineWebCookie, lineWebReturn, lineWebSettings } from "../../../../lib/line-binding-response"
 import { lineTestMode } from "../../../../lib/line-test-db"
 import { lineAuthorizeUrl, lineWebLoginMinutes, newLineWebLogin, writeLineWebLogin } from "../../../../lib/line-web-login"
-import { safeReturnPath } from "../../../../lib/prototype-auth"
+import { safeReturnPath } from "../../../../lib/return-path"
 
 /** Sends a shared computer to LINE for a full verification; LINE answers at /api/line/callback. */
 export async function GET(request: NextRequest) {
