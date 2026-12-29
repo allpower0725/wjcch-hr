@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { notifyByLine } from "../../../../lib/line-notify"
 import { lineTestMode } from "../../../../lib/line-test-db"
 import { parseApprovalPost } from "../../../../lib/roster-approval"
 import { rosterApproval } from "../../../../lib/roster-approval-db"
@@ -21,6 +22,8 @@ export async function POST(request: NextRequest) {
     const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
     if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
     const result = await rosterApproval<{ caseId?: string; submissionId?: string; effective?: boolean; revision?: number; saved?: true }>(mode, operation, undefined, scope.switchId)
+    // Saving the sheet or its order asks nothing of anyone.
+    if (!("error" in result) && operation.action !== "unitSave" && operation.action !== "unitOrder") notifyByLine(mode, request)
     return "error" in result
       ? NextResponse.json({ error: result.error, stale: result.stale, problems: result.problems }, { status: result.status })
       : NextResponse.json(result)

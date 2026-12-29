@@ -47,6 +47,14 @@ export const initializationGroups = [
       email_notification: "通知事項",
     },
   },
+  {
+    title: "LINE 通知紀錄",
+    tables: {
+      line_run: "檢查",
+      line_message: "訊息",
+      line_notification: "通知事項",
+    },
+  },
 ] as const
 
 type TablesOf<Group> = Group extends { tables: infer Tables } ? keyof Tables : never

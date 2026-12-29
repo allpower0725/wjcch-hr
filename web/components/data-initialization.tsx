@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
-import { CalendarDays, Check, ClipboardList, Hourglass, Mail, ShieldCheck, Stamp, Trash2, type LucideIcon } from "lucide-react"
+import { CalendarDays, Check, ClipboardList, Hourglass, Mail, MessageCircle, ShieldCheck, Stamp, Trash2, type LucideIcon } from "lucide-react"
 import {
   initializationSummary, initializationTables, initializationTotal, type InitializationCounts, type InitializationGroup,
   type InitializationResult,
@@ -21,6 +21,7 @@ const icons: Record<InitializationGroup, LucideIcon> = {
   上列申請的簽核紀錄: Stamp,
   特休與補休起始餘額: Hourglass,
   發信紀錄: Mail,
+  "LINE 通知紀錄": MessageCircle,
 }
 const kept = ["員工與組織", "個人資料的修改申請", "LINE 綁定", "班別設定", "行事曆", "原始打卡"]
 
@@ -73,7 +74,7 @@ export function DataInitialization({ initialCounts, environment }: { initialCoun
             <ConfirmHead alert icon={Trash2} message={{ tone: "bad", title: "確認初始化班表、申請與簽核",
               facts: [["環境", environment], ["範圍", "全院、所有月份"], ["清除", `${formatCount.format(total)} 筆紀錄`]],
               text: <>
-                <p>班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休與補休起始餘額、發信紀錄<strong>都會清除</strong>。個人資料的修改申請、員工資料與原始打卡會保留。</p>
+                <p>班表、補打卡、請假、調班、加班及其簽核紀錄，以及特休與補休起始餘額、發信紀錄與 LINE 通知紀錄<strong>都會清除</strong>。個人資料的修改申請、員工資料與原始打卡會保留。</p>
                 <p>清除後須由人事重新輸入特休起始餘額，同仁才能申請特休；補休從 0 重新累計，原有的時數也須重新輸入。</p>
                 <p><strong>請先完成備份</strong>，若需復原，須從備份還原。</p>
               </> }} />

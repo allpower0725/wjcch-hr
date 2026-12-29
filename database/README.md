@@ -454,9 +454,22 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 
 回復：先切回不含自動排班的網頁部署，匯出 `roster_auto_setting` 與 `roster_auto_run`，再以 `psql -1` 執行 `database/tools/rollback-auto-roster.sql`。已儲存或送出的班表不受影響。
 
+## LINE 即時通知
+
+`20270113090000_add_line_notifications` migration 新增 LINE 通知的紀錄與認領。待通知的事項沿用 `hr.email_due_items()`，Email 的資料表與函式不變。除 journal 列外不寫入資料；規則見[設計文件](../docs/superpowers/specs/2026-12-29-line-notifications-design.md)。
+
+- 新增資料表 `hr.line_run`（有事項或失敗的檢查）、`hr.line_message`（每人一則訊息，不存 LINE ID）、`hr.line_notification`（每人每件事項的狀態與次數），啟用 RLS，網站與 API 角色沒有直接權限。
+- 新增函式 `hr.line_dispatch_begin(來源, 可收到的員工帳號, 整次失敗原因)`、`hr.line_dispatch_finish(檢查, 結果)`、`hr.line_test_recipient(登入雜湊)`，只授權 `hr_web_pilot`。員工帳號為 NULL 時是全院，空陣列時沒有人。認領使用交易鎖 (8294, 1)。
+- 更換 `hr.admin_initialize_roster`，清除範圍加入上述 3 張表。
+- Vercel Production 環境變數：`LINE_MESSAGING_ACCESS_TOKEN`（敏感）與 `LINE_NOTIFY_RECIPIENTS`（員工帳號以逗號分隔，`all` 為全院）。任一個沒有設定就不發送，也不連資料庫。
+
+套用順序：須在 `20270112090000` 之後。先在 `wjcch_db_test.hr` 套用並執行資料庫測試（`database/tests/test_line_notifications.py`、`test_data_initialization.py`），核對正式環境被取代函式與 migration 的基礎相同，再寫入 journal，最後推送網頁。舊網頁不受影響，但資料初始化須等網頁更新後才能執行。
+
+回復：先移除 `LINE_NOTIFY_RECIPIENTS` 並重新部署，再切回先前的網頁部署，以 `psql -1` 執行 `database/tools/rollback-line-notifications.sql`。只會失去 LINE 發送紀錄。
+
 ## 資料初始化
 
-`20261224160000_initialize_requests_and_emails` migration 更換 `hr.admin_initialize_roster(登入雜湊, 預期筆數)`，清除範圍由班表與班表簽核的 10 張表擴充為 25 張；`20261226100000` 再加入補休起始餘額，`20261227090000` 再加入全單位排班尚未送出的編輯，`20261229090000` 再加入自動排班的草稿，共 28 張。成員排序與自動排班的單位設定保留。名稱、參數、擁有者與權限不變（只授權 `hr_web_pilot`），不改資料表，套用時除 journal 列外不寫入資料。
+`20261224160000_initialize_requests_and_emails` migration 更換 `hr.admin_initialize_roster(登入雜湊, 預期筆數)`，清除範圍由班表與班表簽核的 10 張表擴充為 25 張；`20261226100000` 再加入補休起始餘額，`20261227090000` 再加入全單位排班尚未送出的編輯，`20261229090000` 再加入自動排班的草稿，`20270113090000` 再加入 LINE 通知紀錄，共 31 張。成員排序與自動排班的單位設定保留。名稱、參數、擁有者與權限不變（只授權 `hr_web_pilot`），不改資料表，套用時除 journal 列外不寫入資料。
 
 - 整張清空：
   - 班表與班表簽核：`roster_version`、`roster_day`、`roster_shift_segment`、`roster_member_submission`、`roster_member_submission_event`、`roster_approval_case`、`roster_approval_case_member`、`roster_approval_step`、`roster_approval_event`、`roster_approval_dependency`、`roster_unit_plan`、`roster_auto_run`。
@@ -464,9 +477,9 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
   - 特休與補休起始餘額：`annual_leave_opening`、`comp_leave_opening`。每位被清除的員工在 `employee_change_event` 記入「特休起始餘額」「補休起始餘額」改為未設定，備註「資料初始化」。
 - 部分清除：
   - `approval_case`、`approval_case_step`、`approval_case_event`：刪除個人資料異動（`profile_change`）以外的案件。
-  - `email_run`、`email_message`、`email_notification`：全部刪除，只留仍待簽的個人資料異動的通知及其信件與檢查，避免重複寄信。
+  - `email_run`、`email_message`、`email_notification` 與 `line_run`、`line_message`、`line_notification`：全部刪除，只留仍待簽的個人資料異動的通知及其信件、訊息與檢查，避免重複通知。
 - 其餘 35 張表保留。序號不重設，新案件不會沿用舊編號。
-- 不帶預期筆數時只回傳各表將清除的筆數。帶預期筆數時先取得班表與發信的交易鎖並鎖定這 28 張表，再核對授權與筆數；筆數不符或有信件在 30 分鐘內開始寄送而尚無結果時回傳 409，不清除任何資料。
+- 不帶預期筆數時只回傳各表將清除的筆數。帶預期筆數時先取得班表、發信與 LINE 通知的交易鎖並鎖定這 31 張表，再核對授權與筆數；筆數不符或有信件或 LINE 訊息在 30 分鐘內開始傳送而尚無結果時回傳 409，不清除任何資料。
 
 新增資料表時，須決定初始化要清除或保留：清除者加入函式與 `web/lib/data-initialization.ts`，保留者加入 `database/tests/test_data_initialization.py` 的 `KEPT`，否則測試失敗。
 

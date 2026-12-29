@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { runEmailDispatch, type Mailer } from "../../../../lib/email-dispatch"
 import { dispatchStore } from "../../../../lib/email-dispatch-db"
 import { dispatchMailer } from "../../../../lib/email-sender"
+import { checkLine } from "../../../../lib/line-notify"
 import { localLineTestEnabled } from "../../../../lib/line-test-db"
 
 export const dynamic = "force-dynamic"
@@ -37,13 +38,17 @@ function authorized(header: string | null) {
   return timingSafeEqual(digest(header), digest(`Bearer ${secret}`))
 }
 
-/** The hourly check Vercel Schedules calls: claims what is waiting on each person and emails them once. */
+/**
+ * The hourly check Vercel Schedules calls: claims what is waiting on each person and emails them once, and at the same time
+ * sends in LINE what was missed or failed after the operations. Neither waits for the other or fails with it.
+ */
 export async function GET(request: NextRequest) {
   const place = target(request)
   if (!place) return NextResponse.json({}, { status: 404, headers: noStore })
   if (!authorized(request.headers.get("authorization"))) {
     return NextResponse.json({ error: "未授權。" }, { status: 401, headers: noStore })
   }
+  const line = checkLine(place.mode, place.origin, "schedule")
   try {
     const result = await runEmailDispatch(dispatchStore(place.mode, null), place.mailer(), place.origin,
       () => new Date(), sendBudgetMs)
@@ -55,5 +60,7 @@ export async function GET(request: NextRequest) {
       && /^[0-9A-Z]{5}$/.test(error.code) ? ` (${error.code})` : ""
     console.error(`Email check could not finish${code}`)
     return NextResponse.json({ error: "這次檢查沒有完成，下一次檢查會再處理。" }, { status: 503, headers: noStore })
+  } finally {
+    await line
   }
 }

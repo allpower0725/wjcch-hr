@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from psycopg.types.json import Jsonb
 
+import test_line_notifications as line
 import test_profile_changes as profile
 from test_admin_identity_switch import login, new_hash, start, switch_request
 from test_email_notifications import begin, due_keys, finish, give_email, message_to, outcome
@@ -52,7 +53,7 @@ def test_roster_initialization_is_scoped_and_allows_new_submissions(org):
     case = aggregate(conn, manager, unit)["caseId"]
 
     preview = initialize(conn, admin_login)["counts"]
-    assert len(preview) == 28 and preview["roster_shift_segment"] >= 2
+    assert len(preview) == 31 and preview["roster_shift_segment"] >= 2
     assert preview["roster_approval_case_member"] >= 1
     assert initialize(conn, employee_login, preview)["status"] == 403
     stale = initialize(conn, admin_login, {**preview, "roster_version": 0})
@@ -147,6 +148,13 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
     assert (refused["status"], refused["error"]) == (409, "通知信寄送中，請稍後再試。")
     finish(conn, run["runId"], [outcome(message) for message in run["messages"]])
     begin(conn)
+    # Nor while a LINE message is.
+    line.bind(conn, org.chief)
+    line.begin(conn, org.chief, failure="無法連線到 LINE")
+    told = line.begin(conn, org.chief, org.other)
+    refused = initialize(conn, admin_login, initialize(conn, admin_login)["counts"])
+    assert (refused["status"], refused["error"]) == (409, "LINE 通知傳送中，請稍後再試。")
+    line.finish(conn, told)
 
     preview = initialize(conn, admin_login)["counts"]
     everything = sizes(conn, preview)
@@ -160,6 +168,7 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
     # What stays in a table cleared only in part is not counted.
     assert everything["approval_case"] - preview["approval_case"] == len(kept_profile)
     assert everything["email_notification"] - preview["email_notification"] >= 1
+    assert everything["line_notification"] - preview["line_notification"] >= 1
 
     before = sizes(conn, KEPT)
     # One entry a person, whichever of the two balances were set.
@@ -171,7 +180,8 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
     assert initialize(conn, admin_login)["counts"] == dict.fromkeys(preview, 0)
     left = sizes(conn, preview)
     assert {name for name, count in left.items() if count} == {
-        "approval_case", "approval_case_step", "approval_case_event", "email_run", "email_message", "email_notification"}
+        "approval_case", "approval_case_step", "approval_case_event", "email_run", "email_message", "email_notification",
+        "line_run", "line_message", "line_notification"}
     assert case_ids(conn) == kept_profile
     assert (left["approval_case_step"], left["approval_case_event"]) == history
     after = sizes(conn, KEPT)
@@ -187,7 +197,8 @@ def test_requests_go_and_profile_changes_stay(isolated_db):
     assert (actor, change) == (
         admin, {"field": "annualLeaveOpening", "before": "16 小時", "after": None, "note": "資料初始化"})
 
-    # The request still waiting is not emailed again.
+    # The request still waiting is not emailed again, nor told again in LINE.
+    assert line.begin(conn, org.chief)["messages"] == []
     assert due_keys(conn, org.chief, org.head, org.other) == [(f"case:{waiting}:1", org.chief, "profile_change")]
     again = begin(conn)
     assert message_to(again, chief_mail) is None and message_to(again, other_mail) is None

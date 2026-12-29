@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { rosterIdentityHeader } from "../../../lib/admin-identity"
+import { notifyByLine } from "../../../lib/line-notify"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { parseOvertimePost } from "../../../lib/overtime"
 import { overtimeRequests } from "../../../lib/overtime-db"
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
       switchId = scope.switchId
     }
     const result = await overtimeRequests<Record<string, unknown>>(mode, operation, switchId)
+    if (operation.action !== "overtimeQuote" && !("error" in result)) notifyByLine(mode, request)
     return "error" in result && typeof result.status === "number"
       ? NextResponse.json({ error: result.error }, { status: result.status })
       : NextResponse.json(result)

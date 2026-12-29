@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { notifyByLine } from "../../../lib/line-notify"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { parseProfilePost } from "../../../lib/profile-change"
 import { changeMyProfile } from "../../../lib/profile-db"
@@ -22,7 +23,10 @@ export async function POST(request: NextRequest) {
   if (!operation) return NextResponse.json({ error: "申請資料的格式有誤，請重新載入後再試。" }, { status: 400 })
   try {
     const result = await changeMyProfile(mode, operation)
-    if (!("error" in result)) return NextResponse.json(result)
+    if (!("error" in result)) {
+      notifyByLine(mode, request)
+      return NextResponse.json(result)
+    }
     const { status, ...failure } = result
     return NextResponse.json(failure, { status })
   } catch {

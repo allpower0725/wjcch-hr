@@ -51,15 +51,15 @@ export type EmailLogResult = EmailLog | EmailLogError
 export type EmailLogPageResult = EmailLogPage | EmailLogError
 export type EmailCheckResult = DispatchSummary | EmailLogError
 
-/** `log` reloads everything, `messages` reads a page of messages, `check` is 立即檢查. */
-export type EmailLogRequest = { action: "log" | "messages"; status: EmailLogStatus; before: string | null } | { action: "check" }
+/** `log` reloads everything, `messages` reads a page of messages, `check` is 立即檢查, `lineTest` is 傳 LINE 測試訊息. */
+export type EmailLogRequest = { action: "log" | "messages"; status: EmailLogStatus; before: string | null } | { action: "check" | "lineTest" }
 
 const isStatus = (value: unknown): value is EmailLogStatus => emailLogStatuses.some((status) => status.value === value)
 
 export function parseEmailLogRequest(value: unknown): EmailLogRequest | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null
   const body = value as Record<string, unknown>
-  if (body.action === "check") return { action: "check" }
+  if (body.action === "check" || body.action === "lineTest") return { action: body.action }
   if (body.action !== "log" && body.action !== "messages") return null
   if (!isStatus(body.status)) return null
   const before = body.before ?? null

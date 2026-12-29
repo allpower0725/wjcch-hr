@@ -85,6 +85,22 @@ def head_waiting(conn):
     return org, open_case(conn, org.staff), mail
 
 
+def drop_people(conn, people, units):
+    """Takes away the committed people of a test, with their cases, and the units left empty."""
+    cases = "SELECT case_id FROM hr.approval_case WHERE employee_id = ANY(%s)"
+    conn.execute(f"DELETE FROM hr.approval_case_event WHERE case_id IN ({cases})", (people,))
+    conn.execute(f"DELETE FROM hr.approval_case_step WHERE case_id IN ({cases})", (people,))
+    conn.execute("DELETE FROM hr.approval_case WHERE employee_id = ANY(%s)", (people,))
+    conn.execute("DELETE FROM hr.department_manager WHERE employee_id = ANY(%s)", (people,))
+    conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = ANY(%s)", (people,))
+    conn.execute("DELETE FROM hr.line_binding_event WHERE binding_id IN (SELECT binding_id FROM hr.employee_line_binding "
+                 "WHERE employee_id = ANY(%s))", (people,))
+    conn.execute("DELETE FROM hr.employee_line_binding WHERE employee_id = ANY(%s)", (people,))
+    conn.execute("DELETE FROM hr.employee WHERE employee_id = ANY(%s)", (people,))
+    for unit in units:
+        conn.execute("DELETE FROM hr.department WHERE department_id = %s", (unit,))
+
+
 # --- What is waiting on whom ------------------------------------------------------------------------------------------
 
 def test_manager_steps_are_due_once_nothing_waits_before(isolated_db):
@@ -347,16 +363,7 @@ def test_concurrent_runs_claim_once(isolated_db):
                          (people, runs))
             conn.execute("DELETE FROM hr.email_message WHERE run_id = ANY(%s) OR recipient_id = ANY(%s)", (runs, people))
             conn.execute("DELETE FROM hr.email_run WHERE run_id = ANY(%s)", (runs,))
-            cases = "SELECT case_id FROM hr.approval_case WHERE employee_id = ANY(%s)"
-            conn.execute(f"DELETE FROM hr.approval_case_event WHERE case_id IN ({cases})", (people,))
-            conn.execute(f"DELETE FROM hr.approval_case_step WHERE case_id IN ({cases})", (people,))
-            conn.execute("DELETE FROM hr.approval_case WHERE employee_id = ANY(%s)", (people,))
-            conn.execute("DELETE FROM hr.department_manager WHERE employee_id = ANY(%s)", (people,))
-            conn.execute("DELETE FROM hr.employee_change_event WHERE employee_id = ANY(%s)", (people,))
-            conn.execute("DELETE FROM hr.employee WHERE employee_id = ANY(%s)", (people,))
-            conn.execute("DELETE FROM hr.department WHERE department_id = %s", (unit,))
-            if new_hospital:
-                conn.execute("DELETE FROM hr.department WHERE department_id = 1")
+            drop_people(conn, people, [unit] + ([1] if new_hospital else []))
 
 
 def test_manual_run_requires_system_admin(isolated_db):

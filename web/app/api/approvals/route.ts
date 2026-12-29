@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { rosterIdentityHeader } from "../../../lib/admin-identity"
+import { notifyByLine } from "../../../lib/line-notify"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { parseApprovalCasePost } from "../../../lib/punch-correction"
 import { approvalCases } from "../../../lib/punch-correction-db"
@@ -22,6 +23,7 @@ export async function POST(request: NextRequest) {
     const scope = await rosterSwitchWriteScope(mode, request.headers.get(rosterIdentityHeader))
     if ("error" in scope) return NextResponse.json({ error: scope.error }, { status: scope.status })
     const result = await approvalCases<{ caseId?: string; effective?: boolean }>(mode, operation, scope.switchId)
+    if (!("error" in result)) notifyByLine(mode, request)
     return "error" in result
       ? NextResponse.json({ error: result.error }, { status: result.status })
       : NextResponse.json(result)

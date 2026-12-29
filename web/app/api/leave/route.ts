@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { rosterIdentityHeader } from "../../../lib/admin-identity"
 import { leaveReads, parseLeavePost, stalePost } from "../../../lib/leave-request"
 import { leaveRequests } from "../../../lib/leave-request-db"
+import { notifyByLine } from "../../../lib/line-notify"
 import { lineTestMode } from "../../../lib/line-test-db"
 import { isRosterMode, rosterSwitchWriteScope } from "../../../lib/roster-db"
 
@@ -34,6 +35,7 @@ export async function POST(request: NextRequest) {
       switchId = scope.switchId
     }
     const result = await leaveRequests<Record<string, unknown>>(mode, operation, switchId)
+    if (!leaveReads.has(operation.action) && !("error" in result)) notifyByLine(mode, request)
     return "error" in result && typeof result.status === "number"
       ? NextResponse.json({ error: result.error }, { status: result.status })
       : NextResponse.json(result)

@@ -14,40 +14,49 @@ export type LineMessage = { type: "flex"; altText: string; contents: FlexNode }
 const maxCards = 12
 const maxAltText = 1500
 
-const tones = { approve: colors.primary, confirm: "#8a4b00", send: "#1b666c", good: "#1d6236", back: "#9a343c" }
-type Look = { status: string; title: string; color: string }
-const approve = (title: string): Look => ({ status: "待您簽核", title, color: tones.approve })
-const confirm = (title: string): Look => ({ status: "待您確認", title, color: tones.confirm })
+/** A light band with its name in the darker ink of the same hue, and a button in between. White on each button, and each
+ *  ink on its band, keep a contrast of 4.5 or more. */
+type Tone = { band: string; ink: string; button: string }
+const tones = {
+  approve: { band: "#dfedfb", ink: colors.primary, button: "#4079b6" },
+  confirm: { band: "#ffeed8", ink: "#8a4b00", button: "#ae6319" },
+  send: { band: "#dcf2f1", ink: "#1b666c", button: "#2c808a" },
+  good: { band: "#e0f3e6", ink: "#1d6236", button: "#378252" },
+  back: { band: "#fde8e9", ink: "#9a343c", button: "#c14f59" },
+} satisfies Record<string, Tone>
+type Look = { status: string; title: string; tone: Tone }
+const approve = (title: string): Look => ({ status: "待您簽核", title, tone: tones.approve })
+const confirm = (title: string): Look => ({ status: "待您確認", title, tone: tones.confirm })
 const looks: Record<Exclude<EmailItemKind, "progress">, Look> = {
   punch_correction: approve("補打卡申請"), overtime_correction: approve("加班補打卡"), leave: approve("請假申請"),
   leave_cancel: approve("銷假申請"), shift_swap: approve("調班申請"), overtime: approve("加班申請"),
   profile_change: approve("個人資料修改"), roster_approve: approve("單位班表"),
   leave_confirm: confirm("請您代班"), swap_confirm: confirm("請您調班"), leave_cancel_confirm: confirm("銷假，不需代班"),
-  roster_send: { status: "待您送出", title: "單位班表", color: tones.send },
+  roster_send: { status: "待您送出", title: "單位班表", tone: tones.send },
 }
 /** What waits on the person first, then the news of what they sent. */
-const order = [tones.approve, tones.confirm, tones.send]
+const order: Tone[] = [tones.approve, tones.confirm, tones.send]
 
 function lookOf(item: EmailItem): Look {
   if (item.kind !== "progress") return looks[item.kind]
   const progress = progressOf(item)
-  return { status: progressStatus(progress).label, title: progressName(progress), color: cameBack(progress.state) ? tones.back : tones.good }
+  return { status: progressStatus(progress).label, title: progressName(progress), tone: cameBack(progress.state) ? tones.back : tones.good }
 }
 
 const text = (value: string, extra: object = {}): FlexNode => ({ type: "text", text: value, wrap: true, color: colors.text, ...extra })
 const box = (layout: "vertical" | "horizontal", contents: FlexNode[], extra: object = {}): FlexNode => ({ type: "box", layout, contents, ...extra })
 
-function bubble({ status, color }: Pick<Look, "status" | "color">, body: FlexNode[], label: string, path: string, site: LineSite): FlexNode {
+function bubble({ status, tone }: Pick<Look, "status" | "tone">, body: FlexNode[], label: string, path: string, site: LineSite): FlexNode {
   return {
     type: "bubble", size: "mega",
     header: box("horizontal", [
-      text(brand, { size: "sm", color: "#ffffff", gravity: "center", wrap: false, flex: 1 }),
-      box("vertical", [text(status, { size: "sm", weight: "bold", color, align: "center", wrap: false })],
+      text(brand, { size: "sm", color: tone.ink, gravity: "center", wrap: false, flex: 1 }),
+      box("vertical", [text(status, { size: "sm", weight: "bold", color: tone.ink, align: "center", wrap: false })],
         { flex: 0, backgroundColor: "#ffffff", cornerRadius: "20px", paddingTop: "4px", paddingBottom: "4px", paddingStart: "12px", paddingEnd: "12px" }),
-    ], { backgroundColor: color, alignItems: "center", paddingAll: "12px", paddingStart: "20px" }),
+    ], { backgroundColor: tone.band, alignItems: "center", paddingAll: "12px", paddingStart: "20px" }),
     body: box("vertical", body, { paddingAll: "20px", paddingTop: "16px", paddingBottom: "8px" }),
     footer: box("vertical", [{
-      type: "button", style: "primary", height: "sm", color,
+      type: "button", style: "primary", height: "sm", color: tone.button,
       action: { type: "uri", label, uri: `https://liff.line.me/${site.liffId}${liffEntryPath(path, true).slice("/liff".length)}`,
         altUri: { desktop: `${site.origin}${path}` } },
     }], { paddingAll: "20px", paddingTop: "8px" }),
@@ -80,12 +89,12 @@ export function composeLineMessage(items: EmailItem[], site: LineSite): LineMess
     const key = item.kind === "roster_send" ? `send:${String(item.details.unitId)}:${String(item.details.month)}` : `item:${item.key}`
     groups.set(key, [...(groups.get(key) ?? []), item])
   }
-  const place = ([item]: EmailItem[]) => item.kind === "progress" ? order.length : order.indexOf(looks[item.kind].color)
+  const place = ([item]: EmailItem[]) => item.kind === "progress" ? order.length : order.indexOf(looks[item.kind].tone)
   const sorted = [...groups.values()].sort((a, b) => place(a) - place(b))
   const shown = sorted.length > maxCards ? sorted.slice(0, maxCards - 1) : sorted
   const left = sorted.length - shown.length
   const bubbles = [...shown.map((group) => itemBubble(group, site)),
-    ...(left ? [bubble({ status: "待您處理", color: tones.approve }, [text(`還有 ${left} 件`, { size: "lg", weight: "bold" })], "開啟人資工作台", "/", site)] : [])]
+    ...(left ? [bubble({ status: "待您處理", tone: tones.approve }, [text(`還有 ${left} 件`, { size: "lg", weight: "bold" })], "開啟人資工作台", "/", site)] : [])]
   return {
     type: "flex",
     altText: headlineFor(items, emailCards(items)).slice(0, maxAltText),

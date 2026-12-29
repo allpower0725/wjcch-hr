@@ -7,7 +7,8 @@ import { Button } from "@ui-sdk/react/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { Dialog, DialogContent } from "@ui-sdk/react/dialog"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Clock3, ExternalLink, List, MailCheck, MailX, Send,
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleAlert, Clock3, ExternalLink, List, MailCheck, MailX,
+  MessageCircle, Send,
   type LucideIcon } from "lucide-react"
 import { emailLogStatuses, emailLogTime, messageStatusLabels, retryText, runMethod, runOutcome,
   type EmailCheckResult, type EmailLog, type EmailLogError, type EmailLogMessage, type EmailLogMissing, type EmailLogPage,
@@ -27,6 +28,7 @@ gsap.registerPlugin(useGSAP)
 
 const unavailableLog: EmailLogError = { status: 503, error: "暫時無法讀取發信紀錄，請稍後重新載入。" }
 const unavailablePage: EmailLogError = { status: 503, error: "暫時無法讀取發信清單，請稍後再試。" }
+const unavailableLineTest: EmailLogError = { status: 503, error: "無法確認測試訊息是否已傳出，請先查看 LINE。" }
 const unavailableCheck: EmailLogError = { status: 503, error: "無法確認這次檢查是否完成，請重新載入查看檢查紀錄。" }
 const statusIcons: Record<EmailLogStatus, LucideIcon> = { all: List, sent: MailCheck, failed: MailX }
 const messageIcons: Record<EmailLogMessage["status"], LucideIcon> = { sent: MailCheck, failed: MailX, sending: Clock3 }
@@ -63,6 +65,9 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
   const root = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLOListElement>(null)
   const checkButton = useRef<HTMLButtonElement>(null)
+  const lineButton = useRef<HTMLButtonElement>(null)
+  // The button the result came from takes the focus back.
+  const asked = useRef(checkButton)
   // Which load brought each message in, so only the newly shown ones slide in.
   const [batches, setBatches] = useState<Record<string, number>>({})
   const loads = useRef(0)
@@ -125,7 +130,16 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
     if (before !== null && result.messages.length) setFocusMessage(result.messages[0].messageId)
   }
 
+  async function testLine() {
+    asked.current = lineButton
+    setPending("正在傳送 LINE 測試訊息…")
+    const result = await post<{ sent: true }>({ action: "lineTest" }, unavailableLineTest)
+    setPending(undefined)
+    setDone("error" in result ? { tone: "bad", title: "沒有傳出", text: result.error } : { title: "已傳到您的 LINE" })
+  }
+
   async function check() {
+    asked.current = checkButton
     setPending("正在檢查並寄送通知信…")
     const result = await post<Exclude<EmailCheckResult, EmailLogError>>({ action: "check" }, unavailableCheck)
     // The figures, checks and messages all change, so the whole page is read again.
@@ -177,6 +191,10 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
               onClick={() => void check()}>
               <Send size={18} aria-hidden="true" /><span>立即檢查</span>
             </Button>
+            <Button ref={lineButton} className={buttons.basic} data-tone="neutral" disabled={busy} focusableWhenDisabled
+              onClick={() => void testLine()}>
+              <MessageCircle size={18} aria-hidden="true" /><span>傳 LINE 測試訊息</span>
+            </Button>
             <p className={styles.note}>每小時整點自動檢查。立即檢查會馬上寄出尚未通知的事項，和排程相同。</p>
           </div>
         )}
@@ -227,7 +245,7 @@ export function EmailLogView({ initial, initialStatus, canCheck }: {
       {log.missing.length > 0 && <MissingList people={log.missing} />}
 
       <Dialog open={done !== undefined} presentation="auto" onOpenChange={(open) => { if (!open) setDone(undefined) }}>
-        <DialogContent className={draft.dialog} finalFocus={() => checkButton.current}>
+        <DialogContent className={draft.dialog} finalFocus={() => asked.current.current}>
           <div className={draft.dialogStack}>
             {done && <ResultView closeTone="neutral" message={done} />}
           </div>
