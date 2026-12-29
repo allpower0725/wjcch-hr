@@ -6,20 +6,21 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { Field, FieldLabel } from "@ui-sdk/react/field"
 import { Textarea } from "@ui-sdk/react/textarea"
 import { ArrowRight, Send, X } from "lucide-react"
-import { shortRosterDate, weekdayName } from "../lib/roster-calendar"
+import { shortRosterDate } from "../lib/roster-calendar"
 import { sheetReminders, type SheetRules } from "../lib/roster-reminders"
 import { rosterMonthLabel, type ApprovalFailure, type ApprovalPost, type HospitalAction } from "../lib/roster-approval"
-import { taipeiStamp } from "../lib/leave-request"
-import { blankDates, dateRuns, type SheetDifference, type SheetProblem, type SheetRow, type UnitSheet } from "../lib/unit-sheet"
+import { blankDates, dateRuns, stampLabel, type SheetDifference, type SheetProblem, type SheetRow, type UnitSheet } from "../lib/unit-sheet"
 import { HospitalActionField } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
-import { ReminderLines } from "./sheet-status"
+import { MoreLine, ReminderLines } from "./sheet-status"
 import buttons from "./action-button.module.css"
 import dialog from "./roster-draft.module.css"
 import panel from "./roster-workspace.module.css"
 import styles from "./unit-sheet-send.module.css"
 
 const peopleShown = 4
+/** More changed days than this are only counted, so that the route and the buttons stay in sight. */
+const changesShown = 12
 export type SendRequest = Omit<Extract<ApprovalPost, { action: "unitSend" }>, "action" | "unitId" | "month" | "baseKey" | "revision" | "changes">
 
 export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderName, send, close, reload, finalFocus }: {
@@ -51,6 +52,7 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
   // Whoever is still blank is sent that way, so the blanks no longer count as days that can be filled.
   const { list: reminders } = useMemo(() => sheetReminders({ sheet, people: sheet.people, rows, rules, holidays, settled: true }), [sheet, rows, rules, holidays])
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
+  const changedTitle = sheet.previous.length ? "和生效中的班表不同" : "您改過的內容"
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -84,7 +86,7 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
               {failure.stale && <Button type="button" className={buttons.basic} data-tone="neutral" onClick={reload}>載入對方的修改，保留我的編輯</Button>}
             </div>}
             {stage.replaces && version && <p className={styles.box} data-tone="notice"><strong>前一份會失效。</strong>
-              {sentAt(version.submittedAt)} 送出{version.waitingFor ? `、${version.waitingFor}簽核中` : ""}的班表，改由這一份取代並重新簽核。</p>}
+              {stampLabel(version.submittedAt)} 送出{version.waitingFor ? `、${version.waitingFor}簽核中` : ""}的班表，改由這一份取代並重新簽核。</p>}
             {!stage.replaces && sheet.effective && <p className={styles.box}>核准前仍依目前生效的班表，核准後由這一份取代。</p>}
             {blanks.length > 0 && <div className={styles.box} data-tone="notice">
               <h3>還有 {blanks.length} 人 {blankDays} 天未排</h3>
@@ -100,10 +102,6 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
               <h3>送出前提醒</h3>
               <ReminderLines list={reminders} />
             </div>}
-            {changed.length > 0 && <section>
-              <h3>{sheet.previous.length ? "和生效中的班表不同" : "您改過的內容"}（{changed.length} 人 {changedDays} 天）</h3>
-              <RosterChanges changes={changed} shifts={sheet.shifts} />
-            </section>}
             <section>
               <h3>簽核流程</h3>
               <ol className={styles.route}>
@@ -120,6 +118,13 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
               <Textarea className={dialog.note} name="reason" rows={2} maxLength={500} value={reason} placeholder="選填，最多 500 字"
                 onChange={(event) => setReason(event.target.value)} />
             </Field>}
+            {changed.length > 0 && (changedDays > changesShown ? <section>
+              <h3>{changedTitle}</h3>
+              <MoreLine title={changedTitle} text={`${changed.length} 人 ${changedDays} 天`} wide><RosterChanges changes={changed} shifts={sheet.shifts} all /></MoreLine>
+            </section> : <section>
+              <h3>{changedTitle}（{changed.length} 人 {changedDays} 天）</h3>
+              <RosterChanges changes={changed} shifts={sheet.shifts} />
+            </section>)}
           </div>
           <footer className={styles.footer}>
             <DialogClose render={<Button />} type="button" className={buttons.basic} data-tone="neutral" disabled={pending}>
@@ -131,11 +136,6 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
       </DialogContent>
     </Dialog>
   )
-}
-
-function sentAt(value: string) {
-  const [date, time] = taipeiStamp(value).split("T")
-  return `${shortRosterDate(date)}（${weekdayName(date)}）${time}`
 }
 
 /** What keeps the sheet from being sent, by person; the same cells are marked on the sheet. */

@@ -28,7 +28,8 @@ export type SheetWork = {
   saved: SheetEdits
   revision: number
   rows: ReadonlyMap<number, SheetRow>
-  past: { edits: SheetEdits; filled?: FilledCells }[]
+  /** cleared: the step that took everything back, before which nothing has effect any more. */
+  past: { edits: SheetEdits; filled?: FilledCells; cleared?: boolean }[]
   /** What 自動排班 put in last, by cell; until it runs on this page, what is known of earlier runs. */
   filled?: FilledCells
   /** The gesture the last step came from, so that one stroke across a row is undone at once. */
@@ -42,6 +43,8 @@ export type SheetStep =
   | { type: "fill"; cells: (SheetCell & { entry: RosterEntry | null })[]; filled: FilledCells; known?: FilledCells }
   /** Gives days exactly these entries, as one step. */
   | { type: "set"; cells: (SheetCell & { entry: RosterEntry | null })[]; stroke: number }
+  /** Takes every change back, as one step, to what was sent last or is in force. */
+  | { type: "clear" }
   | { type: "undo" }
   | { type: "saved"; edits: SheetEdits; revision: number }
 
@@ -126,9 +129,11 @@ export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
       return { ...work, edits, rows: applied(work, edits), filled: step.filled, stroke: 0,
         past: [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled ?? step.known }] }
     }
+    case "clear": return !work.edits.size ? work : { ...work, edits: noEdits, rows: applied(work, noEdits), stroke: 0,
+      past: [...work.past.slice(1 - history), { edits: work.edits, filled: work.filled, cleared: true }] }
     case "undo": {
       const last = work.past.at(-1)
-      return last ? { ...work, ...last, rows: applied(work, last.edits), past: work.past.slice(0, -1), stroke: 0 } : work
+      return last ? { ...work, edits: last.edits, filled: last.filled, rows: applied(work, last.edits), past: work.past.slice(0, -1), stroke: 0 } : work
     }
     case "saved": return { ...work, saved: step.edits, revision: step.revision }
   }

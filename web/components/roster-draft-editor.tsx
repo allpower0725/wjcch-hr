@@ -22,7 +22,7 @@ import { leaveRoom, plannedDaysOff, type LeaveDayOff } from "../lib/roster-days-
 import { dutyBadge, dutyNeighbours, dutyNotice } from "../lib/duty"
 import { validRosterDate, validRosterMonth, type RosterDraft, type RosterEntry } from "../lib/roster-draft"
 import { leaveDayLabel, longLeaveLabel, longLeaveOn, mergeLongLeaves, onLeaveDay, workedDays, type LeaveDay } from "../lib/long-leave"
-import { inOrder } from "../lib/unit-sheet"
+import { inOrder, stampLabel } from "../lib/unit-sheet"
 import { mergeUnitDays, ownDayLabel, ownFirst, rosterMemberStatusLabel, shiftBadge, workingCount, type RosterUnitView } from "../lib/roster-view"
 import { ProgressUpdates } from "./approval-progress"
 import { AttentionItem, AttentionList } from "./attention-items"
@@ -359,6 +359,8 @@ export function RosterDraftEditor({ unit, units, month, today, people, viewerId,
           </>}
         </div>}
       </div>
+      {approval?.unitPlan && <Notice tone="info" className={styles.saved} text="全單位排班已儲存、尚未送出"
+        more={`${approval.unitPlan.people} 人 ${approval.unitPlan.days} 天，${approval.unitPlan.savedBy} ${stampLabel(approval.unitPlan.savedAt)} 儲存`} />}
       <div className={styles.surface} data-view={view} aria-busy={monthPending || saving} inert={saving}>
         <section className={panel.panel} aria-label="選擇排班日期">
           <div className={`${styles.toolbar} ${styles.periodToolbar}`}>

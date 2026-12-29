@@ -8,7 +8,7 @@ import { bindDrag, createAutoScroll, dragThreshold } from "@ui-sdk/core"
 import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
+import { CircleCheck, Download, Eraser, GripVertical, Info, RefreshCw, RotateCcw, Save, Send, Table2, TriangleAlert, Undo2, WandSparkles, X } from "lucide-react"
 import { rosterIdentityHeader } from "../lib/admin-identity"
 import type { AutoSetting } from "../lib/auto-roster"
 import { daysOffGaps, daysOffGapText, filledCells, filledEntry } from "../lib/auto-roster-plan"
@@ -280,8 +280,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     }
     return kept
   }, [refused, work.rows])
-  // Taken back with 復原, a run has nothing left to tell.
-  const ran = runs.filter((run) => work.past.some((step) => step.edits === run.before)).at(-1)
+  // Taken back with 復原 or 全部還原, a run has nothing left to tell.
+  const ran = runs.filter((run) => work.past.slice(work.past.findLastIndex((step) => step.cleared) + 1).some((step) => step.edits === run.before)).at(-1)
   const rules = useMemo((): SheetRules | undefined => {
     const own = setting ?? ran?.setting
     // A month that is over has no reminders but those of a run.
@@ -311,8 +311,10 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const ranText = ran && `已自動排入 ${ran.count} 格`
   const staffed = ran && !found.short.size && { title: "人力足夠", detail: "各時段都達到需要人數" }
   const changedText = `橘框 ${changed.length} 人 ${changedDays} 天`
+  // Beside a roster in force, days sent for approval have the edge too; only the rest is saved and not sent.
+  const savedText = !unsaved && totals.days ? `，${totals.days < changedDays ? `其中 ${totals.days} 天` : ""}已儲存、尚未送出` : ""
   const changedNote = changed.length > 0 && { title: sheet.previous.length ? "和生效中班表不同" : "您改過的格子",
-    detail: `${changedText}，${version.status === "returned" || version.status === "taken" ? "重新" : ""}送出並核准後生效` }
+    detail: savedText ? changedText + savedText : `${changedText}，${version.status === "returned" || version.status === "taken" ? "重新" : ""}送出並核准後生效` }
   const nameOf = (id: number) => people.find((person) => person.employeeId === id)?.name ?? ""
   const cellNode = (cell: SheetCell | undefined) => cell ? root.current?.querySelector<HTMLElement>(
     `[data-person="${cell.employeeId}"] [data-cell="${cell.date}"]`) ?? null : null
@@ -473,6 +475,13 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (!work.past.length) return
     dispatch({ type: "undo" })
     setSpoken("已復原上一步")
+  }
+
+  function clear() {
+    if (!totals.days) return
+    dispatch({ type: "clear" })
+    setPicked(undefined)
+    tell(`已還原 ${totals.days} 格。按「復原」可以取回${work.saved.size ? "，按「儲存」後才會放棄已儲存的內容" : ""}。`, true)
   }
 
   const cellOf = (node: Element | null | undefined): SheetCell | undefined => {
@@ -713,7 +722,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       return
     }
     dispatch({ type: "saved", edits, revision: result.revision ?? 0 })
-    tell("已儲存。其他人還看不到這些變更。", true)
+    tell(edits.size ? "已儲存。其他人還看不到這些變更。" : "已儲存。先前儲存的變更已放棄。", true)
+    // The page behind the window tells what is saved and not sent.
+    router.refresh()
   }
 
   async function exportSheet() {
@@ -783,11 +794,13 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         <div className={styles.actions}>
           <Button className={buttons.basic} data-tone="neutral" disabled={!work.past.length} focusableWhenDisabled onClick={undo}>
             <Undo2 size={18} aria-hidden="true" /><span>復原</span></Button>
+          <Button className={buttons.basic} data-tone="neutral" disabled={!totals.days} focusableWhenDisabled onClick={clear}>
+            <RotateCcw size={18} aria-hidden="true" /><span>全部還原</span></Button>
           <Button ref={autoButton} className={buttons.basic} data-tone="neutral" onClick={() => setArranging(true)}>
             <WandSparkles size={18} aria-hidden="true" /><span>自動排班</span></Button>
           <Button className={`${buttons.basic} ${styles.export}`} data-tone="primary" disabled={exporting} focusableWhenDisabled onClick={() => void exportSheet()}>
             <Download size={18} aria-hidden="true" /><span>匯出 Excel</span></Button>
-          <Button className={buttons.basic} data-tone="primary" disabled={!unsaved || saving} focusableWhenDisabled onClick={() => void save()}>
+          <Button className={`${buttons.basic} ${styles.save}`} data-tone="primary" disabled={!unsaved || saving} focusableWhenDisabled onClick={() => void save()}>
             <Save size={18} aria-hidden="true" /><span>{saving ? "儲存中…" : unsaved ? `儲存（${unsaved}）` : "儲存"}</span></Button>
           <Button ref={sendButton} className={`${buttons.basic} ${styles.send}`} data-tone="primary" data-fill=""
             onClick={() => { if (blocked) tell(blocked); else setSending(true) }}>
@@ -796,12 +809,12 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         {closeButton}
       </header>
       <SheetStatusBar unit={sheet.unit.name} size={sizeText} status={version.status} title={version.title} detail={version.detail} force={version.force} editing
-        edits={!ran && changedNote && !sheet.previous.length ? changedText : undefined}>
+        edits={!ran && changedNote && !sheet.previous.length ? { text: changedText, note: savedText || "是您改過的" } : undefined}>
         {conflict && <div className={status.alert} role="alert"><StatusNote tone="red" icon="alert" title={conflict.split("，")[0]}
           detail="載入對方的修改，保留我的編輯" onClick={() => reload({ keep: work })} /></div>}
         <SheetReminders list={reminders} />
         {ran && ranText && <StatusNote tone="blue" icon="filled" title={ranText}
-          detail={!unsaved ? "已儲存" : work.past.at(-1)?.edits === ran.before ? "尚未儲存，可按「復原」取消" : "尚未儲存"} />}
+          detail={!unsaved ? "已儲存、尚未送出" : work.past.at(-1)?.edits === ran.before ? "尚未儲存，可按「復原」取消" : "尚未儲存"} />}
         {staffed && <StatusNote tone="green" icon="done" {...staffed} />}
         {!ran && changedNote && <StatusNote tone="orange" icon="changed" {...changedNote} wide={!sheet.previous.length} />}
       </SheetStatusBar>

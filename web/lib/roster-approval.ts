@@ -12,6 +12,8 @@ export type ApprovalState = {
   canArrange?: boolean
   /** The unit's people in the order its sender keeps. */
   order?: number[] | null
+  /** What is saved on 全單位排班 and not sent yet, only for whoever sends the unit. */
+  unitPlan?: { people: number; days: number; savedAt: string; savedBy: string } | null
 }
 
 /** leave: approved 長假 covers the whole month, so there is no roster to send. */

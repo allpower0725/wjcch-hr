@@ -39,6 +39,21 @@
   gap: 0.25rem 0.5rem;
 }
 
+.changes[data-all] > li {
+  display: grid;
+  gap: 0.25rem;
+  padding-block-end: 0.625rem;
+}
+
+.changes[data-all] > li > strong {
+  max-inline-size: none;
+}
+
+.changes[data-all] ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.25rem 0.75rem;
+}
+
 .changes summary {
   display: flex;
   align-items: center;

@@ -5,7 +5,7 @@ import { longLeaveOn, wholeLeaveOn, type LeaveDay, type LongLeave } from "./long
 import type { ApprovalMemberStatus, HospitalRecipient } from "./roster-approval"
 import {
   concurrentStaffing, dayMinutes, dutyName, monthDates, offsetDate, presetSegments, rosterMonthHours, rosterShiftFor, segmentRanges,
-  shortRosterDate, type MinuteRange,
+  shortRosterDate, weekdayName, type MinuteRange,
 } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
 import type { RosterUnit } from "./roster-db"
@@ -122,6 +122,12 @@ export function versionText(sheet: Pick<UnitSheet, "version" | "people" | "effec
   if (version?.status === "withdrawn") return { status: "taken", title: "已取回", force, detail: joined("調整後可重新送出") }
   if (force) return { status: "live", title: "已生效的班表", force: false, detail: joined(liveDetail) }
   return { status: "unsent", title: "尚未送簽", force, detail: handedInText(handedIn, planned.length) }
+}
+
+/** When something was saved or sent: 12/29（二）11:08. */
+export function stampLabel(value: string) {
+  const [date, time] = taipeiStamp(value).split("T")
+  return `${shortRosterDate(date)}（${weekdayName(date)}）${time}`
 }
 
 const segmentKey = (entry: RosterEntry) =>

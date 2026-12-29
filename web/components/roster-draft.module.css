@@ -42,6 +42,10 @@
   margin-block-end: 0.625rem;
 }
 
+.saved {
+  margin-block-end: 0.625rem;
+}
+
 .unitControl {
   display: grid;
   flex: 1 1 20rem;

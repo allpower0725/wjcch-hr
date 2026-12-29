@@ -197,6 +197,30 @@ def test_sending_does_not_remove_changes_saved_meanwhile(isolated_db):
     assert "caseId" in send(conn, org.head, org.unit, month, cell(org.staff, month, "A"))
 
 
+def test_whoever_sends_is_told_what_is_saved(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    month = next_month()
+    state = lambda actor=org.head, when=month: roster_request(conn, actor, "state", unitId=org.unit, month=text(when))
+    save = lambda revision, *changes: ask_sheet(conn, org.head, "unitSave", org.unit, month, revision=revision,
+                                                changes=list(changes), keys={})
+    changes = [off(org.staff, month), cell(org.staff, month + timedelta(days=1), "A"), cell(org.other, month, "A")]
+    assert state()["unitPlan"] is None
+    assert save(0, *changes) == {"revision": 1}
+    kept = sheet(conn, org.head, org.unit, month)["plan"]
+    found = state()["unitPlan"]
+    assert found == {"people": 2, "days": 3, "savedAt": kept["updatedAt"], "savedBy": kept["updatedBy"]}
+    # Nobody else hears of it, and no other month does.
+    assert "unitPlan" not in state(org.staff) and "unitPlan" not in state(org.chief)
+    assert state(when=(month + timedelta(days=32)).replace(day=1))["unitPlan"] is None
+    # Whoever left the unit is no longer on the sheet.
+    conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = CURRENT_DATE WHERE employee_id = %s", (org.staff,))
+    assert (state()["unitPlan"]["people"], state()["unitPlan"]["days"]) == (1, 1)
+    # Everything put back and saved, nothing is left to send.
+    assert save(1) == {"revision": 0}
+    assert state()["unitPlan"] is None
+
+
 # --- Sending ----------------------------------------------------------------------------------------------------------
 
 def test_sending_takes_over_what_people_handed_in(isolated_db):

@@ -30,8 +30,8 @@ export function SheetStatusBar({ unit, size, status, title, detail, force, editi
   force?: boolean
   /** The sheet can be changed: a phone leaves the unit out, which the page behind it names. */
   editing?: boolean
-  /** What was changed here. On a phone it goes into the state's card, so that the first change does not move the days under the finger. */
-  edits?: string
+  /** What was changed here, and whether that is saved. On a phone it goes into the state's card, so that the first change does not move the days under the finger. */
+  edits?: { text: string; note: string }
   children?: ReactNode
 }) {
   const StateIcon = status && stateIcons[status]
@@ -42,9 +42,9 @@ export function SheetStatusBar({ unit, size, status, title, detail, force, editi
         {StateIcon && title && <div className={styles.card} data-status={status}>
           <span className={styles.icon}><StateIcon size={22} aria-hidden="true" /></span>
           {/* Why it was sent back stays to be read; there the change goes beside the title. */}
-          <Words title={<>{title}{edits && status === "returned" && <span className={styles.edits}>・{edits}</span>}</>}>
+          <Words title={<>{title}{edits && status === "returned" && <span className={styles.edits}>・{edits.text}</span>}</>}>
             <span data-replaced={edits && status !== "returned" ? "" : undefined}>{detail}</span>
-            {edits && status !== "returned" && <span className={styles.edits}>{edits}是您改過的</span>}</Words></div>}
+            {edits && status !== "returned" && <span className={styles.edits}>{edits.text}{edits.note}</span>}</Words></div>}
         {force && <StatusNote tone="green" icon="done" title={forceText} detail="新版核准後才會更換" />}
         {children}
       </div>
@@ -96,9 +96,14 @@ export function SheetReminders({ list }: { list: Reminder[] }) {
 /** The same in a line each, where the roster is about to be sent. */
 export function ReminderLines({ list }: { list: Reminder[] }) {
   return <ul>{list.map((item) => <li key={item.title}><strong>{item.title}</strong>
-    {item.list ? <NoteWindow title={`${item.title}，${item.detail}`} trigger={<DialogTrigger render={<Button />} type="button" className={styles.more}
-      aria-label={`${item.title}，${item.detail}，查看清單`}>{item.detail}・<Go /></DialogTrigger>}><NoteItems list={item.list} /></NoteWindow>
+    {item.list ? <MoreLine title={item.title} text={item.detail}><NoteItems list={item.list} /></MoreLine>
       : <span>{item.detail}</span>}</li>)}</ul>
+}
+
+/** A line with a count, which opens a window with all of it. */
+export function MoreLine({ title, text, wide, children }: { title: string; text: string; wide?: boolean; children: ReactNode }) {
+  return <NoteWindow wide={wide} title={`${title}，${text}`} trigger={<DialogTrigger render={<Button />} type="button" className={styles.more}
+    aria-label={`${title}，${text}，查看清單`}>{text}・<Go /></DialogTrigger>}>{children}</NoteWindow>
 }
 
 const Go = () => <span className={styles.go}>查看清單<ChevronRight size={18} aria-hidden="true" /></span>
@@ -107,15 +112,17 @@ const NoteItems = ({ list }: { list: NoteGroup[] }) => <dl className={styles.lis
   <dt>{name}</dt><dd>{items.map((item, index) => <span key={index}>{item}</span>)}</dd></div>)}</dl>
 
 /** A window that names what a card only counts. */
-function NoteWindow({ title, trigger, children }: { title: string; trigger: ReactNode; children: ReactNode }) {
+function NoteWindow({ title, trigger, wide, children }: { title: string; trigger: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
     <Dialog presentation="auto">
       {trigger}
       {/* The sheet behind it takes no keys, such as Ctrl+Z, while the list is read. */}
-      <DialogContent className={approval.dialog} initialFocus="content" onKeyDown={(event) => event.stopPropagation()}>
+      <DialogContent className={`${approval.dialog} ${styles.window}`} data-wide={wide || undefined} initialFocus="content" onKeyDown={(event) => event.stopPropagation()}>
         <DialogTitle className={styles.listTitle}>{title}</DialogTitle>
         {children}
-        <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral"><X size={17} aria-hidden="true" /><span>關閉</span></DialogClose>
+        <div className={styles.windowClose}>
+          <DialogClose render={<Button />} className={buttons.basic} data-tone="neutral"><X size={17} aria-hidden="true" /><span>關閉</span></DialogClose>
+        </div>
       </DialogContent>
     </Dialog>
   )

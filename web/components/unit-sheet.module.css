@@ -668,8 +668,9 @@
 
   .actions > button:not(.export) {
     order: 2;
-    flex: 1 1 5rem;
+    flex: 1 1 29%;
     padding-inline: 0.25rem;
+    white-space: nowrap;
   }
 
   .actions > .export {
@@ -685,8 +686,12 @@
     white-space: nowrap;
   }
 
+  .actions > .save:not(.export) {
+    flex-basis: 6rem;
+  }
+
   .actions > .send:not(.export) {
-    flex-basis: 100%;
+    flex-basis: 12rem;
   }
 
   .scroller {

@@ -9,21 +9,24 @@ import styles from "./roster-changes.module.css"
 
 const daysShown = 6
 
-/** The days a unit's roster changes, person by person, each from what it was to what it becomes. */
-export function RosterChanges({ changes, shifts }: {
+/** The days a unit's roster changes, person by person, each from what it was to what it becomes. all: every day at once, side by
+ * side, for a window of their own. */
+export function RosterChanges({ changes, shifts, all }: {
   changes: { person: Pick<SheetDifference["person"], "employeeId" | "name">; days: SheetDifference["days"] }[]
   shifts: RosterShiftType[]
+  all?: boolean
 }) {
+  const shown = all ? undefined : daysShown
   const day = ({ date, before, after }: SheetDifference["days"][number]) => <li key={date}>
     <span className={styles.date}>{rosterDateLabel(date)}</span>
     <ChangeSide entry={before} shifts={shifts} /><ArrowRight size={16} role="img" aria-label="改為" /><ChangeSide entry={after} shifts={shifts} />
   </li>
   return (
-    <ul className={styles.changes}>{changes.map(({ person, days }) => <li key={person.employeeId}>
+    <ul className={styles.changes} data-all={all || undefined}>{changes.map(({ person, days }) => <li key={person.employeeId}>
       <strong>{person.name}</strong>
       <div>
-        <ul>{days.slice(0, daysShown).map(day)}</ul>
-        {days.length > daysShown && <details><summary>另有 {days.length - daysShown} 天</summary><ul>{days.slice(daysShown).map(day)}</ul></details>}
+        <ul>{days.slice(0, shown).map(day)}</ul>
+        {shown && days.length > shown && <details><summary>另有 {days.length - daysShown} 天</summary><ul>{days.slice(daysShown).map(day)}</ul></details>}
       </div>
     </li>)}</ul>
   )

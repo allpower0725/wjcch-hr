@@ -109,6 +109,21 @@ test("saving keeps the way back, and a new reading keeps what was changed on scr
   assert.equal(openSheet(read, mergeSheet(read, work).edits).edits.size, 0)
 })
 
+test("everything is taken back at once, as one step to undo", () => {
+  let work = openSheet(sheet({ plan: { revision: 1, updatedAt: "2027-02-01T00:00:00Z", updatedBy: "合成主管",
+    changes: toChanges(withEdits(new Map(), sheetRows(sheet().days), [{ employeeId: 2, date: "2027-03-08", entry: shiftEntry(D) }])) } }))
+  assert.equal(sheetReducer(openSheet(sheet()), { type: "clear" }).past.length, 0)
+  work = sheetReducer(work, { type: "put", cells: [{ employeeId: 1, date: "2027-03-04" }], entry: shiftEntry(R), stroke: 1 })
+  const before = work.edits
+  work = sheetReducer(work, { type: "clear" })
+  assert.equal(work.edits.size, 0)
+  for (const [id, row] of work.rows) assert.deepEqual(row, work.base.get(id) ?? new Map())
+  // What was kept is only given up by saving.
+  assert.deepEqual([work.saved.size, work.revision, unsavedCount(work.edits, work.saved)], [1, 1, 1])
+  assert.equal(sheetReducer(work, { type: "undo" }).edits, before)
+  assert.equal(unsavedCount(work.edits, sheetReducer(work, { type: "saved", edits: work.edits, revision: 0 }).saved), 0)
+})
+
 test("a new reading keeps what others saved, and names only the days both changed", () => {
   const put = (work: ReturnType<typeof openSheet>, employeeId: number, date: string, entry: RosterEntry | null) =>
     sheetReducer(work, { type: "put", cells: [{ employeeId, date: `${month}-${date}` }], entry, stroke: Number(date) })

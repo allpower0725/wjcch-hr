@@ -827,3 +827,13 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_unit_roster_sheet.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境的函式與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用。
 
 回復時以 `psql -1` 執行 `database/tools/rollback-keep-saved-sheet-changes.sql`，還原函式並刪除 journal 列。網頁不必切回，舊函式會略過 `revision`。
+
+## 全單位排班已儲存、尚未送出的提示
+
+`20270111090000_tell_what_is_saved_of_a_sheet` migration 只調整 `hr.roster_approval_request`。不新增資料表、欄位、索引或限制條件，權限不變，除 journal 列外不寫入資料。須在 `20270109090000` 之後套用。
+
+- `state` 對能送出該單位的主管多回傳 `unitPlan`：「全單位排班」已儲存進度的人數、天數、儲存者與時間，沒有進度時為 null。已離職或調離單位的人不計。其他人的回傳內容不變。
+
+資料庫測試在 `database/tests/test_unit_roster_sheet.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境的函式與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用；沒有 `unitPlan` 時新網頁不顯示提示。
+
+回復時以 `psql -1` 執行 `database/tools/rollback-saved-sheet-notice.sql`，還原函式並刪除 journal 列。網頁不必切回。
