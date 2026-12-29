@@ -4,7 +4,7 @@ import { useGSAP } from "@gsap/react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
 import gsap from "gsap"
-import { ExternalLink, X } from "lucide-react"
+import { BellRing, CalendarDays, ClipboardCheck, ExternalLink, FileCheck2, X } from "lucide-react"
 import Image from "next/image"
 import { useRef, useState } from "react"
 import { lineAccountUrl } from "../lib/line-official"
@@ -24,10 +24,18 @@ function LineMark({ className }: { className?: string }) {
   )
 }
 
-/** The header's LINE button: opens the official account's QR code, with a link for people already on their phone. */
+/** What only reaches people who added the account; signing in with LINE does not add it. */
+const services = [
+  { icon: ClipboardCheck, title: "待您處理", text: "需要您簽核或確認的申請" },
+  { icon: FileCheck2, title: "申請進度", text: "您的申請核准或退回" },
+  { icon: CalendarDays, title: "班表提醒", text: "班表待您送出或簽核" },
+]
+
+/** The header's LINE button: what adding the official account gives, its QR code, and a link for people already on their phone. */
 export function LineAccount() {
   const [open, setOpen] = useState(false)
   const code = useRef<HTMLDivElement>(null)
+  const bell = useRef<HTMLSpanElement>(null)
 
   useGSAP(() => {
     if (!open) return
@@ -35,6 +43,9 @@ export function LineAccount() {
     media.add("(prefers-reduced-motion: no-preference)", () => {
       gsap.from(code.current, {
         scale: 0.92, opacity: 0, duration: 0.36, ease: "power2.out", clearProps: "transform,opacity",
+      })
+      gsap.fromTo(bell.current, { rotation: -16 }, {
+        rotation: 0, duration: 1.4, delay: 0.3, ease: "elastic.out(1.2, 0.22)", clearProps: "transform",
       })
     })
     return () => media.revert()
@@ -52,12 +63,29 @@ export function LineAccount() {
             <DialogTitle className={draft.dialogTitle}>加入 LINE 官方帳號</DialogTitle>
           </div>
           <DialogDescription className={styles.description}>用 LINE 掃描 QR Code，或直接開啟</DialogDescription>
-          <div className={styles.body}>
-            <div className={styles.code} ref={code}>
-              <Image className={styles.image} src="/line-qr.svg" width={240} height={240} alt="LINE 官方帳號的 QR Code" unoptimized />
-              <svg className={styles.corners} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-                <path d="M2 16V9a7 7 0 0 1 7-7h7M84 2h7a7 7 0 0 1 7 7v7M98 84v7a7 7 0 0 1-7 7h-7M16 98H9a7 7 0 0 1-7-7v-7" />
-              </svg>
+          <div className={styles.content}>
+            <div className={styles.reminder}>
+              <p className={styles.headline}>
+                <span className={styles.bell} ref={bell}><BellRing size={22} aria-hidden="true" /></span>
+                <strong>加入好友，才收得到 LINE 通知</strong>
+              </p>
+              <ul className={styles.services} role="list">
+                {services.map(({ icon: Icon, title, text }) => (
+                  <li key={title}>
+                    <Icon size={20} aria-hidden="true" />
+                    <span><b>{title}</b><span>{text}</span></span>
+                  </li>
+                ))}
+              </ul>
+              <p className={styles.note}>只用 LINE 登入，不會自動加入好友。</p>
+            </div>
+            <div className={styles.body}>
+              <div className={styles.code} ref={code}>
+                <Image className={styles.image} src="/line-qr.svg" width={240} height={240} alt="LINE 官方帳號的 QR Code" unoptimized />
+                <svg className={styles.corners} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+                  <path d="M2 16V9a7 7 0 0 1 7-7h7M84 2h7a7 7 0 0 1 7 7v7M98 84v7a7 7 0 0 1-7 7h-7M16 98H9a7 7 0 0 1-7-7v-7" />
+                </svg>
+              </div>
             </div>
           </div>
           <div className={`${shared.formActions} ${styles.actions}`}>
