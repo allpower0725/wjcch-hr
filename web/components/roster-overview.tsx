@@ -8,7 +8,7 @@ import {
   type MinuteRange, type RosterDays,
 } from "../lib/roster-calendar"
 import { validRosterDate, type RosterShiftType, type RosterSource } from "../lib/roster-draft"
-import { longLeaveLabel, longLeaveOn, workedDays, type LongLeave } from "../lib/long-leave"
+import { leaveDayLabel, longLeaveLabel, longLeaveOn, onLeaveDay, workedDays, type LeaveDay, type LongLeave } from "../lib/long-leave"
 import { rosterEffectLabel, type RosterViewPerson } from "../lib/roster-view"
 import { rosterSourceHref, sourceLabel } from "../lib/shift-swap"
 import { PortalLink } from "./loading-state"
@@ -18,7 +18,8 @@ import buttons from "./action-button.module.css"
 import styles from "./roster-draft.module.css"
 
 /** The unit's week: a table where there is room, and just the dates on narrow screens, with the day's list below. */
-export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, ownId, longLeaves, cellAction, holidayOn }: {
+export function RosterWeek({ date, today, people, days, shifts, navigationPending, selectDate, ownId, longLeaves, leaveDays, cellAction,
+  holidayOn }: {
   date: string
   today: string
   people: RosterViewPerson[]
@@ -29,6 +30,8 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
   /** Whose row to mark as the viewer's own, in red with 「我」. */
   ownId?: number
   longLeaves?: LongLeave[]
+  /** Whose whole shift is on approved leave: marked 休假 beside the shift. */
+  leaveDays?: LeaveDay[]
   /** What pressing someone's day does; without one the cell is plain text. */
   cellAction?(person: RosterViewPerson, date: string): { label: string; run(): void } | undefined
   /** The name of the holiday on a day, if it is one. */
@@ -71,10 +74,13 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
               {week.map((day) => {
                 const entry = days.get(person.employeeId)?.get(day)
                 const away = longLeaveOn(longLeaves, person.employeeId, day)
-                const summary = away ? `${longLeaveLabel(away)}${entry ? `，已排 ${rosterEntrySummary(entry, shifts)}` : ""}` : rosterEntrySummary(entry, shifts)
+                const onLeave = !away && onLeaveDay(leaveDays, entry)
+                const summary = away ? `${longLeaveLabel(away)}${entry ? `，已排 ${rosterEntrySummary(entry, shifts)}` : ""}`
+                  : `${onLeave ? `${leaveDayLabel}，原排 ` : ""}${rosterEntrySummary(entry, shifts)}`
                 const pending = pendingOn(person.employeeId, day)
                 const action = cellAction?.(person, day)
                 const content = <>
+                  {onLeave && <span className={styles.leaveTag}>{leaveDayLabel}</span>}
                   {away ? <span className={styles.leaveTag}>{longLeaveLabel(away)}</span>
                     : entry ? <WeekShift entry={entry} shifts={shifts} pending={pending} />
                       : action ? <Plus size={18} aria-hidden="true" /> : <span className={styles.weekBlank}>未排</span>}
@@ -146,7 +152,7 @@ function slotNote(carried: boolean, pending: boolean) {
 }
 
 export function RosterDateDetails({ date, people, days, shifts, weekly, draftAvailable, personStatus, personAction,
-  showEffect = false, showCarried = false, viewerId, ownId, countText, longLeaves, holiday }: {
+  showEffect = false, showCarried = false, viewerId, ownId, countText, longLeaves, leaveDays, holiday }: {
   date: string
   /** The name of the holiday on this day, if it is one. */
   holiday?: string
@@ -168,10 +174,12 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
   countText?: string
   /** Approved 長假: its people are away that day, whatever their roster still says. */
   longLeaves?: LongLeave[]
+  /** Whose whole shift is on approved leave: they are off that day, with the shift still listed. */
+  leaveDays?: LeaveDay[]
 }) {
   const start = weekly ? 21 * 60 : 0
   const end = weekly ? dayMinutes + 9 * 60 : dayMinutes
-  const worked = workedDays(days, longLeaves)
+  const worked = workedDays(days, longLeaves, leaveDays)
   const lanes = people.map((person) => workWindow(worked.get(person.employeeId), date, start, end))
   const hasWork = lanes.some((slots) => slots.length)
   const ticks = weekly ? ["21:00", "00:00", "03:00", "06:00", "09:00"] : ["00:00", "06:00", "12:00", "18:00", "24:00"]
@@ -229,7 +237,8 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
             <li key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}
                 {status && <span>{status}</span>}</div>
-              {away && <span><span className={styles.leaveTag}>{longLeaveLabel(away)}</span></span>}
+              {(away || onLeaveDay(leaveDays, entry)) && <span>
+                <span className={styles.leaveTag}>{away ? longLeaveLabel(away) : leaveDayLabel}</span></span>}
               {draftAvailable && (!away || entry) && (
                 <span>
                   <span className={compactSummary ? styles.fullShiftSummary : undefined}>{rosterEntrySummary(entry, shifts)}</span>

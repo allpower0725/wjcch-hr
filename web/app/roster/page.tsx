@@ -59,7 +59,8 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
       readRosterDraft(mode, identity.employee.employeeNo, selected.id, month),
       rosterApproval<ApprovalState>(mode, { action: "state", unitId: selected.id, month }, identity.employee.employeeNo)
         .catch(() => ({ status: 503, error: "暫時無法讀取班表送出進度。" })),
-      ownOnly ? readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => undefined) : undefined,
+      // Whoever manages the unit reads its roster in full already; the view tells them who is off on approved leave.
+      readRosterUnitView(mode, identity.employee.employeeNo, selected.id, month).catch(() => null),
       readPageAttention(mode, "roster"),
       readRosterHolidays(mode, month),
     ]) : []
@@ -76,7 +77,8 @@ export default async function RosterPage({ searchParams }: PageProps<"/roster">)
               viewerId={roster.viewerId} draft={draft} approval={approval}
               approvalError={result && "error" in result ? result.error : undefined}
               initialDate={initialDate} initialView={initialRosterView(view, openingStatus)} opensSheet={sheet === "1"}
-              readsUnit={ownOnly} unitView={unitView} holidays={holidays} attention={attention} />
+              readsUnit={ownOnly} unitView={ownOnly ? unitView ?? undefined : undefined}
+              leaveDays={unitView === null ? null : unitView?.leaveDays} holidays={holidays} attention={attention} />
           ) : <>
             <FeatureHeader feature={rosterFeature} />
             <p className={styles.panel}>目前沒有可排班的單位。</p>

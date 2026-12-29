@@ -779,3 +779,17 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_request_dead_ends.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁不送 `returned` 與 `previousCaseId`，不受影響。
 
 回復時先切回沒有取消申請的網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-dead-ends.sql`，還原 19 個函式與兩個限制，刪除三個新函式與 journal 列。舊限制不認得「已取消」，這些案件改為「已取回」；對方不同意且還沒重新送出的案件改回「已駁回」，其他資料不變。
+
+## 請假與調班的清單、單位班表
+
+`20270107090000_tidy_leave_and_swap_lists` migration 調整五個函式。不新增資料表、欄位、索引、限制條件、函式或權限，除 journal 列外不寫入資料。規則見[開發規範 §3.3](../docs/development-requirements.md#33-臨時調班與請假)。
+
+- `hr.roster_unit_view`：多回傳 `leaveDays`，列出整班都在已核准請假內的人員與日期，不含假別，範圍為該月與前後各一週。單位成員看到完整內容；不在單位內的主管與系統管理者只拿到 `leaveDays`，其他人仍為空值。
+- `hr.leave_request_request`：`leaves` 的簽核中申請不分月份都列出；依班次的請假在有請到班的月份列出，`monthMinutes` 依班次的歸屬日計算。
+- `hr.home_attention_items`：退回的請假或調班已有較新的申請在簽核中或已核准時不列入。
+- `hr.shift_swap_request`：`swapDates` 不列兩人同班別的同一天，並以 `sameShift` 說明原因。
+- `hr.shift_swap_plan`：兩人同一天的班別、時段與值班都相同時不能互換。
+
+資料庫測試在 `database/tests/test_leave_lists.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；舊網頁會忽略新增的欄位，不受影響。
+
+回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-leave-and-swap-lists.sql`，還原五個函式並刪除 journal 列。

@@ -189,8 +189,8 @@ def test_a_change_of_it_alone_makes_a_case_out_of_date(isolated_db):
     org = Org(conn)
     date = today() + timedelta(days=2)
     shift = duty_type(conn, org.unit)
-    for person in (org.staff, org.other):
-        org.ward.day_shift(person, date)
+    org.ward.day_shift(org.staff, date)
+    org.ward.late_shift(org.other, date)
     changes = plan(conn, org.staff, date, org.other, date)["changes"]
     on_duty(conn, org.other, date, shift)
     with pytest.raises(psycopg.Error, match="班表已異動"), conn.transaction():

@@ -248,7 +248,8 @@ export function SwapForm({ today, workDays, route, prefillDate, onOwnDay, previo
   if (!date || !target) theirsPlaceholder = "請先選擇調班日期與對象"
   else if (dates.loading) theirsPlaceholder = own ? "正在查詢休假日…" : "正在查詢對象的班表…"
   else if (offered && offered.length === 0) {
-    theirsPlaceholder = target === "own" ? "已生效班表上沒有可改的休假日" : `${target.name} 沒有可以交換的日子`
+    theirsPlaceholder = target === "own" ? "已生效班表上沒有可改的休假日"
+      : dates.data?.sameShift ? `${target.name}當天和你同班別，不需調班` : `${target.name} 沒有可以交換的日子`
   }
   const quoteTitle = own ? "調整後的班表" : "交換後的班表"
 

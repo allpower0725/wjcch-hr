@@ -346,8 +346,9 @@ def test_a_shift_that_has_begun_stays(isolated_db):
     org = Org(conn)
     ward = org.ward
     day, later = today() + 2 * DAY, today() + 4 * DAY
+    ward.day_shift(org.staff, day)
+    ward.late_shift(org.other, day)
     for person in (org.staff, org.other):
-        ward.day_shift(person, day)
         ward.preset(person, day + DAY, "OFF")
         ward.preset(person, later, "OFF")
     third = ward.person()

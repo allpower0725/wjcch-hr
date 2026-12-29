@@ -194,7 +194,7 @@ def test_leave_counts_confirmations_and_returned_requests(isolated_db):
     assert count(conn, me, "leave") == 0
 
     ward.day_shift(me, later)
-    ward.day_shift(third, later)
+    ward.late_shift(third, later)
     swap = swap_submit(conn, me, later, third, later)["caseId"]
     assert count(conn, third, "leave") == 1
     leave(conn, third, "swapConfirm", caseId=swap)
@@ -217,8 +217,9 @@ def test_leave_lists_confirmations_first_and_returned_requests_with_the_reason(i
     ward = org.ward
     me, cover, third = org.staff, org.other, ward.person()
     day, later, approved = (today() + timedelta(days=days) for days in (2, 5, 8))
-    for person, date in ((me, day), (me, later), (me, approved), (third, later)):
+    for person, date in ((me, day), (me, later), (me, approved)):
         ward.day_shift(person, date)
+    ward.late_shift(third, later)
     ward.preset(cover, day, "OFF")
     case = whole(conn, me, day, substitutes=covers((day, cover)))["caseId"]
     # The page has the confirmation itself; the list only says which it is, with nothing about the leave.

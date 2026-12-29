@@ -77,6 +77,10 @@ class Ward:
     def day_shift(self, person, day):
         self.shift(person, day, (at(day, 8), at(day, 12)), (at(day, 13), at(day, 17)))
 
+    def late_shift(self, person, day):
+        """Another shift on the same day, eight hours as well, for a 調班 on one date."""
+        self.shift(person, day, (at(day, 13), at(day, 21)))
+
     def preset(self, person, day, code):
         """An effective day with one of the hospital-wide shift types, as the roster editor saves it."""
         kind, type_id, version_id = self.conn.execute("""

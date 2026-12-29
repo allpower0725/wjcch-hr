@@ -1,6 +1,6 @@
 import "server-only"
 
-import type { LongLeave } from "./long-leave"
+import type { LeaveDay, LongLeave } from "./long-leave"
 import { canUseRosterDrafts, readRosterWorkspace, type RosterMode } from "./roster-db"
 import { readRosterDraft, readRosterUnitView } from "./roster-draft-db"
 import type { RosterDay, RosterShiftType } from "./roster-draft"
@@ -14,6 +14,8 @@ export type LeaveUnitCalendar = {
   days: RosterDay[]
   /** Who is on 長假, without the type. */
   longLeaves: LongLeave[]
+  /** Whose whole shift is on approved leave, and when. */
+  leaveDays: LeaveDay[]
   shifts: RosterShiftType[]
 }
 
@@ -39,6 +41,7 @@ export async function readLeaveUnitCalendar(mode: RosterMode, employeeNo: string
       people: view.people,
       days: view.days.filter((day) => day.effective === true),
       longLeaves: view.longLeaves ?? [],
+      leaveDays: view.leaveDays ?? [],
       shifts: draft?.shifts ?? [],
     }
   } catch {

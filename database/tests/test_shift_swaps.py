@@ -532,9 +532,9 @@ def test_swap_plan_rules(isolated_db):
 
     def pair(first_works=True, second_works=True, when=day):
         first, second = ward.person(), ward.person()
-        for person, works in ((first, first_works), (second, second_works)):
+        for person, works, shift in ((first, first_works, ward.day_shift), (second, second_works, ward.late_shift)):
             if works is not None:
-                ward.day_shift(person, when) if works else ward.preset(person, when, "OFF")
+                shift(person, when) if works else ward.preset(person, when, "OFF")
         return first, second
 
     first, second = pair()
@@ -601,8 +601,9 @@ def test_swap_people_and_dates(isolated_db):
     ward = org.ward
     day = today() + timedelta(days=2)
     me, worker, resting, gone, unrostered = org.staff, org.other, ward.person(), ward.person(), ward.person()
-    for person in (me, worker, gone):
-        ward.day_shift(person, day)
+    ward.day_shift(me, day)
+    ward.late_shift(worker, day)
+    ward.day_shift(gone, day)
     ward.preset(resting, day, "OFF")
     conn.execute("UPDATE hr.employee SET employment_status = 'resigned', resign_date = current_date WHERE employee_id = %s",
                  (gone,))
@@ -800,7 +801,7 @@ def test_swap_submit_and_confirm(isolated_db):
     third = ward.person()
     later = today() + timedelta(days=5)
     ward.day_shift(me, later)
-    ward.day_shift(third, later)
+    ward.late_shift(third, later)
     declined = swap_submit(conn, me, later, third, later)["caseId"]
     assert leave(conn, third, "swapDecline", caseId=declined) == {"status": 422, "error": "請填寫不同意的原因，最多 500 字。"}
     assert leave(conn, third, "swapDecline", caseId=declined, reason="那天有事") == {"caseId": declined, "effective": False}
@@ -920,7 +921,8 @@ def test_busy_days_and_leave(isolated_db):
     ward = org.ward
     day = today() + timedelta(days=2)
     me, them, third, cover, asker = org.staff, org.other, ward.person(), ward.person(), ward.person()
-    for person in (me, them, third, asker):
+    ward.late_shift(me, day)
+    for person in (them, third, asker):
         ward.day_shift(person, day)
     ward.preset(cover, day, "OFF")
     swap = swap_submit(conn, me, day, them, day)["caseId"]

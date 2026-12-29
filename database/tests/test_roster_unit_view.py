@@ -57,8 +57,9 @@ def test_ordinary_staff_see_their_unit_without_notes_or_employee_numbers(org):
 def test_unit_view_is_limited_to_active_members_of_the_unit(org):
     conn, rehab, unit, hospital, acting, manager, first, second, admin = org
     make_first_effective_and_keep_second_draft(org)
-    for outsider in (hospital, manager, admin):
-        assert unit_view(conn, outsider, unit) is None
+    # Whoever manages the unit reads its roster elsewhere: this view tells them only the days on leave.
+    for above in (hospital, manager, admin):
+        assert unit_view(conn, above, unit) == {"leaveDays": []}
     assert unit_view(conn, first, rehab) is None
     assert unit_view(conn, first, unit, "2026-12-15") is None
     conn.execute("UPDATE hr.employee SET employment_status='on_leave' WHERE employee_id=%s", (second,))
@@ -75,7 +76,7 @@ def test_identity_switch_opens_the_same_unit_view(org):
     assert view == unit_view(conn, second, unit)
     assert switch_request(conn, admin_login, token, "unitView", unitId=unit, month="2026-13")["status"] == 422
     manager_token, _ = start(conn, admin_login, manager)
-    assert switch_request(conn, admin_login, manager_token, "unitView", unitId=unit, month="2026-12")["status"] == 404
+    assert switch_request(conn, admin_login, manager_token, "unitView", unitId=unit, month="2026-12") == {"leaveDays": []}
 
 
 def test_unit_view_is_not_granted_to_public(org):

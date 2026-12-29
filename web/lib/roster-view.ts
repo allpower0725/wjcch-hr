@@ -1,12 +1,15 @@
-import { longLeaveLabel, type LongLeave } from "./long-leave"
+import { longLeaveLabel, type LeaveDay, type LongLeave } from "./long-leave"
 import type { ApprovalMemberStatus } from "./roster-approval"
 import { dayMinutes, rangeLabel, segmentRanges, type MinuteRange, type RosterDays, type RosterView } from "./roster-calendar"
 import type { RosterPerson } from "./roster-db"
 import type { RosterDay, RosterEntry } from "./roster-draft"
 
 export type RosterViewPerson = Pick<RosterPerson, "employeeId" | "name" | "jobTitle">
-/** longLeaves: approved 長假 in the month and the week either side of it, without the type. */
-export type RosterUnitView = { people: RosterViewPerson[]; days: RosterDay[]; longLeaves?: LongLeave[] }
+/**
+ * longLeaves: approved 長假 in the month and the week either side of it, without the type. leaveDays: the shifts in them that
+ * approved leave takes whole.
+ */
+export type RosterUnitView = { people: RosterViewPerson[]; days: RosterDay[]; longLeaves?: LongLeave[]; leaveDays?: LeaveDay[] }
 
 // Own days come from the editable draft, which keeps notes and the latest saves; colleagues come from the unit view.
 export function mergeUnitDays(own: RosterDay[], unit: RosterDay[] | undefined, editable: number[]) {
@@ -54,9 +57,9 @@ export function workingCount(people: { employeeId: number }[], days: RosterDays,
 }
 
 /** The viewer's own day as a date cell reads it aloud. */
-export function ownDayLabel(day: RosterDay | undefined, showEffect: boolean, longLeave?: LongLeave) {
+export function ownDayLabel(day: RosterDay | undefined, showEffect: boolean, longLeave?: LongLeave, onLeave = false) {
   if (longLeave) return `我${longLeaveLabel(longLeave)}`
-  if (day?.kind !== "work") return "我休假"
+  if (onLeave || day?.kind !== "work") return "我休假"
   return `我上班 ${segmentRanges(day.segments).map(rangeLabel).join("、")}${showEffect && day.effective !== true ? "（尚未生效）" : ""}`
 }
 

@@ -128,7 +128,7 @@ def test_colleagues_answers_are_told(isolated_db):
     assert not {"applicant", "employeeNo", "unit", "status", "blockReason", "caseId"} & set(update["details"])
 
     ward.day_shift(me, later)
-    ward.day_shift(third, later)
+    ward.late_shift(third, later)
     swap = swap_submit(conn, me, later, third, later)["caseId"]
     assert "error" not in leave(conn, third, "swapDecline", caseId=swap, reason="當天有事")
     # It waits for the applicant to change it, which says so and why; the colleagues are told nothing of what they did.

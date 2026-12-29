@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { longLeaveLabel, longLeaveOn, mergeLongLeaves, workedDays, type LongLeave } from "./long-leave"
+import { longLeaveLabel, longLeaveOn, mergeLongLeaves, onLeaveDay, workedDays, type LongLeave } from "./long-leave"
 import { groupRosterDays } from "./roster-calendar"
 import type { RosterDay } from "./roster-draft"
 import { ownDayLabel, workingCount } from "./roster-view"
@@ -38,4 +38,22 @@ test("nobody counts as working on their 長假", () => {
   assert.equal(workingCount(people, worked, "2027-03-01"), 1)
   assert.equal(worked.get(1)?.get("2027-03-03")?.kind, "off")
   assert.equal(ownDayLabel(days.get(1)?.get("2027-03-02"), true, leave), "我長假")
+})
+
+test("a whole shift on approved leave leaves the count, unless the day changed since", () => {
+  const leaveDays = [{ employeeId: 1, date: "2027-03-01" }]
+  const inForce = { ...day(1, "2027-03-01"), effective: true }
+  assert.equal(onLeaveDay(leaveDays, inForce), true)
+  assert.equal(onLeaveDay(leaveDays, { ...inForce, effective: false }), false)
+  assert.equal(onLeaveDay(leaveDays, { ...day(1, "2027-03-01", "off"), effective: true }), false)
+  assert.equal(onLeaveDay(leaveDays, { ...inForce, employeeId: 2 }), false)
+  assert.equal(onLeaveDay(undefined, inForce), false)
+
+  // Whoever covers the shift counts, the one on leave does not.
+  const days = groupRosterDays([inForce, { ...day(2, "2027-03-01"), effective: true }, { ...day(1, "2027-03-02"), effective: true }])
+  const people = [{ employeeId: 1 }, { employeeId: 2 }]
+  const worked = workedDays(days, [], leaveDays)
+  assert.deepEqual([workingCount(people, days, "2027-03-01"), workingCount(people, worked, "2027-03-01")], [2, 1])
+  assert.equal(workingCount(people, worked, "2027-03-02"), 1)
+  assert.equal(ownDayLabel(inForce, true, undefined, true), "我休假")
 })

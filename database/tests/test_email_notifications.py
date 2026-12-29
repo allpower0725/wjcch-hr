@@ -123,7 +123,7 @@ def test_confirmers_are_due_before_managers(isolated_db):
     assert (item["details"]["type"], item["details"]["substitute"]) == ("personal", org.name(cover))
 
     ward.day_shift(me, later)
-    ward.day_shift(third, later)
+    ward.late_shift(third, later)
     swap = int(swap_submit(conn, me, later, third, later)["caseId"])
     [(key, recipient, kind, _, item)] = [row for row in waiting(conn, *people) if row[3] == swap]
     assert (key, recipient, kind, item["path"]) == (f"case:{swap}:1", third, "swap_confirm", f"/leave?case={swap}")

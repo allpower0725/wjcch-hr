@@ -23,8 +23,9 @@ export const ownDayLabel = "不找同仁，改到自己的休假日"
 /** How many of the unit work on a day before and after a shift moves to the applicant's own day off. */
 export type SwapStaffing = { date: string; before: number; after: number }
 
-/** The applicant's day on the chosen date, and the colleague's work days, or the applicant's own days off, to choose from. */
-export type SwapDates = { mine: DayLabel; dates: { date: string; day: DayLabel }[] }
+/** The applicant's day on the chosen date, and the colleague's work days, or the applicant's own days off, to choose from. sameShift: they
+ * work the same shift that day, so there is nothing to trade. */
+export type SwapDates = { mine: DayLabel; sameShift?: boolean; dates: { date: string; day: DayLabel }[] }
 
 /** The changes a 調班 or a 代班人 would make, and the first rule it breaks. */
 export type SwapQuote = { changes: RosterChange[]; problem: string | null }

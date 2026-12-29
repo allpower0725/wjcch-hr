@@ -176,7 +176,7 @@ def test_end_to_end(isolated_db):
     day, other = next_month(10), next_month(12)
     ward.day_shift(me, day)
     ward.preset(me, other, "AL")
-    ward.day_shift(org.other, day)
+    ward.late_shift(org.other, day)
     before = check(conn, "hr.annual_leave_balance(%s)", me)
     case = move(conn, me, day, other, reason="家裡有事")["caseId"]
     # No colleague to agree: the first manager has it at once.
