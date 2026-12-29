@@ -14,6 +14,7 @@ import { shortageText, spanLabel, type AutoSetting } from "../lib/auto-roster"
 import { daysOffGaps, daysOffGapText, filledCells, filledEntry, sheetShortages } from "../lib/auto-roster-plan"
 import { dutyNeighbours, dutyNotice, dutyOf, dutyShifts } from "../lib/duty"
 import { taipeiStamp } from "../lib/leave-request"
+import { warnBeforeLeaving } from "../lib/leave-warning"
 import { longLeaveOn } from "../lib/long-leave"
 import type { ApprovalFailure, ApprovalPost } from "../lib/roster-approval"
 import { dutyName, monthDates, rosterDateLabel, shortRosterDate } from "../lib/roster-calendar"
@@ -24,15 +25,17 @@ import {
   blankDates, differences, dutyCounts, dutyIssues, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, staffingSpans, toChanges, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
-import { openSheet, sheetReducer, stepCell, type SheetCell } from "../lib/unit-sheet-state"
+import { mergeSheet, openSheet, sheetReducer, stepCell, type OnScreen, type SheetCell, type SheetClash } from "../lib/unit-sheet-state"
 import { downloadSheet } from "../lib/unit-sheet-xlsx"
 import { useRosterIdentity } from "./admin-identity-controls"
 import { PeriodNav } from "./period-nav"
 import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
+import { SheetClashDialog } from "./unit-sheet-clash-dialog"
 import { badgeOf, CardFace, cellSummary, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
 import { SheetStatusBar, StatusNote } from "./sheet-status"
+import { useBackClose } from "./use-back-close"
 import { Notice, NoticeText } from "./notice"
 import { ConfirmHead } from "./message"
 import buttons from "./action-button.module.css"
@@ -42,9 +45,11 @@ import styles from "./unit-sheet.module.css"
 
 gsap.registerPlugin(useGSAP)
 
-/** keep: changes to hold on to over a new reading; notice: what to say once it is there. */
-type Reading = { keep?: SheetEdits; notice?: string }
-type Loaded = Reading & { sheet: Sheet; calendar: SheetCalendar | null; version: number }
+/** keep: what is on screen, to merge with a new reading; notice: what to say once it is there. */
+type Reading = { keep?: OnScreen; notice?: string }
+type Loaded = { sheet: Sheet; calendar: SheetCalendar | null; version: number; notice?: string; merged?: SheetEdits; clashes?: SheetClash[] }
+type Board = { dirty: boolean; work: OnScreen; letGo(): boolean }
+const mergedText = (taken: number) => `${taken ? `已帶入對方的 ${taken} 天修改` : "已重新載入"}，保留您的編輯。請核對後再儲存。`
 /** Answers a request to close: true when the window stays open, to ask first or to let go of a picked card. */
 type Guard = RefObject<(() => boolean) | null>
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -62,6 +67,7 @@ export function UnitSheet({ unit, month, today, viewerId, opens, look }: {
   const [open, setOpen] = useState(false)
   const guard = useRef<(() => boolean) | null>(null)
   useEffect(() => { if (opens) setOpen(true) }, [opens])
+  useBackClose(open, { content: "[data-window-title]", stays: guard, close: () => setOpen(false) })
   return (
     <Dialog open={open} onOpenChange={(next, details) => {
       if (!next && guard.current?.()) details.cancel()
@@ -91,7 +97,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
   const [rereading, setRereading] = useState(false)
   const [asking, setAsking] = useState<{ month?: string }>()
   const request = useRef<AbortController>(null)
-  const board = useRef<{ dirty: boolean; edits: SheetEdits; letGo(): boolean } | null>(null)
+  const board = useRef<Board | null>(null)
 
   /** Reads a month; the one on screen stays until its new reading is there. */
   async function load(target: string, reading?: Reading) {
@@ -106,7 +112,9 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         { signal: controller.signal })
       const result = await response.json().catch(() => null)
       if (!response.ok || !result?.sheet) throw new Error(result?.error || "暫時無法讀取全單位班表，請稍後再試。")
-      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, ...reading, version: (before?.version ?? 0) + 1 }))
+      const merged = reading?.keep && mergeSheet(result.sheet, reading.keep)
+      setLoaded((before) => ({ sheet: result.sheet, calendar: result.calendar, version: (before?.version ?? 0) + 1,
+        notice: merged ? mergedText(merged.taken) : reading?.notice, merged: merged?.edits, clashes: merged?.clashes }))
       setRereading(false)
     } catch (problem) {
       if (controller.signal.aborted) return
@@ -160,7 +168,7 @@ function SheetWindow({ unit, openingMonth, today, viewerId, guard, close }: {
         </header>
         {failure ? <div className={styles.failure} role="alert">
           <Notice tone="error" text={failure} />
-          <Button className={buttons.basic} data-tone="neutral" onClick={() => void load(month, loaded && { keep: board.current?.edits })}>
+          <Button className={buttons.basic} data-tone="neutral" onClick={() => void load(month, loaded && { keep: board.current?.work })}>
             <RefreshCw size={17} aria-hidden="true" /><span>重新載入</span></Button>
         </div> : <>
           <div role="status"><SheetStatusBar unit={unit.name} editing>
@@ -207,7 +215,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   viewerId: number
   navigation: ReactNode
   closeButton: ReactNode
-  board: RefObject<{ dirty: boolean; edits: SheetEdits; letGo(): boolean } | null>
+  board: RefObject<Board | null>
   rereading: boolean
   reload(reading: Reading): void
 }) {
@@ -215,7 +223,9 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const identity = useRosterIdentity()
   const { sheet, calendar } = loaded
   const { month, shifts, longLeaves } = sheet
-  const [work, dispatch] = useReducer(sheetReducer, null, () => openSheet(sheet, loaded.keep))
+  const [work, dispatch] = useReducer(sheetReducer, null, () => openSheet(sheet, loaded.merged))
+  /** The days changed both here and by what was merged in, until one side is chosen. */
+  const [clashes, setClashes] = useState(loaded.clashes ?? [])
   const [order, setOrder] = useState(() => sheet.people.map((person) => person.employeeId))
   const people = useMemo(() => inOrder(sheet.people, order), [sheet, order])
   const [picked, setPicked] = useState<Card>()
@@ -312,21 +322,24 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   useEffect(() => {
     board.current = {
       dirty: unsaved > 0,
-      edits: work.edits,
+      work,
       letGo() {
         if (!picked) return false
         setPicked(undefined)
         return true
       },
     }
-  }, [board, unsaved, work.edits, picked])
+  }, [board, unsaved, work, picked])
+  const dirty = unsaved > 0
+  useEffect(() => dirty ? warnBeforeLeaving() : undefined, [dirty])
   useEffect(() => () => stopDrag.current?.(), [])
   useLayoutEffect(() => { latest.current = work }, [work])
   useEffect(() => {
-    if (!toast) return
+    // What was brought in is told again once a side is chosen, not behind that question.
+    if (!toast || clashes.length) return
     const timer = window.setTimeout(() => setToast(undefined), 4000)
     return () => window.clearTimeout(timer)
-  }, [toast])
+  }, [toast, clashes.length])
 
   // The shifts just placed settle into their cells.
   useGSAP(() => {
@@ -721,7 +734,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   }
 
   async function send(request: SendRequest): Promise<ApprovalFailure | undefined> {
-    const result = await post({ action: "unitSend", unitId: sheet.unit.id, month, baseKey: sheet.baseKey, changes: toChanges(work.edits), ...request })
+    const result = await post({ action: "unitSend", unitId: sheet.unit.id, month, baseKey: sheet.baseKey, revision: work.revision,
+      changes: toChanges(work.edits), ...request })
     if (result.error !== undefined) {
       const failure = result as ApprovalFailure
       setRefused(failure.problems ? { problems: failure.problems, rows: work.rows } : undefined)
@@ -786,7 +800,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       <SheetStatusBar unit={sheet.unit.name} size={sizeText} status={version.status} title={version.title} detail={version.detail} force={version.force} editing
         edits={!ran && changedNote && !sheet.previous.length ? changedText : undefined}>
         {conflict && <div className={status.alert} role="alert"><StatusNote tone="red" icon="alert" title={conflict.split("，")[0]}
-          detail="重新載入，保留我的編輯" onClick={() => reload({ keep: work.edits })} /></div>}
+          detail="載入對方的修改，保留我的編輯" onClick={() => reload({ keep: work })} /></div>}
         {toReassign && <StatusNote tone="red" icon="alert" {...toReassign} />}
         {ranNotes && <StatusNote tone="blue" icon="filled" title={ranNotes.count}
           detail={!unsaved ? "已儲存" : work.past.at(-1)?.edits === ran.before ? "尚未儲存，可按「復原」取消" : "尚未儲存"} />}
@@ -811,7 +825,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
       <div className={styles.line} ref={line} hidden />
       <div className={styles.ghost} ref={ghost} hidden aria-hidden="true" />
       <p className="sr-only" role="status">{spoken}</p>
-      {toast && <p key={toast.key} className={styles.toast} role="status">
+      {toast && !clashes.length && <p key={toast.key} className={styles.toast} role="status">
         {toast.done ? <CircleCheck size={20} aria-hidden="true" /> : <Info size={20} aria-hidden="true" />}<NoticeText text={toast.text} /></p>}
       {editing && edited && <SheetCellDialog name={nameOf(editing.employeeId)} date={editing.date} entry={edited} shifts={shifts}
         dutyIssue={(entry) => entry.duty && dutyNotice((date) => date === editing.date ? entry : work.rows.get(editing.employeeId)?.get(date)
@@ -823,9 +837,15 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         }} />}
       {arranging && <SheetAutoDialog work={work} people={people} identity={identity} daysOff={daysOff}
         changeDaysOff={(id, days) => setDaysOff((before) => new Map(before).set(id, days))}
-        finalFocus={() => autoButton.current} apply={fill} close={() => setArranging(false)} reload={() => reload({ keep: work.edits })} />}
+        finalFocus={() => autoButton.current} apply={fill} close={() => setArranging(false)} reload={() => reload({ keep: work })} />}
       {sending && <SheetSendDialog sheet={sheet} rows={work.rows} changed={changed} senderName={people.find((person) => person.employeeId === viewerId)?.name}
-        finalFocus={() => sendButton.current} send={send} close={() => setSending(false)} reload={() => reload({ keep: work.edits })} />}
+        finalFocus={() => sendButton.current} send={send} close={() => setSending(false)} reload={() => reload({ keep: work })} />}
+      {clashes.length > 0 && <SheetClashDialog sheet={sheet} clashes={clashes} finalFocus={() => cellNode(clashes[0])} choose={(side) => {
+        setClashes([])
+        if (side === "mine") return
+        stroke.current += 1
+        dispatch({ type: "set", stroke: stroke.current, cells: clashes.map(({ employeeId, date, theirs }) => ({ employeeId, date, entry: theirs })) })
+      }} />}
     </div>
   )
 }

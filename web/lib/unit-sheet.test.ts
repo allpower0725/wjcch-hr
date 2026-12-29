@@ -6,7 +6,7 @@ import {
   adjustedTimes, blankDates, dateRuns, differences, fromChanges, inOrder, leaveShortage, moved, noteGroups, noteList, parseSheetChanges, personTotals, sameEntry, sendProblem,
   sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText, withEdits, type SheetPerson, type UnitSheet,
 } from "./unit-sheet"
-import { openSheet, sheetReducer, stepCell } from "./unit-sheet-state"
+import { mergeSheet, openSheet, sheetReducer, stepCell } from "./unit-sheet-state"
 import { sheetExport, sheetFileName } from "./unit-sheet-xlsx"
 
 const shift = (id: number, code: string, kind: "work" | "off", ...defaults: [number, number][]) => ({
@@ -98,15 +98,51 @@ test("one stroke is undone at once and leaves other people's rows alone", () => 
   assert.equal(work.edits.size, 0)
 })
 
-test("saving keeps the way back, and a new reading keeps what is on screen", () => {
+test("saving keeps the way back, and a new reading keeps what was changed on screen", () => {
   let work = openSheet(sheet())
   work = sheetReducer(work, { type: "put", cells: [{ employeeId: 2, date: "2027-03-08" }], entry: shiftEntry(D), stroke: 1 })
   work = sheetReducer(work, { type: "saved", edits: work.edits, revision: 1 })
   assert.equal(unsavedCount(work.edits, work.saved), 0)
   assert.equal(unsavedCount(sheetReducer(work, { type: "undo" }).edits, work.saved), 1)
   // Person 2 has sent the same shift for that day meanwhile, so it is no change any more.
-  const again = openSheet(sheet({ days: [day(2, "08", D)] }), work.edits)
-  assert.equal(again.edits.size, 0)
+  const read = sheet({ days: [day(2, "08", D)] })
+  assert.equal(openSheet(read, mergeSheet(read, work).edits).edits.size, 0)
+})
+
+test("a new reading keeps what others saved, and names only the days both changed", () => {
+  const put = (work: ReturnType<typeof openSheet>, employeeId: number, date: string, entry: RosterEntry | null) =>
+    sheetReducer(work, { type: "put", cells: [{ employeeId, date: `${month}-${date}` }], entry, stroke: Number(date) })
+  const keptBy = (work: ReturnType<typeof openSheet>, revision: number) =>
+    sheet({ plan: { revision, changes: toChanges(work.edits), updatedAt: "2027-02-01T00:00:00Z", updatedBy: "合成主管" } })
+  // Both start from a sheet with one change kept: 2 is off on the 5th.
+  const start = keptBy(put(openSheet(sheet()), 2, "05", shiftEntry(R)), 1)
+  const theirs = [["01", null], ["06", shiftEntry(D)], ["07", shiftEntry(A)], ["08", shiftEntry(N)]] as const
+  const read = keptBy(put(theirs.reduce((work, [date, entry]) => put(work, 1, date, entry), openSheet(start)), 2, "05", null), 2)
+  // Here: the same on the 7th, another shift on the 8th, and the 9th, which nobody else touched.
+  const mine = put(put(put(openSheet(start), 1, "07", shiftEntry(A)), 1, "08", shiftEntry(R)), 1, "09", shiftEntry(D))
+  const merged = mergeSheet(read, mine)
+  assert.equal(merged.taken, 3)
+  assert.deepEqual(merged.clashes.map(({ employeeId, date, mine, theirs }) => [employeeId, date.slice(8), mine?.code, theirs?.code]), [[1, "08", "R", "N"]])
+  const work = openSheet(read, merged.edits)
+  const codes = (now: typeof work) => ["01", "06", "07", "08", "09"].map((date) => now.rows.get(1)?.get(`${month}-${date}`)?.code)
+  assert.deepEqual(codes(work), [undefined, "D", "A", "R", "D"])
+  // What the other cleared stays cleared, though it was on screen as a kept change.
+  assert.equal(work.rows.get(2)?.has("2027-03-05"), false)
+  assert.equal(unsavedCount(work.edits, work.saved), 2)
+  // Theirs instead, which 復原 takes back.
+  const taken = sheetReducer(work, { type: "set", stroke: 99, cells: merged.clashes.map(({ theirs, ...cell }) => ({ ...cell, entry: theirs })) })
+  assert.equal(codes(taken)[3], "N")
+  assert.equal(unsavedCount(taken.edits, taken.saved), 1)
+  assert.equal(codes(sheetReducer(taken, { type: "undo" }))[3], "R")
+})
+
+test("a roster sent meanwhile is kept under what was changed on screen, without people who left", () => {
+  let work = openSheet(sheet())
+  work = sheetReducer(work, { type: "put", cells: [{ employeeId: 1, date: "2027-03-01" }, { employeeId: 2, date: "2027-03-01" }], entry: shiftEntry(R), stroke: 1 })
+  const read = sheet({ people: [person(1), person(3)], days: [day(1, "01", D), day(1, "02", N), day(3, "04", D)] })
+  const merged = mergeSheet(read, work)
+  assert.deepEqual([merged.taken, merged.clashes], [2, []])
+  assert.deepEqual(toChanges(merged.edits).map((change) => [change.employeeId, change.date, change.code]), [[1, "2027-03-01", "R"]])
 })
 
 test("休假 leaves 特休 and 補休 out, and those two are counted down apart", () => {
@@ -267,6 +303,8 @@ test("a note names up to three items, and of more tells the number and keeps the
 test("requests of 全單位排班 are read strictly", () => {
   const key = "0123456789abcdef0123456789abcdef"
   const send = { action: "unitSend", unitId: 1, month, baseKey: key, changes: [] }
+  assert.deepEqual(parseApprovalPost({ ...send, revision: 3 }), { ...send, revision: 3, hospitalAction: undefined })
+  assert.equal(parseApprovalPost({ ...send, revision: -1 }), undefined)
   assert.ok(parseApprovalPost(send))
   assert.ok(parseApprovalPost({ ...send, hospitalAction: "notify" }))
   assert.equal(parseApprovalPost({ ...send, baseKey: "x" }), undefined)

@@ -805,3 +805,14 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_sheet_leave_days.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，再到 Supabase `wjcch.hr` 套用 migration 並寫入 journal，最後推送網頁；網頁需要 `wholeLeaveDays`，不能先於資料庫上線。
 
 回復時先切回前一個網頁部署，再以 `psql -1` 執行 `database/tools/rollback-sheet-leave-days.sql`，還原三個函式，刪除新函式與 journal 列。
+
+## 全單位排班送出前核對進度
+
+`20270109090000_keep_saved_sheet_changes_on_send` migration 只調整 `hr.roster_approval_request`。不新增資料表、欄位、索引或限制條件，權限不變，除 journal 列外不寫入資料。
+
+- `unitSend` 多接受 `revision`，即送出者畫面上的已儲存進度版本，沒有進度時為 0。與 `hr.roster_unit_plan` 目前的版本不同時回傳 409 與 `stale`，不送出，也不刪除已儲存的進度。
+- 沒有帶 `revision` 的請求（舊畫面）維持原本的行為。沒有送出權限的人仍回傳 403。
+
+資料庫測試在 `database/tests/test_unit_roster_sheet.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境的函式與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用。
+
+回復時以 `psql -1` 執行 `database/tools/rollback-keep-saved-sheet-changes.sql`，還原函式並刪除 journal 列。網頁不必切回，舊函式會略過 `revision`。

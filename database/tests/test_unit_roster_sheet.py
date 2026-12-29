@@ -168,6 +168,35 @@ def test_changes_are_kept_for_the_sender_only(isolated_db):
     assert sheet(conn, org.head, org.unit, month)["plan"] is None
 
 
+def test_sending_does_not_remove_changes_saved_meanwhile(isolated_db):
+    conn = isolated_db
+    org = Org(conn)
+    month = next_month()
+    mine, theirs = off(org.staff, month), cell(org.other, month, "A")
+    save = lambda revision, *changes: ask_sheet(conn, org.head, "unitSave", org.unit, month, revision=revision,
+                                                changes=list(changes), keys={})
+    # Read before anything was kept, sent after someone kept a change.
+    assert save(0, theirs) == {"revision": 1}
+    refused = send(conn, org.head, org.unit, month, mine, revision=0)
+    assert (refused["status"], refused["stale"]) == (409, True)
+    found = sheet(conn, org.head, org.unit, month)
+    assert (found["plan"]["revision"], found["plan"]["changes"], found["version"]) == (1, [theirs], None)
+    # Kept once more since.
+    assert save(1, theirs, mine) == {"revision": 2}
+    assert send(conn, org.head, org.unit, month, theirs, revision=1)["status"] == 409
+    # Whoever may not send is told that, not what the sheet holds.
+    assert send(conn, org.staff, org.unit, month, mine, baseKey=found["baseKey"], revision=0)["status"] == 403
+    assert send(conn, org.head, org.unit, month, mine, revision="x")["status"] == 400
+    # With what is kept now it goes out, and nothing stays behind.
+    assert "caseId" in send(conn, org.head, org.unit, month, theirs, mine, revision=2)
+    found = sheet(conn, org.head, org.unit, month)
+    assert (found["plan"], codes(found, org.staff), codes(found, org.other)) == (None, {1: "R"}, {1: "A"})
+    # Nothing kept is revision 0; a page from before the check names none.
+    assert "caseId" in send(conn, org.head, org.unit, month, off(org.other, month), revision=0)
+    assert save(0, mine) == {"revision": 1}
+    assert "caseId" in send(conn, org.head, org.unit, month, cell(org.staff, month, "A"))
+
+
 # --- Sending ----------------------------------------------------------------------------------------------------------
 
 def test_sending_takes_over_what_people_handed_in(isolated_db):

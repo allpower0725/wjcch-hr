@@ -16,7 +16,7 @@ export function RosterChanges({ changes, shifts }: {
 }) {
   const day = ({ date, before, after }: SheetDifference["days"][number]) => <li key={date}>
     <span className={styles.date}>{rosterDateLabel(date)}</span>
-    <Side entry={before} shifts={shifts} /><ArrowRight size={16} role="img" aria-label="改為" /><Side entry={after} shifts={shifts} />
+    <ChangeSide entry={before} shifts={shifts} /><ArrowRight size={16} role="img" aria-label="改為" /><ChangeSide entry={after} shifts={shifts} />
   </li>
   return (
     <ul className={styles.changes}>{changes.map(({ person, days }) => <li key={person.employeeId}>
@@ -30,7 +30,7 @@ export function RosterChanges({ changes, shifts }: {
 }
 
 /** One side of a changed day, with its times where the code alone does not tell them. */
-function Side({ entry, shifts }: { entry: RosterEntry | null | undefined; shifts: RosterShiftType[] }) {
+export function ChangeSide({ entry, shifts }: { entry: RosterEntry | null | undefined; shifts: RosterShiftType[] }) {
   if (!entry) return <span className={styles.muted}>未排</span>
   const times = adjustedTimes(entry, shifts)
   return <>

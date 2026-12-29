@@ -1,4 +1,5 @@
 import { withDuty } from "./duty"
+import { monthDates } from "./roster-calendar"
 import type { RosterDuty, RosterEntry } from "./roster-draft"
 import {
   editedRow, fromChanges, sameEntry, sheetRows, toChanges, withEdits, type SheetEdits, type SheetRow, type UnitSheet,
@@ -39,6 +40,8 @@ export type SheetStep =
   /** Adds 值班 to days that have a shift or a day off, or takes it off them. */
   | { type: "duty"; cells: SheetCell[]; duty: RosterDuty | null; stroke: number }
   | { type: "fill"; cells: (SheetCell & { entry: RosterEntry | null })[]; filled: FilledCells; known?: FilledCells }
+  /** Gives days exactly these entries, as one step. */
+  | { type: "set"; cells: (SheetCell & { entry: RosterEntry | null })[]; stroke: number }
   | { type: "undo" }
   | { type: "saved"; edits: SheetEdits; revision: number }
 
@@ -53,11 +56,42 @@ function applied(work: Pick<SheetWork, "base" | "edits" | "rows" | "sheet">, edi
   }))
 }
 
-/** Starts from the changes kept on the server, or, when the sheet is read again, from those still on screen. */
-export function openSheet(sheet: UnitSheet, onScreen?: SheetEdits): SheetWork {
+/** What is on screen when the sheet is read again: the edits, and what they were made on. */
+export type OnScreen = Pick<SheetWork, "base" | "edits" | "saved">
+/** A day changed on screen and, differently, by what was read since. */
+export type SheetClash = SheetCell & { mine: RosterEntry | null; theirs: RosterEntry | null }
+
+/** Puts what was changed on screen onto a newer reading, day by day: only a day changed here is kept, the rest is as read. Where
+ * both changed a day it holds what is on screen, and is named as a clash. taken counts the days that came from the reading. */
+export function mergeSheet(sheet: UnitSheet, { base: oldBase, edits, saved: oldSaved }: OnScreen): { edits: SheetEdits; clashes: SheetClash[]; taken: number } {
   const base = sheetRows(sheet.days)
   const saved = sheet.plan ? fromChanges(sheet.plan.changes, sheet, base) : noEdits
-  const edits = onScreen ? fromChanges(toChanges(onScreen), sheet, base) : saved
+  const cells: (SheetCell & { entry: RosterEntry | null })[] = []
+  const clashes: SheetClash[] = []
+  let taken = 0
+  for (const { employeeId } of sheet.people) {
+    const [before, mine, theirs] = [editedRow(oldBase.get(employeeId), oldSaved.get(employeeId)),
+      editedRow(oldBase.get(employeeId), edits.get(employeeId)), editedRow(base.get(employeeId), saved.get(employeeId))]
+    for (const date of monthDates(sheet.month)) {
+      const [was, own, read] = [before.get(date), mine.get(date), theirs.get(date)]
+      const changedThere = !sameEntry(read, was)
+      if (sameEntry(own, was)) {
+        if (changedThere) taken += 1
+        cells.push({ employeeId, date, entry: read ?? null })
+        continue
+      }
+      cells.push({ employeeId, date, entry: own ?? null })
+      if (changedThere && !sameEntry(own, read)) clashes.push({ employeeId, date, mine: own ?? null, theirs: read ?? null })
+    }
+  }
+  return { edits: fromChanges(toChanges(withEdits(noEdits, base, cells)), sheet, base), clashes, taken }
+}
+
+/** Starts from the changes kept on the server, or, when the sheet is read again, from those merged with what is on screen. */
+export function openSheet(sheet: UnitSheet, merged?: SheetEdits): SheetWork {
+  const base = sheetRows(sheet.days)
+  const saved = sheet.plan ? fromChanges(sheet.plan.changes, sheet, base) : noEdits
+  const edits = merged ?? saved
   const work = { sheet, base, edits: noEdits, rows: new Map() }
   return { ...work, edits, saved, rows: applied(work, edits), revision: sheet.plan?.revision ?? 0, past: [], stroke: 0 }
 }
@@ -86,6 +120,7 @@ export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
       const now = work.rows.get(cell.employeeId)?.get(cell.date)
       return now && now.duty?.code !== step.duty?.code ? [{ ...cell, entry: withDuty(now, step.duty) }] : []
     }), step.stroke)
+    case "set": return changed(work, step.cells, step.stroke)
     case "fill": {
       const edits = withEdits(work.edits, work.base, step.cells)
       return { ...work, edits, rows: applied(work, edits), filled: step.filled, stroke: 0,

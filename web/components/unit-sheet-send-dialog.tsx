@@ -18,7 +18,7 @@ import panel from "./roster-workspace.module.css"
 import styles from "./unit-sheet-send.module.css"
 
 const peopleShown = 4
-export type SendRequest = Omit<Extract<ApprovalPost, { action: "unitSend" }>, "action" | "unitId" | "month" | "baseKey" | "changes">
+export type SendRequest = Omit<Extract<ApprovalPost, { action: "unitSend" }>, "action" | "unitId" | "month" | "baseKey" | "revision" | "changes">
 
 export function SheetSendDialog({ sheet, rows, changed, senderName, send, close, reload, finalFocus }: {
   sheet: UnitSheet
@@ -75,7 +75,7 @@ export function SheetSendDialog({ sheet, rows, changed, senderName, send, close,
             {failure && <div className={styles.box} data-tone="error" role="alert">
               <h3>{failure.error}</h3>
               {failure.problems && <Problems problems={failure.problems} />}
-              {failure.stale && <Button type="button" className={buttons.basic} data-tone="neutral" onClick={reload}>重新載入，保留我的編輯</Button>}
+              {failure.stale && <Button type="button" className={buttons.basic} data-tone="neutral" onClick={reload}>載入對方的修改，保留我的編輯</Button>}
             </div>}
             {stage.replaces && version && <p className={styles.box} data-tone="notice"><strong>前一份會失效。</strong>
               {sentAt(version.submittedAt)} 送出{version.waitingFor ? `、${version.waitingFor}簽核中` : ""}的班表，改由這一份取代並重新簽核。</p>}

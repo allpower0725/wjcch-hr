@@ -204,7 +204,7 @@ export function SheetAutoDialog({ work, people, identity, daysOff, changeDaysOff
                 setFailure(undefined)
                 setView(undefined)
                 setReading((count) => count + 1)
-              }}><RefreshCw size={17} aria-hidden="true" /><span>{failure.stale ? "重新載入，保留我的編輯" : "重新載入"}</span></Button>}
+              }}><RefreshCw size={17} aria-hidden="true" /><span>{failure.stale ? "載入對方的修改，保留我的編輯" : "重新載入"}</span></Button>}
             </div>}
             {!view && !failure && <div className={styles.loading} role="status"><div aria-hidden="true" />讀取自動排班…</div>}
             {view && draft && plan && <>

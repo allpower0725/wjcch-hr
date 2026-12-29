@@ -5,6 +5,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent } from "@ui-sdk/react
 import { Button } from "@ui-sdk/react/button"
 import { Check, Clock, LogOut, RotateCw } from "lucide-react"
 import { backgroundHeader, countdown, idleMinutes, idleWarningMinutes, nextEnd, parseSessionTimeLeft, sessionHours, type SessionEnd } from "../lib/session-policy"
+import { stopLeaveWarning } from "../lib/leave-warning"
 import { LoadingFeedback } from "./loading-state"
 import { ConfirmHead } from "./message"
 import { Notice } from "./notice"
@@ -21,6 +22,7 @@ let leaving = false
 /** Tells this browser's other tabs that the person signed out. This tab goes to the sign-in page by itself. */
 export function announceSignOut() {
   leaving = true
+  stopLeaveWarning()
   const channel = new BroadcastChannel(channelName)
   channel.postMessage(null)
   channel.close()
@@ -29,6 +31,7 @@ export function announceSignOut() {
 /** Loads the page again, which shows whoever is signed in now, or the sign-in page. What is on screen goes at once. */
 function startOver(reason?: SessionEnd) {
   document.documentElement.style.visibility = "hidden"
+  stopLeaveWarning()
   try {
     if (reason) sessionStorage.setItem(reasonKey, reason)
   } catch {

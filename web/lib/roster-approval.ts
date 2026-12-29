@@ -97,7 +97,8 @@ export type ApprovalPost =
   | { action: "approve"; caseId: string; position: number; reason: string; hospitalAction?: HospitalAction }
   | { action: "return" | "reject"; caseId: string; position: number; reason: string }
   | { action: "unitSave"; unitId: number; month: string; revision: number; changes: SheetChange[]; keys: Record<string, string> }
-  | { action: "unitSend"; unitId: number; month: string; baseKey: string; changes: SheetChange[]; hospitalAction?: HospitalAction;
+  /** revision: that of the kept changes the sender saw, which sending removes. A page from before it was asked for leaves it out. */
+  | { action: "unitSend"; unitId: number; month: string; baseKey: string; revision?: number; changes: SheetChange[]; hospitalAction?: HospitalAction;
       approveOnSubmit?: true; reason?: string }
   | { action: "unitOrder"; unitId: number; month: string; employeeIds: number[] }
 export type ApprovalRequest = ApprovalPost
@@ -238,14 +239,15 @@ export function parseApprovalPost(value: unknown): ApprovalPost | undefined {
     if (action === "unitSave") {
       return integer(revision, 0) && contentKeys(keys) ? { action, unitId, month, revision, changes: cells, keys } : undefined
     }
-    if (!contentKey(baseKey)) return
+    if (!contentKey(baseKey) || (revision !== undefined && !integer(revision, 0))) return
+    const sheet = { action: "unitSend" as const, unitId, month, baseKey, ...revision !== undefined && { revision }, changes: cells }
     if (approveOnSubmit !== undefined) {
       return approveOnSubmit === true && hospitalAction === undefined &&
         (reason === undefined || (typeof reason === "string" && Array.from(reason).length <= 500))
-        ? { action, unitId, month, baseKey, changes: cells, approveOnSubmit, reason: reason?.trim() } : undefined
+        ? { ...sheet, approveOnSubmit, reason: reason?.trim() } : undefined
     }
     return hospitalAction === undefined || isHospitalAction(hospitalAction)
-      ? { action, unitId, month, baseKey, changes: cells, hospitalAction } : undefined
+      ? { ...sheet, hospitalAction } : undefined
   }
   if (action === "returnMember" && approvalCaseId(submissionId) &&
       typeof reason === "string" && reason.trim() && Array.from(reason).length <= 500) {
