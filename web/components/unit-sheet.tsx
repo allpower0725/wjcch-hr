@@ -23,7 +23,7 @@ import { validRosterMonth, type RosterDuty, type RosterEntry, type RosterShiftTy
 import { sheetReminders, type Reminder, type SheetRules } from "../lib/roster-reminders"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unsavedCount, versionText,
+  blankDates, differences, dutyCounts, dutyNotices, editTotals, forceText, hasDuty, inOrder, leaveShortage, moved, noteGroups, noteList, sendProblem, sheetRows, shiftEntry, staffing, toChanges, unitDays, unsavedCount, versionText,
   type SheetCalendar, type SheetEdits, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet as Sheet,
 } from "../lib/unit-sheet"
 import { mergeSheet, openSheet, sheetReducer, stepCell, type OnScreen, type SheetCell, type SheetClash } from "../lib/unit-sheet-state"
@@ -33,7 +33,7 @@ import { PeriodNav } from "./period-nav"
 import { SheetAutoDialog, type AutoResult } from "./unit-sheet-auto-dialog"
 import { SheetCellDialog } from "./unit-sheet-cell-dialog"
 import { SheetClashDialog } from "./unit-sheet-clash-dialog"
-import { badgeOf, CardFace, cellSummary, SheetGrid } from "./unit-sheet-grid"
+import { CardFace, cellSummary, nameTag, SheetGrid } from "./unit-sheet-grid"
 import { SheetSendDialog, type SendRequest } from "./unit-sheet-send-dialog"
 import { SheetReminders, SheetStatusBar, StatusNote } from "./sheet-status"
 import { useBackClose } from "./use-back-close"
@@ -267,7 +267,11 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   // A roster sent back differs from the one in force; what matters then is what sending it would change there.
   const reference = useMemo(() => {
     const force = sheetRows(sheet.previous)
-    return new Map(sheet.people.map(({ employeeId: id }) => [id, force.get(id) ?? work.base.get(id)!]))
+    const elsewhere = sheetRows(sheet.elsewhere ?? [])
+    return new Map(sheet.people.map(({ employeeId: id }) => {
+      const row = force.get(id)
+      return [id, row ? new Map([...elsewhere.get(id) ?? [], ...row]) : work.base.get(id) ?? new Map()]
+    }))
   }, [sheet, work.base])
   const changed = useMemo(() => differences(people, reference, work.rows, month), [people, reference, work.rows, month])
   const counts = useMemo(() => staffing(work.rows, sheet), [work.rows, sheet])
@@ -293,11 +297,12 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   // A run that gave someone more days off than asked for tells of that as well.
   const extra = useMemo(() => new Map([...ran ? daysOffGaps(work.rows, ran.setting, ran.daysOff) : []].filter(([, gap]) => gap > 0)), [ran, work.rows])
   const offGaps = useMemo(() => new Map([...found.offGaps, ...extra]), [found, extra])
+  const units = useMemo(() => unitDays(work.rows), [work.rows])
   const blanks = people.reduce((total, person) =>
     total + blankDates(work.rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const cards = shifts.filter((shift) => shift.selectable)
   const wide = Math.max(1, ...shifts.filter((shift) => shift.kind !== "duty").filter((shift) => shift.selectable || sheet.days.some((day) => day.code === shift.code))
-    .map((shift) => shiftBadge({ code: shift.code }, false).length))
+    .map((shift) => shiftBadge({ code: shift.code }, false).length), ...(sheet.elsewhere ?? []).map((day) => shiftBadge(day, false).length))
   const blocked = sendProblem(sheet, work.edits, work.rows)
   const version = versionText(sheet)
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
@@ -310,6 +315,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   const reminders: Reminder[] = [...found.list, ...extraNote ? [{ ...extraNote, tone: "orange", about: "休假" } as const] : []]
   const ranText = ran && `已自動排入 ${ran.count} 格`
   const staffed = ran && !found.short.size && { title: "人力足夠", detail: "各時段都達到需要人數" }
+  const unitNote = units.days > 0 && { title: units.title, detail: `灰底 ${units.days} 天，改排後由這份取代` }
   const changedText = `橘框 ${changed.length} 人 ${changedDays} 天`
   // Beside a roster in force, days sent for approval have the edge too; only the rest is saved and not sent.
   const savedText = !unsaved && totals.days ? `，${totals.days < changedDays ? `其中 ${totals.days} 天` : ""}已儲存、尚未送出` : ""
@@ -358,10 +364,12 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
 
   /** Why this day cannot take the card. */
   function refusal({ employeeId, date }: SheetCell, entry: RosterEntry | null) {
+    const now = latest.current.rows.get(employeeId)?.get(date)
+    if (!entry && now?.unit) return `${nameOf(employeeId)} ${shortRosterDate(date)} 是${now.unit}已生效的班，不能清除。要改排，請直接排上新的班別或休假。`
     if (entry && longLeaveOn(longLeaves ?? undefined, employeeId, date)) return `${nameOf(employeeId)} ${shortRosterDate(date)} 已核准長假。不能排班。`
     if (sheet.leaveDays.some((day) => day.employeeId === employeeId && day.date === date) && !work.edits.get(employeeId)?.has(date)) {
       return `${nameOf(employeeId)} ${shortRosterDate(date)} 已申請請假，銷假後才能改排。${
-        work.rows.get(employeeId)?.get(date)?.duty ? "要改派值班，請點選值班卡片再點這格。" : ""}`
+        now?.duty && !now.unit ? "要改派值班，請點選值班卡片再點這格。" : ""}`
     }
   }
 
@@ -415,12 +423,14 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   /** Adds 值班 to days that have a shift or a day off, or takes it off them. */
   function putDuty(cells: SheetCell[], duty: RosterDuty | null) {
     const step = { type: "duty" as const, duty, stroke: stroke.current }
+    const held = (cell: SheetCell) => latest.current.rows.get(cell.employeeId)?.get(cell.date)
     const free: SheetCell[] = []
     let reason: string | undefined
     for (const cell of cells) {
       const day = `${nameOf(cell.employeeId)} ${shortRosterDate(cell.date)}`
       const refused = !duty ? undefined : longLeaveOn(longLeaves ?? undefined, cell.employeeId, cell.date) ? `${day} 已核准長假。不能排值班。`
-        : !latest.current.rows.get(cell.employeeId)?.has(cell.date) ? `${day} 還沒排班別或休假，不能加排值班。` : undefined
+        : !held(cell) ? `${day} 還沒排班別或休假，不能加排值班。`
+        : held(cell)!.unit ? `${day} 是${held(cell)!.unit}已生效的班。請先改排班別或休假，再加排值班。` : undefined
       if (refused) { reason ??= refused; continue }
       free.push(cell)
       latest.current = sheetReducer(latest.current, { ...step, cells: [cell] })
@@ -435,7 +445,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
   /** What pressing this cell with the card does to it and to the cells drawn over after it: a 值班 it has already comes off. */
   function placing(card: Card, from: SheetCell) {
     if (!card.duty) return (cells: SheetCell[]) => put(cells, card.entry)
-    const held = latest.current.rows.get(from.employeeId)?.get(from.date)?.duty?.code === card.duty.code
+    const now = latest.current.rows.get(from.employeeId)?.get(from.date)
+    const held = !now?.unit && now?.duty?.code === card.duty.code
     return (cells: SheetCell[]) => putDuty(cells, held ? null : card.duty!)
   }
 
@@ -458,7 +469,11 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     if (picked) {
       stroke.current += 1
       placing(picked, cell)([cell])
-    } else if (work.rows.get(cell.employeeId)?.has(cell.date)) {
+      return
+    }
+    const now = work.rows.get(cell.employeeId)?.get(cell.date)
+    if (now?.unit) tell(`${nameOf(cell.employeeId)} ${shortRosterDate(cell.date)} 是${now.unit}已生效的班。要改排，請先點選班別或休假卡片。`)
+    else if (now) {
       const reason = refusal(cell, null)
       if (reason) tell(reason)
       else setEditing(cell)
@@ -732,8 +747,8 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
     setExporting(true)
     try {
       await downloadSheet({ sheet, rows: work.rows, reference, calendar, counts, duties, short: found.short, offGaps, at: taipeiStamp(new Date().toISOString()),
-        people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [version.title, version.force && forceText, version.detail, sizeText, ranText, staffed && staffed.title, ...reminders.map((item) => item.full), changedNote && `${changedNote.title}：${changedNote.detail}`,
+        people: people.map((person) => ({ person, badge: nameTag(person, units.units.get(person.employeeId))?.text })),
+        notes: [version.title, version.force && forceText, version.detail, sizeText, ranText, staffed && staffed.title, ...reminders.map((item) => item.full), changedNote && `${changedNote.title}：${changedNote.detail}`, unitNote && `${unitNote.title}：${unitNote.detail}`,
           unsaved > 0 && "含尚未儲存的變更"].filter((note) => typeof note === "string") })
     } catch {
       tell("暫時無法匯出全單位班表，請稍後再試。")
@@ -816,6 +831,7 @@ function SheetBoard({ loaded, today, viewerId, navigation, closeButton, board, r
         {ran && ranText && <StatusNote tone="blue" icon="filled" title={ranText}
           detail={!unsaved ? "已儲存、尚未送出" : work.past.at(-1)?.edits === ran.before ? "尚未儲存，可按「復原」取消" : "尚未儲存"} />}
         {staffed && <StatusNote tone="green" icon="done" {...staffed} />}
+        {unitNote && <StatusNote tone="blue" icon="unit" {...unitNote} />}
         {!ran && changedNote && <StatusNote tone="orange" icon="changed" {...changedNote} wide={!sheet.previous.length} />}
       </SheetStatusBar>
       <div className={styles.tray}>

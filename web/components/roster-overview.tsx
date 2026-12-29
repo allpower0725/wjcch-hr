@@ -85,6 +85,7 @@ export function RosterWeek({ date, today, people, days, shifts, navigationPendin
                     : entry ? <WeekShift entry={entry} shifts={shifts} pending={pending} />
                       : action ? <Plus size={18} aria-hidden="true" /> : <span className={styles.weekBlank}>未排</span>}
                   {pending && <span className="sr-only">（未生效）</span>}
+                  {entry?.unit && <span className={styles.unitTag}>{entry.unit}</span>}
                   {entry?.source && <span className={styles.sourceTag}>{sourceLabel(entry.source)}</span>}
                 </>
                 return <td key={day} data-holiday={holidayOn?.(day) ? "true" : undefined} data-current={day === date}>{action
@@ -145,9 +146,9 @@ export function RosterTimeTrack({ slots, start, end, showEffect = false, showCar
   )
 }
 
-/** What a time on the day's timeline still needs said: whose day it belongs to, and that it is not in force yet. */
-function slotNote(carried: boolean, pending: boolean) {
-  const notes = [carried && "前一天的班", pending && "尚未生效"].filter(Boolean)
+/** What a time on the day's timeline still needs said: the other unit it is for, whose day it belongs to, and that it is not in force yet. */
+function slotNote(unit: string | undefined, carried: boolean, pending: boolean) {
+  const notes = [unit, carried && "前一天的班", pending && "尚未生效"].filter(Boolean)
   return notes.length ? `（${notes.join("，")}）` : ""
 }
 
@@ -206,7 +207,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           return (
             <div className={styles.timelineRow} key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong><span>{slots.map((slot) =>
-                rangeLabel(slot) + slotNote(showCarried && slot.carried, showEffect && !slot.effective)).join("、")}</span></div>
+                rangeLabel(slot) + slotNote(slot.unit, showCarried && slot.carried, showEffect && !slot.effective)).join("、")}</span></div>
               <RosterTimeTrack slots={slots} start={start} end={end} showEffect={showEffect} showCarried={showCarried}
                 own={person.employeeId === ownId} />
             </div>
@@ -219,7 +220,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
         {weekly && (
           <div className={styles.staffing}>
             <strong>同時在班</strong>
-            <ul>{concurrentStaffing(lanes, start, end).map((span) =>
+            <ul>{concurrentStaffing(lanes.map((lane) => lane.filter((slot) => !slot.unit)), start, end).map((span) =>
               <li key={span.start}><span>{rangeLabel(span)}</span><strong>{span.count} 人</strong></li>
             )}</ul>
           </div>
@@ -232,7 +233,7 @@ export function RosterDateDetails({ date, people, days, shifts, weekly, draftAva
           const away = longLeaveOn(longLeaves, person.employeeId, date)
           const status = personStatus?.(person)
           const compactSummary = entry?.kind === "work" && entry.segments.length > 1
-            ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}${entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : ""}` : undefined
+            ? `${rosterShiftFor(entry, shifts)?.code ?? entry.code} ${segmentRanges(entry.segments).map(rangeLabel).join("/")}${entry.unit ? `（${entry.unit}）` : ""}${entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : ""}` : undefined
           return (
             <li key={person.employeeId} data-own={person.employeeId === ownId ? "true" : undefined}>
               <div><strong>{person.name}{person.employeeId === ownId && <span className={styles.ownTag}>我</span>}</strong>{person.jobTitle && <span>{person.jobTitle}</span>}

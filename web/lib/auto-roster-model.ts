@@ -82,7 +82,9 @@ export function autoModel(input: AutoInput, preferences: AutoPreferences = autoP
       const ranges = open.has(date) ? undefined : known.get(date)
       return ranges?.length && test(ranges) ? 1 : 0
     }
-    return { ...person, index, codes, known, open, name, pick, fixed }
+    /** The same, only where it staffs this unit. */
+    const here = (date: string, test: (ranges: MinuteRange[]) => boolean) => person.elsewhere?.has(date) ? 0 : fixed(date, test)
+    return { ...person, index, codes, known, open, name, pick, fixed, here }
   })
   const free = people.filter((person) => person.open.size)
   const everyShift = [...shifts.values(), ...people.flatMap((person) => [...person.known.values()].filter((ranges) => ranges.length))]
@@ -179,7 +181,7 @@ export function autoModel(input: AutoInput, preferences: AutoPreferences = autoP
         const today = (ranges: MinuteRange[]) => covers(onDuty(ranges), start, end)
         const carried = (ranges: MinuteRange[]) => covers(onDuty(ranges), start + dayMinutes, end + dayMinutes)
         const list = people.flatMap((person) => [...after ? [] : person.pick(date, 1, today), ...person.pick(last, 1, carried)])
-        const here = people.reduce((total, person) => total + (after ? 0 : person.fixed(date, today)) + person.fixed(last, carried), 0)
+        const here = people.reduce((total, person) => total + (after ? 0 : person.here(date, today)) + person.here(last, carried), 0)
         if (!list.length) continue
         staffed = true
         if (need > here) rule([...list, [1, `short_${id}`]], ">=", need - here)

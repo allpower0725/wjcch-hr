@@ -24,7 +24,7 @@ export const plannedDaysOff = (days: RosterDay[], employeeId: number, month: str
   [plainDayOff, requestedDayOff].flatMap((code) => daysOf(days, employeeId, code)).filter((date) => date.startsWith(month + "-")).length
 
 /**
- * The hours free for the chosen dates. The balance came with the page, so days saved since then are taken off here and
+ * The hours free for the chosen dates. Those another unit has in force are part of the balance, not of what is planned here. The balance came with the page, so days saved since then are taken off here and
  * the chosen ones are given back. A past month sets nothing aside until it is sent, and 長假 days take no hours.
  */
 export function leaveRoom({ code, availableMinutes, loaded, current, employeeId, month, today, dates, away }: {
@@ -38,9 +38,10 @@ export function leaveRoom({ code, availableMinutes, loaded, current, employeeId,
   dates: string[]
   away(date: string): boolean
 }): LeaveRoom {
+  const here = (days: RosterDay[]) => days.filter((day) => !day.unit)
   const inMonth = (date: string) => date.startsWith(month + "-") && !away(date)
-  const setAside = month < today.slice(0, 7) ? 0 : daysOf(loaded, employeeId, code).filter(inMonth).length
-  const planned = daysOf(current, employeeId, code).filter(inMonth)
+  const setAside = month < today.slice(0, 7) ? 0 : daysOf(here(loaded), employeeId, code).filter(inMonth).length
+  const planned = daysOf(here(current), employeeId, code).filter(inMonth)
   const kept = planned.filter((date) => dates.includes(date)).length
   return { minutes: availableMinutes + (setAside - planned.length + kept) * leaveDayMinutes, kept }
 }

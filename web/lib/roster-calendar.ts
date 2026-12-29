@@ -149,6 +149,8 @@ export function rosterShiftTitle(shift: Pick<RosterShiftType, "code" | "name" | 
 }
 
 export function rosterShiftFor(entry: RosterEntry, shifts: RosterShiftType[]) {
+  // Another unit's code may stand for another shift here.
+  if (entry.unit && entry.kind === "work") return undefined
   const pinned = entry.shiftId === undefined ? undefined : shifts.find((shift) => shift.id === entry.shiftId)
   return pinned ??
     shifts.find((shift) => shift.code === entry.code && shift.selectable) ??
@@ -173,15 +175,16 @@ export function rosterShiftChoices(shifts: RosterShiftType[], initial?: RosterEn
 
 export function rosterEntrySummary(entry: (RosterEntry & { name?: string }) | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
-  if (entry.name) return entry.name + (entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : "")
+  const from = entry.unit ? `${entry.unit}的${entry.kind === "work" ? " " : ""}` : ""
+  if (entry.name) return from + entry.name + (entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : "")
   const shift = rosterShiftFor(entry, shifts)
   const name = shift ? rosterShiftTitle(shift) : entry.code
-  return `${entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`}${
+  return `${from}${entry.kind === "off" ? name : `${name} · ${segmentRanges(entry.segments).map(rangeLabel).join("、")}`}${
     entry.duty ? ` ＋ ${dutyName(entry.duty, shifts)}` : ""}`
 }
 
-/** Work within a stretch of a day; carried when it belongs to the day before and runs past midnight. */
-export type WorkRange = MinuteRange & { effective: boolean; carried: boolean }
+/** Work within a stretch of a day; carried when it belongs to the day before and runs past midnight, unit when for another unit. */
+export type WorkRange = MinuteRange & { effective: boolean; carried: boolean; unit?: string }
 
 export function workWindow(days: Map<string, RosterDay> | undefined, date: string, start: number, end: number): WorkRange[] {
   return [-1, 0, 1].flatMap((offset) => {
@@ -190,7 +193,7 @@ export function workWindow(days: Map<string, RosterDay> | undefined, date: strin
     return segmentRanges(entry.segments).flatMap((segment) => {
       const first = Math.max(start, segment.start + offset * dayMinutes)
       const last = Math.min(end, segment.end + offset * dayMinutes)
-      return first < last ? [{ start: first, end: last, effective: entry.effective === true, carried: offset < 0 }] : []
+      return first < last ? [{ start: first, end: last, effective: entry.effective === true, carried: offset < 0, ...entry.unit && { unit: entry.unit } }] : []
     })
   }).sort((first, second) => first.start - second.start)
 }

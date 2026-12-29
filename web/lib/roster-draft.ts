@@ -7,7 +7,8 @@ export type RosterSegment = {
 
 /** 值班 added to a day that has a shift or a day off, in minutes from its midnight. It counts as a time, never as hours. */
 export type RosterDuty = { code: string; shiftId?: number; start: number; end: number }
-export type RosterEntry = { code: string; note: string | null; shiftId?: number; duty?: RosterDuty } &
+/** unit: another unit's day in force, which the person keeps until theirs plans it. */
+export type RosterEntry = { code: string; note: string | null; shiftId?: number; duty?: RosterDuty; unit?: string } &
   ({ kind: "work"; segments: RosterSegment[] } | { kind: "off"; segments: [] })
 /** An approved 調班 or 代班 that changed an effective day: the case, the people it concerned and the managers who approved it. */
 export type RosterSource = { caseId: string; kind: "swap" | "substitute"; people: number[]; reviewers: number[] }

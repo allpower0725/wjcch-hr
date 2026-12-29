@@ -9,7 +9,7 @@ import { ArrowRight, Send, X } from "lucide-react"
 import { shortRosterDate } from "../lib/roster-calendar"
 import { sheetReminders, type SheetRules } from "../lib/roster-reminders"
 import { rosterMonthLabel, type ApprovalFailure, type ApprovalPost, type HospitalAction } from "../lib/roster-approval"
-import { blankDates, dateRuns, stampLabel, type SheetDifference, type SheetProblem, type SheetRow, type UnitSheet } from "../lib/unit-sheet"
+import { blankDates, dateRuns, plannedHere, stampLabel, type SheetDifference, type SheetProblem, type SheetRow, type UnitSheet } from "../lib/unit-sheet"
 import { HospitalActionField } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
 import { MoreLine, ReminderLines } from "./sheet-status"
@@ -44,9 +44,10 @@ export function SheetSendDialog({ sheet, rows, rules, holidays, changed, senderN
   const lock = useRef(false)
   const { stage, version, month } = sheet
   const row = (id: number) => rows.get(id)!
-  const sent = sheet.people.filter((person) => row(person.employeeId).size)
+  const sent = sheet.people.filter((person) => plannedHere(row(person.employeeId)))
   const empty = sheet.people.filter((person) => !row(person.employeeId).size && person.status !== "leave")
-  const blanks = sent.map((person) => ({ person, dates: blankDates(row(person.employeeId), person.employeeId, month, sheet.longLeaves) }))
+  // Another unit's days are no part of what is sent, but whoever has them is not blank all month.
+  const blanks = sheet.people.filter((person) => row(person.employeeId).size).map((person) => ({ person, dates: blankDates(row(person.employeeId), person.employeeId, month, sheet.longLeaves) }))
     .filter((item) => item.dates.length)
   const blankDays = blanks.reduce((total, item) => total + item.dates.length, 0)
   // Whoever is still blank is sent that way, so the blanks no longer count as days that can be filled.

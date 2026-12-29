@@ -837,3 +837,18 @@ SELECT case_type, status, count(*) FROM hr.approval_case WHERE case_type IN ('ov
 資料庫測試在 `database/tests/test_unit_roster_sheet.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境的函式與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用；沒有 `unitPlan` 時新網頁不顯示提示。
 
 回復時以 `psql -1` 執行 `database/tools/rollback-saved-sheet-notice.sql`，還原函式並刪除 journal 列。網頁不必切回。
+
+## 調單位後的班表銜接
+
+`20270112090000_carry_rosters_across_units` migration 新增兩個函式並調整十個函式。不新增資料表、欄位、索引或限制條件，除 journal 列外不寫入資料。須在 `20270111090000` 之後套用。
+
+- 新增 `hr.roster_days_elsewhere`：指定人員與日期在其他單位已生效的班，附單位名稱。`in_force` 表示目前以那一天為準。
+- 新增 `hr.roster_version_overlaps`：一份班表與本人其他班次重疊的日期。被這份班表取代的原單位班次，以及原單位未生效的班表都不算重疊。
+- `roster_unit_sheet`、`roster_review_month` 多回傳 `elsewhere`；`roster_workspace_draft` 併入原單位的班並以 `unit` 標示；`roster_sheet_rules` 的跨月連續上班計入原單位的班。
+- `roster_unit_sheet_check`、`roster_approval_version_issue`、`roster_member_submit` 改用同一個重疊判斷。`roster_unit_sheet_check` 與 `roster_member_submit` 擋下改排已有請假申請的原單位班次。`roster_member_submit` 與 `roster_unit_sheet_send` 把被取代的特休假與補休假加回餘額。
+- `roster_copy_version_days`：原單位產生新版本時，略過新單位已改排並生效的日子。
+- `roster_case_apply`：原單位留下的草稿不再擋下調班與代班；簽核中的班表仍會擋下。
+
+兩個新函式只授權給 `hr`。資料庫測試在 `database/tests/test_rosters_across_units.py`。部署時先在 `wjcch_db_test.hr` 套用並執行資料庫測試，核對正式環境的函式與 migration 的基礎相同，再到 Supabase `wjcch.hr` 套用並寫入 journal，最後推送網頁。新舊網頁都能使用；舊網頁不標示原單位。
+
+回復時以 `psql -1` 執行 `database/tools/rollback-rosters-across-units.sql`，還原十個函式、移除兩個新函式並刪除 journal 列。網頁不必切回。

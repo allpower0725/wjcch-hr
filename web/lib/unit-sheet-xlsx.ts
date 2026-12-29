@@ -42,6 +42,8 @@ const tones: Record<ShiftTone, { backgroundColor?: string; textColor: string }> 
   away: { backgroundColor: "#F8E7E4", textColor: "#893A38" },
   duty: { backgroundColor: "#E9E1F7", textColor: "#57408A" },
 }
+/** Another unit's day, in force until this one plans it. */
+const elsewhere = { backgroundColor: "#E9EDF2", textColor: "#506477", borderColor: "#7D90A4", borderStyle: "dashed" } as const
 const line = { borderColor: "#9FB3C8", borderStyle: "thin" } as const
 const changedLine = { borderColor: "#E08A5C", borderStyle: "thick" } as const
 const lacking = { backgroundColor: "#FCECEB", textColor: "#A43D41" }
@@ -83,7 +85,7 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
     const entry = rowOf(person).get(date)
     const lines = linesOf(person, date)
     const away = !entry && longLeaveOn(longLeaves ?? undefined, person.employeeId, date)
-    const tone = entry ? toneOf(entry) : away ? tones.away : undefined
+    const tone = entry ? entry.unit ? elsewhere : toneOf(entry) : away ? tones.away : undefined
     return {
       value: entry ? lines.join("\n") : away ? "假" : undefined, type: String, fontWeight: "bold", ...middle, ...lines.length > 1 && { wrap: true },
       backgroundColor: dayFill(date, "#FDF1EC", "#EFF6FD"), ...tone && Object.fromEntries(Object.entries(tone).filter(([, color]) => color)),
@@ -99,14 +101,18 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
       hours(workMinutes), ...duties ? [{ value: duties.people.get(person.employeeId) ?? 0, type: Number, ...base }] : [], hours(annual), hours(comp)]
   }
 
-  const used = new Set(people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => rosterShiftFor(entry, shifts)?.id)))
+  const planned = (person: SheetPerson) => [...rowOf(person).values()].filter((entry) => !entry.unit)
+  const used = new Set(people.flatMap(({ person }) => planned(person).map((entry) => rosterShiftFor(entry, shifts)?.id)))
   const timed = shifts.filter((shift) => shift.kind === "work" && shift.defaults.length > 0 && (shift.selectable || used.has(shift.id)))
-  const heldDuty = new Set(people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => entry.duty?.code)))
+  const heldDuty = new Set(people.flatMap(({ person }) => planned(person).map((entry) => entry.duty?.code)))
   const dutyTypes = shifts.filter((shift) => shift.kind === "duty" && shift.defaults.length > 0 && (shift.selectable || heldDuty.has(shift.code)))
+  // The times of another unit's shifts, once each.
+  const others = [...new Set(people.flatMap(({ person }) => [...rowOf(person).values()].flatMap((entry) => entry.unit && entry.kind === "work"
+    ? [`${entry.unit}　${shiftBadge(entry, false)}　${segmentRanges(entry.segments).map(rangeLabel).join("、")}`] : [])))].sort()
   const own = people.flatMap(({ person }) => dates.flatMap((date): Row[] => {
     const entry = rowOf(person).get(date)
     const times = adjustedTimes(entry, shifts)
-    if (!entry || !times && !entry.note) return []
+    if (!entry || entry.unit || !times && !entry.note) return []
     const text = [rosterDateLabel(date), shiftBadge(entry, false), times?.map(rangeLabel).join("、"), entry.note].filter(Boolean).join("　")
     return [[{ value: person.name, type: String, fontWeight: "bold" }, { value: text, type: String, columnSpan: span - 1 }, ...fill(span - 2)]]
   }))
@@ -135,6 +141,7 @@ export function sheetExport({ sheet, people, rows, reference, calendar, counts, 
       { value: shift.defaults.map(rangeLabel).join("、"), type: String, columnSpan: span - 1 }, ...fill(span - 2)]),
     ...dutyTypes.map((shift): Row => [{ value: dutyBadge(shift.name), type: String, fontWeight: "bold", ...middle, ...tones.duty },
       { value: `${shift.name}　${shift.defaults.map(rangeLabel).join("、")}`, type: String, columnSpan: span - 1 }, ...fill(span - 2)])] : [],
+    ...others.length ? [[], wide("原單位的班（灰底）", { fontWeight: "bold" }), ...others.map((text) => wide(text))] : [],
     ...own.length ? [[], wide("微調時段與備註", { fontWeight: "bold" }), ...own] : [],
   ]
   const code = Math.max(3, ...people.flatMap(({ person }) => [...rowOf(person).values()].map((entry) => textWidth(shiftBadge(entry, false)))))

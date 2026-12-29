@@ -150,7 +150,7 @@ export function sheetReminders({ sheet, people, rows, rules, holidays, settled =
 
 /** Where people are missing though everyone still blank would come; those with nothing planned all month are not waited for. */
 function staffShortages(sheet: Month, rows: ReadonlyMap<number, SheetRow>, spans: AutoSpan[], holidays: ReadonlySet<string>, settled: boolean) {
-  const found = shortages([...rows].map(([id, row]) => workedRanges(sheet, id, row)), { spans }, sheet.month, holidays)
+  const found = shortages([...rows].map(([id, row]) => workedRanges(sheet, id, row, true)), { spans }, sheet.month, holidays)
   if (settled || !found.length) return found
   const blank = [...rows].filter(([, row]) => row.size).map(([id, row]) => new Set(blankDates(row, id, sheet.month, sheet.longLeaves)))
   // How far into the next day a shift of the unit lasts: whoever is blank the day before could still have it.

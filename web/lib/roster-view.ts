@@ -51,9 +51,12 @@ export function ownFirst<T extends { employeeId: number }>(people: T[], viewerId
   return [...people].sort((first, second) => Number(second.employeeId === viewerId) - Number(first.employeeId === viewerId))
 }
 
-/** How many of the people work that day; days off and blank days do not count. */
+/** How many of the people work that day for the unit; days off, blank days and shifts of another unit do not count. */
 export function workingCount(people: { employeeId: number }[], days: RosterDays, date: string) {
-  return people.filter((person) => days.get(person.employeeId)?.get(date)?.kind === "work").length
+  return people.filter((person) => {
+    const day = days.get(person.employeeId)?.get(date)
+    return day?.kind === "work" && !day.unit
+  }).length
 }
 
 /** The viewer's own day as a date cell reads it aloud. */

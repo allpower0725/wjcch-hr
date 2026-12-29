@@ -348,6 +348,14 @@
   color: #893a38;
 }
 
+/* Another unit's day, in force until this one plans it. */
+.dayBadge[data-elsewhere] {
+  outline: 1px dashed #7d90a4;
+  outline-offset: -1px;
+  background: #e9edf2;
+  color: #506477;
+}
+
 .dayCountTotal {
   display: none;
 }
@@ -1215,6 +1223,19 @@
   font-size: var(--text-small);
   font-weight: 650;
   line-height: 1.5;
+}
+
+.unitTag {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border: 1px solid #7d90a4;
+  border-radius: 0.375rem;
+  background: var(--white);
+  color: #3f5265;
+  font-size: var(--text-small);
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .sourceTag {

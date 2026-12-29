@@ -22,14 +22,16 @@ export function WeekShift({ entry, shifts, pending }: { entry: RosterEntry & { n
   // A shift with no times to look up, as one from before the unit's shifts, shows the day's.
   const times = entry.kind === "off" ? undefined : shift?.defaults.length ? adjustedTimes(entry, shifts) : segmentRanges(entry.segments)
   const chip = (
-    <span className={`${styles.chip} ${styles.week}`} data-tone={entryTone(entry)} data-pending={pending || undefined}>
+    <span className={`${styles.chip} ${styles.week}`} data-tone={entryTone(entry)} data-pending={pending || undefined}
+      data-elsewhere={entry.unit && ""}>
       <span>{entry.kind === "off" || shift?.legacy ? entryName(entry, shifts) : entry.code}</span>
       {times?.map((time) => <span key={time.start} className={styles.times}>{shortRange(time)}</span>)}
     </span>
   )
   if (!entry.duty) return chip
   return <span className={styles.stack}>{chip}
-    <span className={`${styles.chip} ${styles.week} ${styles.under}`} data-tone="duty" data-pending={pending || undefined}>
+    <span className={`${styles.chip} ${styles.week} ${styles.under}`} data-tone="duty" data-pending={pending || undefined}
+      data-elsewhere={entry.unit && ""}>
       {dutyName(entry.duty, shifts)}</span></span>
 }
 

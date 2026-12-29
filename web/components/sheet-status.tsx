@@ -3,7 +3,7 @@
 import type { ComponentType, ReactNode } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { ChevronRight, CircleCheck, Clock, RotateCcw, TriangleAlert, Undo2, Users, WandSparkles, X } from "lucide-react"
+import { ArrowLeftRight, ChevronRight, CircleCheck, Clock, RotateCcw, TriangleAlert, Undo2, Users, WandSparkles, X } from "lucide-react"
 import type { Reminder } from "../lib/roster-reminders"
 import { forceText, type NoteGroup, type SheetStatus } from "../lib/unit-sheet"
 import buttons from "./action-button.module.css"
@@ -12,7 +12,7 @@ import styles from "./sheet-status.module.css"
 
 type Icon = ComponentType<{ size?: number; "aria-hidden"?: "true" }>
 const stateIcons: Record<SheetStatus, Icon> = { live: CircleCheck, returned: Undo2, waiting: Clock, taken: RotateCcw, unsent: Users }
-const noteIcons = { alert: TriangleAlert, done: CircleCheck, filled: WandSparkles, reading: Clock }
+const noteIcons = { alert: TriangleAlert, done: CircleCheck, filled: WandSparkles, reading: Clock, unit: ArrowLeftRight }
 
 const Words = ({ title, children }: { title: ReactNode; children: ReactNode }) =>
   <span className={styles.words}><strong>{title}</strong><span>{children}</span></span>

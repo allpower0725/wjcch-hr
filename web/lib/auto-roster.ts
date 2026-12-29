@@ -216,6 +216,8 @@ export type AutoInput = {
     daysOff: number
     /** Days planned already, and the end of the month before. */
     row: ReadonlyMap<string, AutoDay>
+    /** Those of them worked for another unit: they count for the person and staff nothing here. */
+    elsewhere?: ReadonlySet<string>
     /** Days to fill. */
     open: string[]
     /** How often they worked each shift lately. */

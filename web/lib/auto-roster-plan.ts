@@ -9,7 +9,7 @@ import { monthDates, offsetDate, segmentRanges } from "./roster-calendar"
 import { isPlainDayOff } from "./roster-days-off"
 import { validRosterMonth, type RosterEntry, type RosterShiftType } from "./roster-draft"
 import {
-  editedRow, fromChanges, parseSheetChanges, sameEntry, sheetRows, shiftEntry, workedRanges, type SheetChange, type SheetEdits, type SheetRow,
+  editedRow, fromChanges, parseSheetChanges, sameEntry, sheetBase, shiftEntry, workedRanges, type SheetChange, type SheetEdits, type SheetRow,
   type UnitSheet,
 } from "./unit-sheet"
 import { cellKey, type FilledCells, type SheetCell } from "./unit-sheet-state"
@@ -116,7 +116,7 @@ export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: 
   changes: SheetChange[]
   daysOff: Readonly<Record<string, number>>
 }): { input: AutoInput; kept: AutoFilled[] } {
-  const base = sheetRows(sheet.days)
+  const base = sheetBase(sheet)
   const edits = fromChanges(changes, sheet, base)
   const rows = new Map(sheet.people.map(({ employeeId: id }) => [id, editedRow(base.get(id), edits.get(id))]))
   const blanks = blanksToFill(sheet, rows, setting, read.employment)
@@ -133,12 +133,17 @@ export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: 
     const set = (date: string, entry: RosterEntry) => row.set(date,
       longLeaveOn(sheet.longLeaves ?? undefined, employeeId, date) || wholeLeaveOn(sheet.wholeLeaveDays, employeeId, date)
         ? { employeeId, date, code: entry.code, ranges: [] } : dayOf(employeeId, date, entry))
-    for (const day of sheet.before) if (day.employeeId === employeeId) set(day.date, day)
+    const elsewhere = new Set<string>()
+    for (const day of sheet.before) if (day.employeeId === employeeId) {
+      set(day.date, day)
+      if (day.unit) elsewhere.add(day.date)
+    }
     for (const [date, entry] of rows.get(employeeId)!) {
       set(date, entry)
-      kept.push({ employeeId, date, code: entry.code })
+      if (entry.unit) elsewhere.add(date)
+      else kept.push({ employeeId, date, code: entry.code })
     }
-    return { employeeId, daysOff: daysOff[employeeId] ?? 0, row, open: blanks.get(employeeId) ?? [], past }
+    return { employeeId, daysOff: daysOff[employeeId] ?? 0, row, elsewhere, open: blanks.get(employeeId) ?? [], past }
   })
   return { input: { month: sheet.month, setting, shifts: autoShifts(sheet.shifts), holidays, people }, kept }
 }
@@ -146,7 +151,7 @@ export function autoInput({ sheet, read, setting, holidays, changes, daysOff }: 
 /** What is short on the sheet as it stands now. */
 export function sheetShortages(sheet: Pick<UnitSheet, "month" | "before" | "longLeaves" | "wholeLeaveDays">, rows: ReadonlyMap<number, SheetRow>,
   setting: Pick<AutoSetting, "spans">, holidays: ReadonlySet<string>): AutoShortage[] {
-  return shortages([...rows].map(([id, row]) => workedRanges(sheet, id, row)), setting, sheet.month, holidays)
+  return shortages([...rows].map(([id, row]) => workedRanges(sheet, id, row, true)), setting, sheet.month, holidays)
 }
 
 /** The days off a row holds, 特休 and other leave aside. */

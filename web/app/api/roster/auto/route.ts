@@ -10,7 +10,7 @@ import { lineTestMode } from "../../../../lib/line-test-db"
 import { rosterApproval } from "../../../../lib/roster-approval-db"
 import { canUseRosterDrafts, rosterSwitchWriteScope, type RosterMode } from "../../../../lib/roster-db"
 import { validRosterMonth } from "../../../../lib/roster-draft"
-import { editedRow, fromChanges, sheetRows, withEdits, type UnitSheet } from "../../../../lib/unit-sheet"
+import { editedRow, fromChanges, sheetBase, withEdits, type UnitSheet } from "../../../../lib/unit-sheet"
 
 // A month takes the solver up to 10 seconds, and twice that before it is stopped.
 export const maxDuration = 60
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     const { filled, milliseconds } = await fillRoster(input)
     if (!filled) return refuse("找不到符合單位設定的排法。請檢查已排的班次、每人休假天數，或放寬單位設定的班表規則。", 422)
 
-    const base = sheetRows(sheet.days)
+    const base = sheetBase(sheet)
     const edits = withEdits(fromChanges(post.changes, sheet, base), base, filled.map((cell: AutoFilled) =>
       ({ employeeId: cell.employeeId, date: cell.date, entry: filledEntry(cell.code, sheet.shifts) ?? null })))
     const rows = new Map(sheet.people.map(({ employeeId: id }) => [id, editedRow(base.get(id), edits.get(id))]))

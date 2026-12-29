@@ -2,7 +2,7 @@ import { withDuty } from "./duty"
 import { monthDates } from "./roster-calendar"
 import type { RosterDuty, RosterEntry } from "./roster-draft"
 import {
-  editedRow, fromChanges, sameEntry, sheetRows, toChanges, withEdits, type SheetEdits, type SheetRow, type UnitSheet,
+  belowOf, editedRow, fromChanges, sameEntry, sheetBase, toChanges, withEdits, type SheetEdits, type SheetRow, type UnitSheet,
 } from "./unit-sheet"
 
 export type SheetCell = { employeeId: number; date: string }
@@ -67,7 +67,7 @@ export type SheetClash = SheetCell & { mine: RosterEntry | null; theirs: RosterE
 /** Puts what was changed on screen onto a newer reading, day by day: only a day changed here is kept, the rest is as read. Where
  * both changed a day it holds what is on screen, and is named as a clash. taken counts the days that came from the reading. */
 export function mergeSheet(sheet: UnitSheet, { base: oldBase, edits, saved: oldSaved }: OnScreen): { edits: SheetEdits; clashes: SheetClash[]; taken: number } {
-  const base = sheetRows(sheet.days)
+  const base = sheetBase(sheet)
   const saved = sheet.plan ? fromChanges(sheet.plan.changes, sheet, base) : noEdits
   const cells: (SheetCell & { entry: RosterEntry | null })[] = []
   const clashes: SheetClash[] = []
@@ -92,7 +92,7 @@ export function mergeSheet(sheet: UnitSheet, { base: oldBase, edits, saved: oldS
 
 /** Starts from the changes kept on the server, or, when the sheet is read again, from those merged with what is on screen. */
 export function openSheet(sheet: UnitSheet, merged?: SheetEdits): SheetWork {
-  const base = sheetRows(sheet.days)
+  const base = sheetBase(sheet)
   const saved = sheet.plan ? fromChanges(sheet.plan.changes, sheet, base) : noEdits
   const edits = merged ?? saved
   const work = { sheet, base, edits: noEdits, rows: new Map() }
@@ -110,18 +110,23 @@ function changed(work: SheetWork, cells: (SheetCell & { entry: RosterEntry | nul
 export function sheetReducer(work: SheetWork, step: SheetStep): SheetWork {
   switch (step.type) {
     case "put": {
-      const cells = step.cells.filter(({ employeeId, date }) => {
+      /** What this unit has on the day; another unit's is planned over, never changed or cleared. */
+      const own = ({ employeeId, date }: SheetCell) => {
         const now = work.rows.get(employeeId)?.get(date)
+        return now?.unit ? undefined : now
+      }
+      const cells = step.cells.filter((cell) => {
+        const now = own(cell)
         // The same shift again leaves times and a note set for the day alone.
         return !(step.exact ? sameEntry(now, step.entry) : step.entry ? now?.kind === step.entry.kind && now.code === step.entry.code : !now)
       // Another shift leaves the day its 值班; clearing the day takes both.
-      }).map((cell) => ({ ...cell, entry: step.exact || !step.entry ? step.entry
-        : withDuty(step.entry, work.rows.get(cell.employeeId)?.get(cell.date)?.duty) }))
+      }).map((cell) => ({ ...cell, entry: !step.entry ? belowOf(work.sheet, cell.employeeId, cell.date)
+        : step.exact ? step.entry : withDuty(step.entry, own(cell)?.duty) }))
       return changed(work, cells, step.stroke)
     }
     case "duty": return changed(work, step.cells.flatMap((cell) => {
       const now = work.rows.get(cell.employeeId)?.get(cell.date)
-      return now && now.duty?.code !== step.duty?.code ? [{ ...cell, entry: withDuty(now, step.duty) }] : []
+      return now && !now.unit && now.duty?.code !== step.duty?.code ? [{ ...cell, entry: withDuty(now, step.duty) }] : []
     }), step.stroke)
     case "set": return changed(work, step.cells, step.stroke)
     case "fill": {

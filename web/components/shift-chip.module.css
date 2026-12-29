@@ -67,6 +67,15 @@
   --chip-text: #57408a;
 }
 
+/* Another unit's day, in force until this one plans it; a dashed edge would read as not in force yet. */
+.chip[data-elsewhere] {
+  --chip: #e9edf2;
+  --chip-line: #b4c0cc;
+  --chip-text: #506477;
+
+  border-style: solid;
+}
+
 /* 值班 goes under the shift or day off it was added to. */
 .stack {
   display: grid;

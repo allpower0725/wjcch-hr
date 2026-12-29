@@ -1,13 +1,13 @@
 import { memo, type CSSProperties, type ReactNode } from "react"
 import { daysOffGapText } from "../lib/auto-roster-plan"
 import { dutyBadge, dutyTimes, withDuty } from "../lib/duty"
-import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, shortRange, weekdayName } from "../lib/roster-calendar"
+import { dateWeekday, dutyName, monthDates, rosterDateLabel, rosterShiftFor, segmentRanges, shortRange, weekdayName } from "../lib/roster-calendar"
 import type { RosterEntry, RosterShiftType } from "../lib/roster-draft"
 import { tightNotices, type SheetRules } from "../lib/roster-reminders"
 import { leaveDayLabel, longLeaveLabel, longLeaveOn, wholeLeaveOn, type LongLeave } from "../lib/long-leave"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  adjustedTimes, dutyNotices, hourNumber, personTotals, sameEntry, staffingSpans,
+  adjustedTimes, dutyNotices, hourNumber, personTotals, sameEntry, staffingSpans, unitDays,
   type dutyCounts, type SheetCalendar, type SheetPerson, type SheetProblem, type SheetRow, type UnitSheet,
 } from "../lib/unit-sheet"
 import type { SheetCell } from "../lib/unit-sheet-state"
@@ -24,11 +24,19 @@ const badges = {
 export const badgeOf = (person: SheetPerson) => person.notice ? badges[person.notice]
   : person.source !== "none" || person.status === "leave" ? undefined : person.status === "returned" ? badges.returned : badges.none
 
-/** What a cell reads aloud: 林佳穎 3/3（三），D 班，時段 08–12、13:30–17:30. */
+/** What stands beside a name. 未送 gives its place to the unit whose days the person still has. */
+export function nameTag(person: SheetPerson, units: string[] | undefined): { text: string; title: string; unit?: boolean } | undefined {
+  const badge = badgeOf(person)
+  if (!units || badge && badge !== badges.none) return badge
+  return { text: units.join("、"), title: `灰底是${units.join("、")}已生效的班`, unit: true }
+}
+
+/** What a cell reads aloud: 林佳穎 3/3（三），D 班，時段 08–12、13:30–17:30; of another unit, 門診組的 D 班，時段 08–16. */
 export function cellSummary(entry: RosterEntry | undefined, shifts: RosterShiftType[]) {
   if (!entry) return "未排"
-  const times = adjustedTimes(entry, shifts)
-  return `${rosterShiftFor(entry, shifts)?.name ?? entry.code}${times ? `，時段 ${times.map(shortRange).join("、")}` : ""}${
+  const times = entry.unit && entry.kind === "work" ? segmentRanges(entry.segments) : adjustedTimes(entry, shifts)
+  const name = entry.unit && entry.kind === "work" ? ` ${entry.code} 班` : rosterShiftFor(entry, shifts)?.name ?? entry.code
+  return `${entry.unit ? `${entry.unit}的` : ""}${name}${times ? `，時段 ${times.map(shortRange).join("、")}` : ""}${
     entry.duty ? `，加排${dutyName(entry.duty, shifts)}` : ""}${entry.note ? `，備註 ${entry.note}` : ""}`
 }
 
@@ -149,7 +157,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
   activeDate: string | undefined
 }) {
   const totals = personTotals(person, row, month, longLeaves)
-  const badge = badgeOf(person)
+  const badge = nameTag(person, unitDays(new Map([[person.employeeId, row]])).units.get(person.employeeId))
   const gapText = offGap ? daysOffGapText(offGap) : undefined
   const notices = duties === undefined ? undefined : dutyNotices(person.employeeId, row, { before, leaveDays, shifts })
   const tight = rules && tightNotices(person.employeeId, row, { month, before, longLeaves, wholeLeaveDays }, rules, rules.worked[person.employeeId])
@@ -166,7 +174,7 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
         <div>
           {lead?.(person, place)}
           <span className={styles.person} data-own={own || undefined}>{person.name}</span>
-          {badge && <span className={styles.badge} title={person.returnReason ? `${badge.title}：${person.returnReason}` : badge.title}>{badge.text}</span>}
+          {badge && <span className={styles.badge} data-unit={"unit" in badge && badge.unit || undefined} title={person.returnReason ? `${badge.title}：${person.returnReason}` : badge.title}>{badge.text}</span>}
         </div>
       </th>
       {monthDates(month).map((date) => {
@@ -183,13 +191,13 @@ const PersonRow = memo(function PersonRow({ person, place, row, reference, month
         const summary = `${away ? `${longLeaveLabel(away)}${entry ? `，已排${cellSummary(entry, shifts)}` : ""}` : cellSummary(entry, shifts)}${onLeave ? `，${leaveDayLabel}` : ""}${
           changed ? "，已改" : ""}${problem ? `，${problem.message}` : ""}${notice ? `，${notice.text}` : ""}${close ? `，${close}` : ""}`
         return (
-          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message ?? ([notice?.text, close].filter(Boolean).join("，") || (onLeave ? leaveDayLabel : undefined))}
+          <td key={date} role="gridcell" data-cell={date} tabIndex={date === activeDate ? 0 : -1} title={problem?.message ?? ([entry?.unit && cellSummary(entry, shifts), notice?.text, close, onLeave && leaveDayLabel].filter(Boolean).join("，") || undefined)}
             data-day={holidays.has(date) ? "holiday" : dateWeekday(date) % 6 === 0 ? "weekend" : undefined}
             data-problem={problem ? "" : undefined} aria-label={`${person.name} ${rosterDateLabel(date)}，${summary}`}>
-            {entry ? <DayChips leave={onLeave && <span className={`${chips.chip} ${styles.shift}`} data-tone="away">休</span>} duty={entry.duty && <span className={`${chips.chip} ${styles.shift}`} data-tone="duty"
+            {entry ? <DayChips leave={onLeave && <span className={`${chips.chip} ${styles.shift}`} data-tone="away">休</span>} duty={entry.duty && <span className={`${chips.chip} ${styles.shift}`} data-tone="duty" data-elsewhere={entry.unit && ""}
               data-changed={changed && before?.duty?.code !== entry.duty.code || undefined} data-notice={notice ? "" : undefined}>
               {dutyBadge(dutyName(entry.duty, shifts))}</span>}>
-              <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-changed={shiftChanged || undefined} data-notice={close ? "" : undefined}
+              <span className={`${chips.chip} ${styles.shift}`} data-tone={entryTone(entry)} data-elsewhere={entry.unit && ""} data-changed={shiftChanged || undefined} data-notice={close ? "" : undefined}
                 data-adjusted={adjustedTimes(entry, shifts) ? "" : undefined} data-noted={entry.note ? "" : undefined}>{shiftBadge(entry, false)}</span></DayChips>
               : away ? <span className={`${chips.chip} ${styles.shift}`} data-tone="away" data-changed={changed || undefined}>假</span>
                 : changed ? <span className={styles.cleared} /> : null}

@@ -59,9 +59,12 @@ export type UnitSheet = {
   baseKey: string
   people: SheetPerson[]
   days: RosterDay[]
+  /** What another unit has in force for people who came from it, named in unit; a day of this unit takes its place. effective: none
+   * in force has yet. */
+  elsewhere?: RosterDay[]
   /** The roster in force, when the sheet starts from a case returned or taken back. */
   previous: RosterDay[]
-  /** The last day of the month before, whose night shifts still staff the first. */
+  /** The last day of the month before, whose night shifts still staff the first; those worked for another unit do not. */
   before: RosterDay[]
   /** Days in force that 請假 was asked for on; they stay until it is cancelled. */
   /** duty: the whole shift is on leave and the day has 值班, which a 代班人 takes over (covered) or nobody yet (open). */
@@ -133,10 +136,10 @@ export function stampLabel(value: string) {
 const segmentKey = (entry: RosterEntry) =>
   segmentRanges(entry.segments).map(({ start, end }) => `${start}-${end}`).join(",")
 
-/** Whether two days hold the same shift, times, note and 值班; the shift's version does not matter. */
+/** Whether two days hold the same shift, times, note and 值班 of the same unit; the shift's version does not matter. */
 export function sameEntry(first: RosterEntry | null | undefined, second: RosterEntry | null | undefined) {
   if (!first || !second) return !first && !second
-  return first.kind === second.kind && first.code === second.code && (first.note ?? "") === (second.note ?? "") &&
+  return first.unit === second.unit && first.kind === second.kind && first.code === second.code && (first.note ?? "") === (second.note ?? "") &&
     first.duty?.code === second.duty?.code && segmentKey(first) === segmentKey(second)
 }
 
@@ -168,6 +171,29 @@ export function sheetRows(days: RosterDay[]): Map<number, SheetRow> {
 
 const emptyRow: SheetRow = new Map()
 
+/** Each person's month as it was read: the unit's days, and under them those another unit has in force. */
+export const sheetBase = ({ days, elsewhere = [] }: Pick<UnitSheet, "days" | "elsewhere">) => sheetRows([...elsewhere, ...days])
+
+/** What a day falls back to once the unit's shift is taken off it: another unit's in force, or nothing. */
+export const belowOf = ({ elsewhere = [] }: Pick<UnitSheet, "elsewhere">, employeeId: number, date: string): RosterEntry | null =>
+  sheetRows(elsewhere.filter((day) => day.employeeId === employeeId && day.date === date)).get(employeeId)?.get(date) ?? null
+
+/** Whether the unit itself has planned any day of the row. */
+export const plannedHere = (row: SheetRow | undefined) => [...row?.values() ?? []].some((entry) => !entry.unit)
+
+/** Who still has days of another unit, with the names of those units, and how many days those are. */
+export function unitDays(rows: ReadonlyMap<number, SheetRow>) {
+  let days = 0
+  const units = new Map<number, string[]>()
+  for (const [employeeId, row] of rows) {
+    const names = [...row.values()].flatMap((entry) => entry.unit ?? [])
+    if (!names.length) continue
+    days += names.length
+    units.set(employeeId, [...new Set(names)])
+  }
+  return { units, days, title: `${units.size} 人有原單位的班` }
+}
+
 /** Puts cells into the edits; one that is back to what the sheet starts from is no edit. People not touched keep their map. */
 export function withEdits(edits: SheetEdits, base: ReadonlyMap<number, SheetRow>,
   cells: { employeeId: number; date: string; entry: RosterEntry | null }[]): SheetEdits {
@@ -198,7 +224,9 @@ export function editedRow(base: SheetRow | undefined, edits: ReadonlyMap<string,
 }
 
 export function toChanges(edits: SheetEdits): SheetChange[] {
-  return [...edits].flatMap(([employeeId, row]) => [...row].map(([date, entry]): SheetChange => {
+  return [...edits].flatMap(([employeeId, row]) => [...row].map(([date, held]): SheetChange => {
+    // Another unit's day is there again once this unit's is taken off.
+    const entry = held?.unit ? null : held
     const times = entry ? segmentRanges(entry.segments) : []
     return { employeeId, date, kind: entry?.kind ?? null, code: entry?.code ?? null, note: entry?.note ?? null,
       starts: times.map((time) => time.start), ends: times.map((time) => time.end), ...entry?.duty && { duty: entry.duty.code } }
@@ -206,7 +234,7 @@ export function toChanges(edits: SheetEdits): SheetChange[] {
 }
 
 /** The changes kept earlier as edits of today's sheet, without people who left the unit and days that match by now. */
-export function fromChanges(changes: SheetChange[], sheet: Pick<UnitSheet, "people" | "shifts">, base: ReadonlyMap<number, SheetRow>): SheetEdits {
+export function fromChanges(changes: SheetChange[], sheet: Pick<UnitSheet, "people" | "shifts" | "elsewhere">, base: ReadonlyMap<number, SheetRow>): SheetEdits {
   const people = new Set(sheet.people.map((person) => person.employeeId))
   /** The 值班 of a kept change: as the day has it already, or with the times the unit gives it now. */
   const dutyFor = ({ employeeId, date, duty }: SheetChange) => {
@@ -218,10 +246,10 @@ export function fromChanges(changes: SheetChange[], sheet: Pick<UnitSheet, "peop
   }
   return withEdits(new Map(), base, changes.filter((change) => people.has(change.employeeId)).map((change) => {
     const fields = { code: change.code ?? "", note: change.note }
-    const entry: RosterEntry | null = change.kind === null ? null : change.kind === "off" ? { ...fields, kind: "off", segments: [] }
+    const entry: RosterEntry | null = change.kind === null ? belowOf(sheet, change.employeeId, change.date) : change.kind === "off" ? { ...fields, kind: "off", segments: [] }
       : { ...fields, kind: "work", segments: presetSegments({ defaults: change.starts.map((start, index) =>
         ({ start, end: change.ends[index] })) }) }
-    return { employeeId: change.employeeId, date: change.date, entry: entry && withDuty(entry, dutyFor(change)) }
+    return { employeeId: change.employeeId, date: change.date, entry: entry && !entry.unit ? withDuty(entry, dutyFor(change)) : entry }
   }))
 }
 
@@ -283,11 +311,12 @@ export const staffingSpans = [
 ] as const
 
 type AtWork = Pick<UnitSheet, "before" | "longLeaves" | "wholeLeaveDays">
-/** The hours of each day a person is at work, the last day of the month before included; 長假 and shifts wholly on leave have none. */
-export function workedRanges({ before, longLeaves, wholeLeaveDays }: AtWork, employeeId: number, row: SheetRow) {
+/** The hours of each day a person is at work, the last day of the month before included; 長假 and shifts wholly on leave have none.
+ * here: only those worked for this unit, which are the ones that staff it. */
+export function workedRanges({ before, longLeaves, wholeLeaveDays }: AtWork, employeeId: number, row: SheetRow, here = false) {
   const days = new Map<string, MinuteRange[]>()
   const add = (date: string, entry: RosterEntry) => {
-    if (entry.kind === "work" && !longLeaveOn(longLeaves ?? undefined, employeeId, date) && !wholeLeaveOn(wholeLeaveDays, employeeId, date)) {
+    if (entry.kind === "work" && !(here && entry.unit) && !longLeaveOn(longLeaves ?? undefined, employeeId, date) && !wholeLeaveOn(wholeLeaveDays, employeeId, date)) {
       days.set(date, segmentRanges(entry.segments))
     }
   }
@@ -300,7 +329,7 @@ export function workedRanges({ before, longLeaves, wholeLeaveDays }: AtWork, emp
 export function staffing(rows: ReadonlyMap<number, SheetRow>, sheet: Pick<UnitSheet, "month"> & AtWork) {
   const { month } = sheet
   const people = [...rows].map(([employeeId, row]) =>
-    new Map([...workedRanges(sheet, employeeId, row)].map(([date, ranges]) => [date, onDuty(ranges)])))
+    new Map([...workedRanges(sheet, employeeId, row, true)].map(([date, ranges]) => [date, onDuty(ranges)])))
   const within = (days: ReadonlyMap<string, MinuteRange[]>, date: string, start: number, end: number) => [
     ...days.get(date) ?? [],
     ...(days.get(offsetDate(date, -1)) ?? []).map((part) => ({ start: part.start - dayMinutes, end: part.end - dayMinutes })),
@@ -311,9 +340,9 @@ export function staffing(rows: ReadonlyMap<number, SheetRow>, sheet: Pick<UnitSh
 
 /** Whether the sheet has anything to do with 值班: the unit offers one, or someone still has one. Others see nothing of it. */
 export const hasDuty = (shifts: RosterShiftType[], rows: Iterable<SheetRow>) =>
-  shifts.some((shift) => shift.kind === "duty" && shift.selectable) || [...rows].some((row) => [...row.values()].some((entry) => entry.duty))
+  shifts.some((shift) => shift.kind === "duty" && shift.selectable) || [...rows].some((row) => [...row.values()].some((entry) => entry.duty && !entry.unit))
 
-/** How often each person has 值班 in the month and how many have it each day, 長假 and shifts wholly on leave aside. */
+/** How often each person has 值班 in the month, for whichever unit, and how many have it each day for this one, 長假 and shifts wholly on leave aside. */
 export function dutyCounts(rows: ReadonlyMap<number, SheetRow>, { month, longLeaves, leaveDays }: Pick<UnitSheet, "month" | "longLeaves" | "leaveDays">) {
   const away = new Set(leaveDays.filter((day) => day.duty).map((day) => `${day.employeeId}/${day.date}`))
   const dates = monthDates(month)
@@ -323,7 +352,7 @@ export function dutyCounts(rows: ReadonlyMap<number, SheetRow>, { month, longLea
     dates.forEach((date, index) => {
       if (!row.get(date)?.duty || away.has(`${employeeId}/${date}`) || longLeaveOn(longLeaves ?? undefined, employeeId, date)) return
       count += 1
-      days[index] += 1
+      if (!row.get(date)!.unit) days[index] += 1
     })
     return [employeeId, count] as const
   }))
@@ -334,8 +363,9 @@ export function dutyCounts(rows: ReadonlyMap<number, SheetRow>, { month, longLea
 export function dutyNotices(employeeId: number, row: SheetRow, { before, leaveDays, shifts }: Pick<UnitSheet, "before" | "leaveDays" | "shifts">) {
   const notices = new Map<string, { kind: "leave" | "time"; text: string }>()
   const dayOf = (date: string) => row.get(date) ?? before.find((day) => day.employeeId === employeeId && day.date === date)
-  for (const [date, { duty }] of row) {
-    if (!duty) continue
+  for (const [date, { duty, unit }] of row) {
+    // Another unit's is for that unit to hand on.
+    if (!duty || unit) continue
     const name = dutyName(duty, shifts)
     if (leaveDays.some((day) => day.duty === "open" && day.employeeId === employeeId && day.date === date)) {
       notices.set(date, { kind: "leave", text: `已請假，${name}請改派` })
@@ -415,7 +445,7 @@ export function differences(people: SheetPerson[], before: ReadonlyMap<number, S
 /** Why the sheet cannot be sent as it stands, when the page can tell. */
 export function sendProblem(sheet: UnitSheet, edits: SheetEdits, rows: ReadonlyMap<number, SheetRow>) {
   if (sheet.stage.routeReason) return sheet.stage.routeReason
-  if (![...rows.values()].some((row) => row.size)) return "請先排定至少一筆班次或休假。"
+  if (![...rows.values()].some(plannedHere)) return "請先排定至少一筆班次或休假。"
   if (edits.size || sheet.people.some((person) => person.source === "member")) return undefined
   if (sheet.version?.status === "submitted") return "內容和簽核中的班表相同，不需要重新送出。"
   if (sheet.version?.status === "returned" || sheet.version?.status === "withdrawn") return undefined

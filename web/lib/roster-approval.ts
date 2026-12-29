@@ -155,6 +155,7 @@ export type ReviewMonth = {
     /** Hours free before the 特休假 and 補休假 shown, as they are today. */
     annualLeave: SheetBalance; compLeave: SheetBalance })[]
   days: RosterDay[]
+  elsewhere?: UnitSheet["elsewhere"]
   /** Approved 長假 in the month. */
   longLeaves?: LongLeave[]
   shifts: RosterShiftType[]

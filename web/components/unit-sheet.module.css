@@ -320,6 +320,21 @@
   line-height: 1.5;
 }
 
+.badge[data-unit] {
+  flex: 0 1 auto;
+  min-inline-size: 2.6rem;
+  background: #e9edf2;
+  color: #3f5265;
+  line-height: 1.2;
+  padding-block: 0.125rem;
+  overflow-wrap: anywhere;
+}
+
+.person:has(+ .badge[data-unit]) {
+  flex: none;
+  max-inline-size: 5rem;
+}
+
 .grid .sum {
   background: #f7fbff;
   font-weight: 650;
@@ -386,6 +401,16 @@
 
 .stack > .shift.shift {
   block-size: 1.75rem;
+}
+
+/* Another unit's day, in force until this one plans it. */
+.shift.shift[data-elsewhere] {
+  background: #e9edf2;
+  color: #506477;
+}
+
+.shift.shift[data-elsewhere]:not([data-notice]) {
+  border: 1px dashed #7d90a4;
 }
 
 .shift[data-notice] {

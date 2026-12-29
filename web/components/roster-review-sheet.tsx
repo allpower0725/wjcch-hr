@@ -14,7 +14,7 @@ import { sheetReminders, tightNotices } from "../lib/roster-reminders"
 import { reviewDetail, reviewSheet, reviewStatus, usedShifts } from "../lib/roster-review"
 import { shiftBadge } from "../lib/roster-view"
 import {
-  blankDates, differences, dutyCounts, dutyNotices, forceText, hasDuty, sameEntry, staffing, type SheetCalendar, type SheetPerson,
+  blankDates, differences, dutyCounts, dutyNotices, forceText, hasDuty, sameEntry, staffing, unitDays, type SheetCalendar, type SheetPerson,
 } from "../lib/unit-sheet"
 import { stepCell, type SheetCell } from "../lib/unit-sheet-state"
 import { downloadSheet } from "../lib/unit-sheet-xlsx"
@@ -23,7 +23,7 @@ import { ApprovalAction } from "./roster-approval-actions"
 import { RosterChanges } from "./roster-changes"
 import { SheetReminders, SheetStatusBar, StatusNote } from "./sheet-status"
 import { entryTone, ShiftChip } from "./shift-chip"
-import { badgeOf, CardFace, SheetGrid } from "./unit-sheet-grid"
+import { CardFace, nameTag, SheetGrid } from "./unit-sheet-grid"
 import buttons from "./action-button.module.css"
 import approval from "./roster-approval.module.css"
 import panel from "./roster-workspace.module.css"
@@ -66,16 +66,21 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
   const [failure, setFailure] = useState("")
   const scroller = useRef<HTMLDivElement>(null)
 
+  const units = useMemo(() => unitDays(rows), [rows])
+  const unitNote = units.days > 0 && { title: units.title, detail: `灰底 ${units.days} 天，沿用原單位已生效的班` }
   const blanks = people.reduce((total, person) => total + blankDates(rows.get(person.employeeId)!, person.employeeId, month, longLeaves).length, 0)
   const changedDays = changed.reduce((total, item) => total + item.days.length, 0)
   const sizeText = `${people.length} 人・未排 ${blanks} 格`
   // Once approved, a roster is the one in force itself, and differs from the one it took the place of.
   const against = overview.caseId && overview.people.some((person) => person.status === "effective") ? "前一版班表" : "生效中班表"
-  const standing = reviewStatus(status, changed.length)
+  // Only a roster of this unit stays in force meanwhile; what differs may also be another unit's days.
+  const standing = reviewStatus(status, overview.changes?.length ?? 0)
+  const later = reviewStatus(status, changed.length).force
   const standingDetail = reviewDetail(status, overview.people, waitingFor)
-  const changedNote = changed.length > 0 && { title: `和${against}不同`, detail: `橘框 ${changed.length} 人 ${changedDays} 天${standing.force
+  const changedNote = changed.length > 0 && { title: `和${against}不同`, detail: `橘框 ${changed.length} 人 ${changedDays} 天${later
     ? `，${status === "submitted" ? "" : status === "returned" || status === "withdrawn" ? "重新送出並" : "送出並"}核准後生效` : ""}` }
-  const wide = Math.max(1, ...used.filter((shift) => shift.kind !== "duty").map((shift) => shiftBadge(shift, false).length))
+  const wide = Math.max(1, ...used.filter((shift) => shift.kind !== "duty").map((shift) => shiftBadge(shift, false).length),
+    ...(overview.elsewhere ?? []).map((day) => shiftBadge(day, false).length))
 
   const returns = useMemo(() => new Map(overview.people.map((person) => [person.employeeId, person.returnSubmissionId])), [overview.people])
   const returnable = overview.people.some((person) => person.returnSubmissionId)
@@ -120,8 +125,8 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
     setFailure("")
     try {
       await downloadSheet({ sheet: { unit, month, shifts, longLeaves, wholeLeaveDays }, rows, reference, calendar, counts, duties, short: found.short, offGaps: found.offGaps,
-        at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: badgeOf(person)?.text })),
-        notes: [statusText, standing.force && forceText, sizeText, changedNote && `${changedNote.title}：${changedNote.detail}`, ...found.list.map((item) => item.full)]
+        at: taipeiStamp(new Date().toISOString()), people: people.map((person) => ({ person, badge: nameTag(person, units.units.get(person.employeeId))?.text })),
+        notes: [statusText, standing.force && forceText, sizeText, changedNote && `${changedNote.title}：${changedNote.detail}`, unitNote && `${unitNote.title}：${unitNote.detail}`, ...found.list.map((item) => item.full)]
           .filter((note) => typeof note === "string") })
     } catch {
       setFailure("暫時無法匯出全單位班表，請稍後再試。")
@@ -136,6 +141,7 @@ export function RosterReviewSheet({ overview, calendar, month, today, viewerId, 
       <SheetStatusBar unit={unit.name} size={sizeText} status={standing.status} title={standing.status === "live" ? "已生效的班表" : statusText}
         detail={standingDetail} force={standing.force}>
         <SheetReminders list={found.list} />
+        {unitNote && <StatusNote tone="blue" icon="unit" {...unitNote} />}
         {changedNote && <StatusNote tone="orange" icon="changed" {...changedNote} />}
       </SheetStatusBar>
       <div className={styles.bar}>
@@ -214,5 +220,6 @@ function DayShift({ entry, shifts, onLeave }: { entry: RosterEntry | undefined; 
   if (!entry) return <span className={styles.was}>未排</span>
   return <span className={styles.day}><ShiftChip tone={entryTone(entry)}>{shiftBadge(entry, false)}</ShiftChip>
     {entry.kind === "work" ? segmentRanges(entry.segments).map(rangeLabel).join("、") : rosterShiftFor(entry, shifts)?.name ?? entry.code}
+    {entry.unit && <span className={styles.was}>{entry.unit}</span>}
     {onLeave && entry.kind === "work" && <ShiftChip tone="away">{leaveDayLabel}</ShiftChip>}</span>
 }

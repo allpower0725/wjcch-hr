@@ -37,6 +37,7 @@ export function ChangeSide({ entry, shifts }: { entry: RosterEntry | null | unde
   if (!entry) return <span className={styles.muted}>未排</span>
   const times = adjustedTimes(entry, shifts)
   return <>
+    {entry.unit && <span className={styles.muted}>{entry.unit}</span>}
     <ShiftChip tone={entryTone(entry)}>{shiftBadge(entry, false)}</ShiftChip>
     {entry.duty && <ShiftChip tone="duty"><span aria-hidden="true">{dutyBadge(dutyName(entry.duty, shifts))}</span>
       <span className="sr-only">加{dutyName(entry.duty, shifts)}</span></ShiftChip>}
