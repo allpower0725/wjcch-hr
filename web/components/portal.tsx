@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronRight, IdCard, MessageCircle, ShieldCheck, UserRound } from "lucide-react"
+import { ArrowLeft, ArrowRight, BadgeCheck, BookOpenText, ChevronDown, ChevronRight, IdCard, MessageCircle, ShieldCheck, UserRound } from "lucide-react"
 import { LineBinding } from "./auth-client"
 import { AnimatedMain } from "./animated-main"
 import { featureIcons } from "./feature-icons"
@@ -10,7 +10,7 @@ import { LineEntryLink } from "./line-entry-link"
 import { PortalLink } from "./loading-state"
 import { SignedOutNotice } from "./session-watch"
 import { AppShell, type PortalEmployee } from "./shell"
-import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, overtimeFeature, profileFeature,
+import { attendanceFeature, calendarFeature, canOpenFeature, correctionFeature, dataInitializationFeature, employeeMaintenanceFeature, featureAccessFeature, helpFeature, identitySwitchFeature, leaveFeature, lineBindingFeature, orgChartFeature, overtimeFeature, profileFeature,
   emailLogFeature, monthlyReportFeature, punchRosterFeature, rosterApprovalFeature, rosterFeature, shiftTypeSettingsFeature, unitAttendanceFeature, type Feature } from "../lib/features"
 import type { IdentitySwitchView } from "../lib/admin-identity"
 import { taipeiDaylight } from "../lib/daylight"
@@ -64,6 +64,7 @@ export function PortalEntry({ feature, database = false, hosted = false }: { fea
             {database ? <LineEntryLink path={returnTo}>{entryLabel}</LineEntryLink>
               : <PortalLink className="button primary" href={lineEntry}>{entryLabel}</PortalLink>}
             <p className="form-note">首次使用時，請先在 LINE 完成員工身分綁定。</p>
+            <PortalLink className="text-link" href="/help" prefetch={false}><BookOpenText size={20} aria-hidden="true" />查看使用說明</PortalLink>
           </div>
           {!database && <details className="demo-scenarios">
             <summary>預覽已綁定的角色 <ChevronDown size={16} aria-hidden="true" /></summary>
@@ -142,7 +143,7 @@ export function Dashboard({ identity, database = false, hosted = false, showRost
               <section className="features" aria-labelledby="personal-title">
                 <h2 id="personal-title">個人服務</h2>
                 <HomeServices day={day} section="personal" saved={homeLayout.personal}
-                  features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, overtimeFeature, rosterFeature, calendarFeature, orgChartFeature]} />
+                  features={[profileFeature, attendanceFeature, correctionFeature, leaveFeature, overtimeFeature, rosterFeature, calendarFeature, orgChartFeature, helpFeature]} />
               </section>
             )}
             {management.length > 0 && (

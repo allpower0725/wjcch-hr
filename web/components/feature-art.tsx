@@ -22,7 +22,7 @@ type Tone = "sky" | "mint" | "butter" | "blush"
 
 const tones: Record<string, Tone> = {
   profile: "blush", attendance: "sky", corrections: "sky", leave: "mint", overtime: "sky", roster: "mint",
-  calendar: "butter", "org-chart": "butter",
+  calendar: "butter", "org-chart": "butter", help: "sky",
   approvals: "mint", "unit-attendance": "sky", "monthly-report": "mint", employees: "blush", "admin/identity": "blush",
   "admin/data-initialization": "sky", "admin/shift-types": "mint", "admin/line-bindings": "butter",
   "admin/feature-access": "butter", "admin/punch-roster": "sky", "admin/email-log": "butter",
@@ -31,7 +31,7 @@ const tones: Record<string, Tone> = {
 const times = (count: number, draw: (index: number) => ReactNode) => Array.from({ length: count }, (_, index) => draw(index))
 
 /** Each picture is drawn on a 160 × 120 board; its view box crops it to a square. */
-const pictures: Record<string, { viewBox: string; draw: (day: number) => ReactNode }> = {
+export const pictures: Record<string, { viewBox: string; draw: (day: number) => ReactNode }> = {
   profile: { viewBox: "22 2 120 120", draw: () => <>
     <path d="M66-4l16 26 16-26" stroke={coral} strokeWidth="7" fill="none" />
     <rect x="42" y="22" width="80" height="104" rx="10" fill={white} />
@@ -136,6 +136,17 @@ const pictures: Record<string, { viewBox: string; draw: (day: number) => ReactNo
         <path d="M-7.5-5c0-10 15-10 15 0-4-4-10-4-15 0z" fill={hair} />
       </g>
     ))}
+  </> },
+  help: { viewBox: "16 6 124 124", draw: () => <>
+    <path d="M24 38l34-10v84l-34 10z" fill={white} />
+    <path d="M58 28l36 10v84l-36-10z" fill={empty} />
+    <path d="M94 38l34-10v84l-34 10z" fill={white} />
+    <path d="M34 100V72h48V54h34v40" stroke={blue} strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    {([[34, 100, coral], [58, 72, white], [82, 54, white], [116, 94, green]] as const).map(([x, y, fill]) =>
+      <circle key={x} cx={x} cy={y} r="7" fill={fill} stroke={fill === white ? blue : white} strokeWidth="3.5" />)}
+    <path d="M44 12h30a12 12 0 0 1 12 12v12a12 12 0 0 1-12 12H62l-12 10V48h-6a12 12 0 0 1-12-12V24a12 12 0 0 1 12-12z" fill={butter} />
+    <path d="M53 26c1-8 13-8 13 0 0 5-6.5 4.5-6.5 9.5" stroke={ink} strokeWidth="4.5" fill="none" strokeLinecap="round" />
+    <circle cx="59.5" cy="41.5" r="2.7" fill={ink} />
   </> },
 }
 

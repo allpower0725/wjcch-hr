@@ -1,0 +1,735 @@
+/*
+ * 使用說明 is drawn as a rail map: each kind of need is a line with its own colour, each topic a station on it, and the
+ * steps of a guide are stations of the same line. `data-line` sets the colour for everything inside it.
+ */
+.help {
+  --route: #386da7;
+  --route-tint: #d3e5f8;
+  --mark: #c2412a;
+
+  container: help / inline-size;
+}
+
+.help :is([data-line="start"]) { --route: #386da7; --route-tint: #d3e5f8; }
+.help :is([data-line="personal"]) { --route: #ad5337; --route-tint: #f9dfd3; }
+.help :is([data-line="shifts"]) { --route: #2b7565; --route-tint: #cdebe3; }
+.help :is([data-line="lookup"]) { --route: #8a6212; --route-tint: #fbe8b5; }
+.help :is([data-line="management"]) { --route: #5a5795; --route-tint: #e2e0f4; }
+
+/* The station hall: the words stand in its open sky, the service desk and the train to their right. */
+.hall {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-block-size: clamp(17rem, 30cqi, 21rem);
+  margin-block-start: 0.5rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: linear-gradient(#cfe3f8, #f1f8ff 72%);
+}
+
+.hallArt, .hallArt svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.hallWords {
+  position: relative;
+  max-inline-size: 32rem;
+  padding: clamp(1.25rem, 4cqi, 2.75rem);
+}
+
+.hallWords h2 {
+  font-size: clamp(1.875rem, 1.2rem + 2.4cqi, 2.875rem);
+  line-height: 1.2;
+}
+
+.hallWords p {
+  margin-block-start: 0.5rem;
+  font-size: 1.125rem;
+}
+
+@container help (max-width: 47.99rem) {
+  .hall { min-block-size: 0; }
+  .hallArt { position: relative; block-size: min(12rem, 52cqi); order: 1; }
+  .hallArt [data-help-traveller] { display: none; }
+  .hallWords { max-inline-size: none; padding-block-end: 0.25rem; }
+}
+
+/* The route map. On a narrow screen every line runs downwards. */
+.map {
+  display: grid;
+  gap: 2rem;
+  margin-block-start: 2rem;
+}
+
+.line {
+  --stop: min(1.875rem, 9cqi);
+  --track: 0.4375rem;
+
+  display: grid;
+  gap: 1rem;
+}
+
+.lineName {
+  justify-self: start;
+  padding: 0.375rem 1rem;
+  border-radius: 0.625rem;
+  background: var(--route);
+  color: var(--white);
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.stations {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.station {
+  position: relative;
+  min-inline-size: 0;
+}
+
+/* The track from the station before, or from the line's name. */
+.station::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc((var(--stop) - var(--track)) / 2);
+  inset-block: calc(-50% - 0.5rem) 50%;
+  inline-size: var(--track);
+  background: var(--route);
+}
+
+.station:first-child::before { inset-block-start: -1rem; }
+
+.stationLink {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: min(0.75rem, 3.5cqi);
+  min-block-size: 4.5rem;
+  border-radius: 1rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.stop {
+  position: relative;
+  z-index: 1;
+  inline-size: var(--stop);
+  block-size: var(--stop);
+  border: 0.375rem solid var(--route);
+  border-radius: 50%;
+  background: var(--white);
+}
+
+/* Where the ways of several people meet, like an interchange. */
+.station[data-interchange] .stop {
+  outline: 0.1875rem solid var(--route);
+  outline-offset: 0.1875rem;
+}
+
+.station:not([data-open]) .stop {
+  border: 0.1875rem dashed var(--route);
+  background: var(--paper);
+}
+
+.stationArt {
+  display: block;
+  inline-size: min(4.25rem, 19cqi);
+  block-size: auto;
+  aspect-ratio: 1;
+  border-radius: 1.125rem;
+  background: var(--route-tint);
+}
+
+.station:not([data-open]) .stationArt { filter: grayscale(0.7); opacity: 0.55; }
+
+.stationName {
+  display: grid;
+  min-inline-size: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stationName strong { font-size: 1.125rem; }
+.stationName span { color: var(--muted); }
+.station:not([data-open]) .stationName strong { color: var(--muted); font-weight: 600; }
+
+a.stationLink:hover strong { color: var(--route); text-decoration: underline; text-underline-offset: 0.25em; }
+a.stationLink:hover .stop { background: var(--route); }
+a.stationLink:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+
+@container help (min-width: 48rem) {
+  .line {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .lineName {
+    justify-self: stretch;
+    align-self: start;
+    text-align: center;
+  }
+
+  /* The name's middle is level with the stops. */
+  .stations {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0 1.25rem;
+    margin-inline-start: 1.25rem;
+    padding-block-start: 0.25rem;
+  }
+
+  .station::before {
+    inset-inline: calc(-100% - 1.25rem) 100%;
+    inset-block: calc((var(--stop) - var(--track)) / 2) auto;
+    inline-size: auto;
+    block-size: var(--track);
+  }
+
+  .station:not(:first-child)::before { inset-inline-start: calc(-100% - 1.25rem + var(--stop)); }
+  .station:first-child::before { inset-inline: -1.25rem 100%; inset-block-start: calc((var(--stop) - var(--track)) / 2); }
+
+  .stationLink {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 0.625rem;
+  }
+}
+
+@container help (min-width: 64rem) {
+  .stationLink { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .stop { grid-column: 1 / -1; }
+}
+
+/* A guide's cover: what it leads to beside its drawing. */
+.cover {
+  display: grid;
+  align-items: end;
+  gap: 0 1.5rem;
+  margin-block-start: 0.5rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: linear-gradient(105deg, var(--route-tint), color-mix(in srgb, var(--route-tint) 45%, white));
+}
+
+.coverWords {
+  display: grid;
+  align-self: center;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: clamp(1.25rem, 3.5cqi, 2.25rem);
+  padding-block-end: 0.5rem;
+}
+
+.summary {
+  max-inline-size: 24em;
+  font-size: clamp(1.25rem, 1rem + 1cqi, 1.625rem);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.scene {
+  display: block;
+  inline-size: min(100%, 34rem);
+  block-size: auto;
+  justify-self: center;
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.roles a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+  padding: 0.375rem 1.125rem;
+  border: 2px solid var(--route);
+  border-radius: 1.5rem;
+  background: var(--white);
+  color: var(--route);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.roles a:hover { background: var(--route-tint); }
+.roles a[aria-current] { background: var(--route); color: var(--white); }
+.roles a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+@container help (min-width: 48rem) {
+  .cover { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .coverWords { padding-block-end: clamp(1.25rem, 3.5cqi, 2.25rem); }
+  .scene { margin-block-start: 1rem; }
+}
+
+.route { margin-block-start: 2.25rem; }
+
+.rail { display: none; }
+
+@container help (min-width: 62rem) {
+  .route {
+    display: grid;
+    grid-template-columns: 14.5rem minmax(0, 1fr);
+    align-items: start;
+    gap: 2.25rem;
+  }
+
+  .rail {
+    position: sticky;
+    inset-block-start: 5rem;
+    display: block;
+    max-block-size: calc(100vh - 6rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
+.rail ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: 3rem;
+  padding: 0.25rem 0.5rem 0.25rem 2.75rem;
+  border-radius: 0.75rem;
+  color: var(--muted);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+/* The track through the stations, and each station on it. */
+.rail a::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.9375rem;
+  inset-block: 0;
+  inline-size: 0.375rem;
+  background: var(--route);
+}
+
+.rail li:first-child a::before { inset-block-start: 50%; }
+.rail li:last-child a::before { inset-block-end: 50%; }
+
+.rail a::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.5rem;
+  inset-block-start: calc(50% - 0.625rem);
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 0.25rem solid var(--route);
+  border-radius: 50%;
+  background: var(--white);
+}
+
+.rail a:hover { color: var(--route); text-decoration: underline; text-underline-offset: 0.25em; }
+.rail a[aria-current] { color: var(--ink); font-weight: 700; }
+.rail a:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+.train {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 0.25rem;
+  color: var(--route);
+  pointer-events: none;
+}
+
+.train svg {
+  display: block;
+  inline-size: 1.75rem;
+  block-size: 3rem;
+}
+
+.steps {
+  container: steps / inline-size;
+  display: grid;
+  gap: clamp(2.75rem, 5cqi, 4rem);
+  min-inline-size: 0;
+}
+
+.step, .questions {
+  min-inline-size: 0;
+  scroll-margin-block-start: 0.5rem;
+}
+
+.step:focus, .questions:focus { outline: none; }
+
+.step h2, .questions h2 {
+  font-size: clamp(1.375rem, 1.2rem + 0.7cqi, 1.75rem);
+  line-height: 1.3;
+}
+
+.step h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-inline-size: 1.75em;
+  min-block-size: 1.75em;
+  border-radius: 50%;
+  background: var(--route);
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+}
+
+.text {
+  display: grid;
+  gap: 0.375rem;
+  max-inline-size: 44rem;
+  margin-block-start: 0.75rem;
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+
+.text strong { color: var(--route); }
+
+.show {
+  display: grid;
+  gap: 1rem 1.75rem;
+  margin-block-start: 1.25rem;
+}
+
+@container steps (min-width: 42rem) {
+  .show[data-beside] {
+    grid-template-columns: minmax(0, min(var(--shot-width), 32rem)) minmax(12rem, 1fr);
+    align-items: start;
+  }
+}
+
+.picture {
+  position: relative;
+  display: block;
+  inline-size: min(100%, var(--shot-width));
+  block-size: auto;
+  padding: 0;
+  border: 1px solid #b9cde2;
+  border-radius: 0.875rem;
+  background: var(--white);
+  box-shadow: 0 10px 28px #26496d1f;
+  cursor: zoom-in;
+}
+
+.picture:hover { border-color: var(--route); }
+.picture:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+
+.show[data-phone] .picture {
+  border: 0.4375rem solid #2c3d50;
+  border-radius: 1.75rem;
+}
+
+.marked {
+  position: relative;
+  display: block;
+  container-type: inline-size;
+}
+
+.marked img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: 0.8125rem;
+}
+
+.show[data-phone] .marked img { border-radius: 1.3125rem; }
+
+.mark {
+  position: absolute;
+  margin: -4px;
+  box-sizing: content-box;
+  padding: 1px;
+  border: 3px solid var(--mark);
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 1.5px #ffffffd9, inset 0 0 0 1.5px #ffffffd9;
+}
+
+/* The badges belong to the picture and keep to its scale, so large text does not cover what they point at. */
+.mark i {
+  position: absolute;
+  inset-block-start: -19px;
+  inset-inline-start: -19px;
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border: 2px solid var(--white);
+  border-radius: 50%;
+  background: var(--mark);
+  color: var(--white);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark[data-edge="top"] i { inset-block-start: -4px; }
+
+@container (max-width: 34rem) {
+  .mark { border-width: 2px; }
+  .mark i { inset-block-start: -15px; inset-inline-start: -14px; inline-size: 22px; block-size: 22px; border-width: 1px; }
+}
+
+.zoom {
+  position: absolute;
+  inset-block-end: 0.5rem;
+  inset-inline-end: 0.5rem;
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  background: #202e3cd9;
+  color: var(--white);
+  opacity: 0;
+}
+
+.picture:is(:hover, :focus-visible) .zoom { opacity: 1; }
+
+@media (hover: none) {
+  .zoom { opacity: 1; }
+}
+
+/* What each number on the picture says. */
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.625rem 1.25rem;
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: mark;
+}
+
+.legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+  counter-increment: mark;
+}
+
+.legend li::before {
+  content: counter(mark);
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 50%;
+  background: var(--mark);
+  color: var(--white);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.legend span { padding-block-start: 0.0625rem; }
+
+@container steps (min-width: 42rem) {
+  .show[data-beside] .legend { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-block-start: 0.5rem; }
+}
+
+.tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  inline-size: fit-content;
+  max-inline-size: 48rem;
+  margin-block-start: 1.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.875rem;
+  background: #fdf0c9;
+}
+
+.tip svg { flex: none; margin-block-start: 0.0625rem; color: #8a6212; }
+
+/* Overrides the UI SDK's narrow accordion. */
+.faq {
+  display: grid;
+  gap: 0.625rem;
+  max-inline-size: none;
+  margin-block-start: 1rem;
+  border: 0;
+}
+
+.faqItem {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--white);
+}
+
+.faqHeading { font-size: 1.125rem; }
+
+.faqItem .faqAsk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  inline-size: 100%;
+  min-block-size: 3.25rem;
+  padding: 0.625rem 1rem;
+  border: 0;
+  border-radius: 0.875rem;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: start;
+}
+
+.faqAsk svg { flex: none; color: var(--route); }
+.faqAsk[aria-expanded="true"] svg { rotate: 180deg; }
+.faqItem .faqAsk:hover { background: var(--route-tint); text-decoration: none; }
+.faqItem .faqAsk:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.faqItem .faqPanel { padding: 0; color: var(--ink); font-size: inherit; }
+.faqPanel p { max-inline-size: 48rem; padding: 0.25rem 1rem 1rem; line-height: 1.7; }
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.end a { padding-inline: 1.25rem; }
+
+/* Who is asking. */
+.ask {
+  margin-block: 1rem;
+  font-size: clamp(1.5rem, 1.2rem + 1.4cqi, 2.125rem);
+}
+
+.choices {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  display: grid;
+  block-size: 100%;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 1.5rem;
+  background: var(--white);
+  box-shadow: 0 8px 24px #26496d14;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.choices li:nth-child(1) .choiceArt { background: #d3e5f8; }
+.choices li:nth-child(2) .choiceArt { background: #dcefe9; }
+.choices li:nth-child(3) .choiceArt { background: #f9e4da; }
+
+.choiceArt {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  padding: 1rem 0.75rem 0;
+}
+
+.choiceWords {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.choiceWords strong { font-size: 1.5rem; line-height: 1.35; }
+.choiceUnits { color: var(--muted); }
+.choice:hover { border-color: var(--route); }
+.choice:hover strong { color: var(--route); }
+.choice:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+@container help (min-width: 48rem) {
+  .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+}
+
+/* A picture at full size; on a phone it scrolls both ways. */
+.viewer {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  inline-size: min(100% - 1rem, var(--shot-width) + 2rem);
+  max-inline-size: none;
+  max-block-size: calc(100dvh - 1rem);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--white);
+}
+
+.viewer::backdrop { background: #172f4db3; }
+
+.viewerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.viewerTitle { font-size: 1.125rem; line-height: 1.35; }
+
+.viewerBar .viewerClose {
+  position: static;
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--white);
+  color: var(--blue-hover);
+}
+
+.viewerBar .viewerClose:hover { background: var(--blue-pale); }
+.viewerBar .viewerClose:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+/* Fits the window where it stays readable; a small screen gets a size worth scrolling around. */
+.viewerBody > div { inline-size: min(var(--shot-width), max(100%, 58rem)); }
+
+.viewerBody {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+}
+
+.viewerBody:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .faqAsk svg { transition: rotate 0.2s ease; }
+  .zoom { transition: opacity 0.15s ease; }
+}
+
+@media (forced-colors: active) {
+  .station::before, .rail a::before { background: LinkText; }
+  .mark i, .legend li::before, .number { border: 1px solid CanvasText; }
+}
