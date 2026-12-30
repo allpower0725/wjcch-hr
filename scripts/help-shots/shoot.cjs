@@ -1,12 +1,12 @@
 // Takes the pictures of 使用說明 from the local site and records where each numbered marker goes; see README.md.
-// node scripts/help-shots/shoot.cjs [section …]
+// node scripts/help-shots/shoot.cjs rosters|requests [section …]
 const fs = require("node:fs")
 const path = require("node:path")
 const root = path.join(__dirname, "../..")
 const { chromium } = require(path.join(root, ".local/verification/browser-tools/node_modules/playwright"))
 const sharp = require(path.join(root, "web/node_modules/sharp"))
 
-const site = "http://127.0.0.1:3100"
+const site = "http://127.0.0.1:3210"
 const folder = path.join(root, "web/public/help")
 const list = path.join(root, "web/lib/help-shots.json")
 const next = new Date(Date.now() + 8 * 3600e3)
@@ -39,10 +39,11 @@ const union = (boxes) => {
   return { x, y, width: Math.max(...boxes.map((box) => box.x + box.width)) - x, height: Math.max(...boxes.map((box) => box.y + box.height)) - y }
 }
 
-/** Pictures the parts given, with a margin, and keeps where each mark is in percent of the picture. A mark may be several parts. */
-async function shoot(page, name, parts, marks, { margin = 6, height } = {}) {
+/** Pictures the parts given, with a margin, and keeps where each mark is in percent of the picture. A mark may be several parts. `open` keeps
+ * the list open that closes when the focus leaves it. */
+async function shoot(page, name, parts, marks, { margin = 6, height, open = false } = {}) {
   await page.mouse.move(0, 0)
-  await page.evaluate(() => document.activeElement?.blur?.())
+  if (!open) await page.evaluate(() => document.activeElement?.blur?.())
   if (!await page.locator("[role=dialog][data-open], [role=alertdialog][data-open]").count()) await page.evaluate(() => window.scrollTo(0, 0))
   await page.waitForTimeout(250)
   const box = async (part) => {
@@ -310,16 +311,23 @@ const sections = {
   },
 }
 
+Object.assign(sections, require("./requests.cjs")({ open, settled, shoot, button, dialog, month, today, site }))
+
+/** Those of seed.py, then those of `make requests`. A group goes on from what the one before it sent. */
+const groups = {
+  rosters: [["login"], ["profile"], ["roster-office"], ["roster-nursing", "roster-manager"]],
+  requests: [["attendance", "corrections", "overtime"], ["approvals", "swap", "leave"], ["line", "calendar", "org-chart"], ["unit-attendance", "monthly-report"]],
+}
+
 async function run() {
   fs.mkdirSync(folder, { recursive: true })
-  const names = process.argv.slice(2)
+  const [half, ...names] = process.argv.slice(2)
+  if (!groups[half]) throw new Error("用法：shoot.cjs rosters|requests [section …]")
   const browser = await chromium.launch({ channel: "chrome", headless: true })
   let failed = false
   try {
-    // 主管 goes on from what 護理人員 sends.
-    const groups = [["login"], ["profile"], ["roster-office"], ["roster-nursing", "roster-manager"]]
-    await Promise.all(groups.map(async (group) => {
-      for (const name of group) if (sections[name] && (!names.length || names.includes(name))) {
+    await Promise.all(groups[half].map(async (group) => {
+      for (const name of group) if (!names.length || names.includes(name)) {
         await sections[name](browser).catch((error) => { failed = true; console.error(name, error.message.split("\n").slice(0, 6).join("\n")) })
       }
     }))

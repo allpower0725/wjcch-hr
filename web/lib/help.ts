@@ -1,4 +1,5 @@
 import shots from "./help-shots.json"
+import * as topics from "./help-topics"
 
 /** A picture of public/help with its markers, taken by scripts/help-shots; `marks` says what each marker points at. */
 export type HelpShot = { name: string; alt: string; marks: string[]; phone?: boolean }
@@ -21,7 +22,7 @@ export type HelpRole = { slug: string; title: string; summary: string; units: st
 export type HelpTopic = {
   slug: string
   title: string
-  /** Neither is there while the topic is still being written. */
+  /** A topic has one or the other: the same guide for everyone, or one for each role. */
   guide?: HelpGuide
   roles?: HelpRole[]
 }
@@ -272,12 +273,12 @@ const manager: HelpGuide = {
 export const helpGroups: HelpGroup[] = [
   { slug: "start", title: "開始使用", topics: [
     { slug: "login", title: "第一次登入與綁定 LINE", guide: login },
-    { slug: "line", title: "加入 LINE 通知" },
+    { slug: "line", title: "加入 LINE 通知", guide: topics.line },
   ] },
   { slug: "personal", title: "個人", topics: [
     { slug: "profile", title: "修改個人資料", guide: profile },
-    { slug: "attendance", title: "查打卡紀錄" },
-    { slug: "corrections", title: "補打卡" },
+    { slug: "attendance", title: "查打卡紀錄", guide: topics.attendance },
+    { slug: "corrections", title: "補打卡", guide: topics.corrections },
   ] },
   { slug: "shifts", title: "班表", topics: [
     { slug: "roster", title: "排班", roles: [
@@ -285,22 +286,22 @@ export const helpGroups: HelpGroup[] = [
       { slug: "nursing", title: "護理人員", summary: "先提出想休的日子，班別由主管安排", units: "適合輪班、由主管統一排班的單位", guide: nursing },
       { slug: "manager", title: "主管", summary: "排好整個單位的班表，送出簽核", units: "適合負責送出單位班表的主管", guide: manager },
     ] },
-    { slug: "leave", title: "請假" },
-    { slug: "swap", title: "調班" },
-    { slug: "overtime", title: "加班" },
+    { slug: "leave", title: "請假", guide: topics.leave },
+    { slug: "swap", title: "調班", guide: topics.swap },
+    { slug: "overtime", title: "加班", guide: topics.overtime },
   ] },
   { slug: "lookup", title: "查詢", topics: [
-    { slug: "calendar", title: "全院行事曆" },
-    { slug: "org-chart", title: "組織架構" },
+    { slug: "calendar", title: "全院行事曆", guide: topics.calendar },
+    { slug: "org-chart", title: "組織架構", guide: topics.orgChart },
   ] },
   { slug: "management", title: "主管", topics: [
-    { slug: "approvals", title: "簽核案件" },
-    { slug: "unit-attendance", title: "單位出勤" },
-    { slug: "monthly-report", title: "月報與月結" },
+    { slug: "approvals", title: "簽核案件", guide: topics.approvals },
+    { slug: "unit-attendance", title: "單位出勤", guide: topics.unitAttendance },
+    { slug: "monthly-report", title: "月報與月結", guide: topics.monthlyReport },
   ] },
 ]
 
-/** The page at /help/<path>, or nothing where no guide is written. */
+/** The page at /help/<path>, or nothing where there is none. */
 export function findGuide(path: string[]): HelpPage | undefined {
   const [slug, roleSlug, ...rest] = path
   if (rest.length) return undefined

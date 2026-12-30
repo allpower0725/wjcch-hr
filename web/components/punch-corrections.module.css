@@ -337,7 +337,7 @@
 }
 
 /* Each part of the time is at least a 48 CSS px target, and the parts wrap rather than overflow with very large text. */
-.time {
+.timeLine .time {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -137,11 +137,6 @@
   outline-offset: 0.1875rem;
 }
 
-.station:not([data-open]) .stop {
-  border: 0.1875rem dashed var(--route);
-  background: var(--paper);
-}
-
 .stationArt {
   display: block;
   inline-size: min(4.25rem, 19cqi);
@@ -150,8 +145,6 @@
   border-radius: 1.125rem;
   background: var(--route-tint);
 }
-
-.station:not([data-open]) .stationArt { filter: grayscale(0.7); opacity: 0.55; }
 
 .stationName {
   display: grid;
@@ -162,7 +155,6 @@
 
 .stationName strong { font-size: 1.125rem; }
 .stationName span { color: var(--muted); }
-.station:not([data-open]) .stationName strong { color: var(--muted); font-weight: 600; }
 
 a.stationLink:hover strong { color: var(--route); text-decoration: underline; text-underline-offset: 0.25em; }
 a.stationLink:hover .stop { background: var(--route); }

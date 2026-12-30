@@ -5,20 +5,16 @@ import { taipeiDate } from "../lib/roster-draft"
 import styles from "./help.module.css"
 
 function Station({ topic, day }: { topic: HelpTopic; day: number }) {
-  const open = topic.guide || topic.roles
-  const inside = <>
-    <span className={styles.stop} aria-hidden="true" />
-    <TopicArt slug={topic.slug} day={day} className={styles.stationArt} />
-    <span className={styles.stationName}>
-      <strong>{topic.title}</strong>
-      {topic.roles && <span>{topic.roles.map((role) => role.title).join("、")}</span>}
-      {!open && <span>準備中</span>}
-    </span>
-  </>
   return (
-    <li className={styles.station} data-open={open ? "" : undefined} data-interchange={topic.roles ? "" : undefined}>
-      {open ? <PortalLink href={`/help/${topic.slug}`} className={styles.stationLink}>{inside}</PortalLink>
-        : <div className={styles.stationLink}>{inside}</div>}
+    <li className={styles.station} data-interchange={topic.roles ? "" : undefined}>
+      <PortalLink href={`/help/${topic.slug}`} className={styles.stationLink}>
+        <span className={styles.stop} aria-hidden="true" />
+        <TopicArt slug={topic.slug} day={day} className={styles.stationArt} />
+        <span className={styles.stationName}>
+          <strong>{topic.title}</strong>
+          {topic.roles && <span>{topic.roles.map((role) => role.title).join("、")}</span>}
+        </span>
+      </PortalLink>
     </li>
   )
 }

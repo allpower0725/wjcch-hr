@@ -6,7 +6,7 @@ import { cache } from "react"
 import { cookies } from "next/headers"
 import { Pool } from "pg"
 import { queryCloudPilot } from "./cloud-pilot-db"
-import { lineWebTokenHash, signedInHash, type LineTestMode } from "./line-test-db"
+import { lineWebTokenHash, localDatabase, signedInHash, type LineTestMode } from "./line-test-db"
 import { rosterWorkspaceQuery } from "./roster-queries"
 import type { IdentitySwitch, IdentitySwitchView } from "./admin-identity"
 import { approvalCaseId, type ApprovalFailure } from "./roster-approval"
@@ -93,7 +93,7 @@ export const rosterSwitchView = cache(async (mode: RosterMode): Promise<Identity
 })
 
 export function rosterPool(mode: RosterDraftMode) {
-  const database = mode === "pilot" ? "wjcch_db" : "wjcch_db_test"
+  const database = localDatabase(mode)
   const pools = shared.hrRosterPools ??= {}
   return pools[database] ??= new Pool({
     host: "127.0.0.1",

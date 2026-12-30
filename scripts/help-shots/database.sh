@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Swaps wjcch_db_test for a copy holding the made-up units of the help pictures, and back. The original is only renamed.
+# Makes wjcch_db_help, a copy of the local test database holding the made-up units of the help pictures, and drops it again.
+# The test database is only read: other programs may be using it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-db() { docker exec -i wjcch sh -c "psql -X -q -At -v ON_ERROR_STOP=1 -U \${POSTGRES_USER:-postgres} -d $1"; }
-exists() { [ "$(echo "SELECT 1 FROM pg_database WHERE datname = '$1'" | db postgres)" = 1 ]; }
-idle() { echo "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$1' AND usename = 'hr_line_web_test' AND pid <> pg_backend_pid()" | db postgres >/dev/null; }
+source_db="${HELP_SOURCE:-wjcch_db_test}"
+inside() { docker exec -i -e SOURCE="$source_db" wjcch sh -c "$1"; }
+db() { inside "psql -X -q -At -v ON_ERROR_STOP=1 -U \${POSTGRES_USER:-postgres} -d $1"; }
 
-seed() {
-  idle wjcch_db_test_keep
+drop() {
+  # Only the local site for the pictures signs in here.
+  echo "DROP DATABASE IF EXISTS wjcch_db_help WITH (FORCE)" | db postgres
+}
+
+make() {
+  drop
   db postgres <<'SQL'
-CREATE DATABASE wjcch_db_test TEMPLATE wjcch_db_test_keep;
-GRANT CONNECT ON DATABASE wjcch_db_test TO healthcare, hr, hr_collector, hr_line_web_test, hr_line_web_tunnel;
-REVOKE ALL ON DATABASE wjcch_db_test FROM PUBLIC;
-ALTER DATABASE wjcch_db_test SET search_path = pg_catalog, heal_care;
+CREATE DATABASE wjcch_db_help TEMPLATE template0;
+GRANT CONNECT ON DATABASE wjcch_db_help TO hr, hr_line_web_test;
+REVOKE ALL ON DATABASE wjcch_db_help FROM PUBLIC;
 SQL
+  inside 'pg_dump -U ${POSTGRES_USER:-postgres} -d "$SOURCE" | psql -X -q -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-postgres} -d wjcch_db_help >/dev/null'
   # Anyone made up may sign in to the copy, not only the two sign-in fixtures.
-  db wjcch_db_test <<'SQL'
+  db wjcch_db_help <<'SQL'
 CREATE OR REPLACE FUNCTION hr.line_web_test_identity(p_hash bytea)
  RETURNS TABLE(employee_no text, employee_name text, department text)
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog'
@@ -29,24 +35,12 @@ AS $$ SELECT e.employee_no::text, e.name::text, e.national_id::text, e.birth_dat
 SQL
   MSYS_NO_PATHCONV=1 docker run --pull never --rm --network wjcch_default --mount "type=bind,source=$(pwd -W),target=/workspace" \
     -e HR_INTEGRATION=1 -e HR_WORKSPACE=/workspace -w /workspace/database/tests wjcch-collector-test:hr-modes \
-    python -B /workspace/scripts/help-shots/seed.py
+    python -B "/workspace/scripts/help-shots/$1"
 }
 
-case "${1:-}" in
-  use)
-    exists wjcch_db_test_keep && { echo "已在使用說明的資料庫"; exit 1; }
-    idle wjcch_db_test
-    echo "ALTER DATABASE wjcch_db_test RENAME TO wjcch_db_test_keep" | db postgres
-    seed ;;
-  reset)
-    exists wjcch_db_test_keep || { echo "請先執行 use"; exit 1; }
-    idle wjcch_db_test
-    echo "DROP DATABASE IF EXISTS wjcch_db_test" | db postgres
-    seed ;;
-  back)
-    exists wjcch_db_test_keep || { echo "原本的測試資料庫已在使用中"; exit 1; }
-    idle wjcch_db_test
-    echo "DROP DATABASE IF EXISTS wjcch_db_test" | db postgres
-    echo "ALTER DATABASE wjcch_db_test_keep RENAME TO wjcch_db_test" | db postgres ;;
-  *) echo "用法：database.sh use | reset | back"; exit 1 ;;
+case "${1:-} ${2:-}" in
+  "make ") make seed.py ;;
+  "make requests") make seed_requests.py ;;
+  "drop ") drop ;;
+  *) echo "用法：database.sh make [requests] | drop"; exit 1 ;;
 esac

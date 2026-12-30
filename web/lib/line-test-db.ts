@@ -47,6 +47,12 @@ export function lineTestMode(headers: Pick<Headers, "get">): LineTestMode | unde
 
 type ExistingLineMode = Exclude<LineTestMode, "cloud-pilot">
 
+/** The database on this computer. The pictures of 使用說明 use a copy of their own; see scripts/help-shots. */
+export function localDatabase(mode: LineTestMode) {
+  if (mode === "pilot") return "wjcch_db"
+  return mode === "local" && process.env.HR_HELP_SHOTS === "1" ? "wjcch_db_help" : "wjcch_db_test"
+}
+
 function makePool(mode: ExistingLineMode) {
   const options = { max: 3, connectionTimeoutMillis: 4000, statement_timeout: 5000 }
   if (mode === "cloud") {
@@ -67,7 +73,7 @@ function makePool(mode: ExistingLineMode) {
   const passwordFile = mode === "pilot" ? "hr_local_password" : `${user}_password`
   return new Pool({
     ...options,
-    host: "127.0.0.1", port: 5432, database: mode === "pilot" ? "wjcch_db" : "wjcch_db_test", user,
+    host: "127.0.0.1", port: 5432, database: localDatabase(mode), user,
     password: async () => (await readFile(resolve(`../.local/database/secrets/${passwordFile}`), "utf8")).trim(),
   }).on("error", () => { console.error("Local LINE test database connection interrupted") })
 }

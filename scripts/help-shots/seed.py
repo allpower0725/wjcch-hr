@@ -1,9 +1,12 @@
-"""Fills the copy of wjcch_db_test behind the help pictures with two made-up units; see README.md."""
+"""Fills wjcch_db_help, the copy behind the help pictures, with two made-up units; see README.md."""
 from datetime import date, datetime, timedelta
 import hashlib
+from pathlib import Path
 import sys
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
+
+import psycopg
 
 sys.path.insert(0, "/workspace/database/tests")
 from test_comp_leave import opening
@@ -11,7 +14,6 @@ from test_employee_maintenance import assign, department
 from test_home_attention import roster_request
 from test_punch_corrections import Org
 from test_roster_annual_leave import opened, send as send_own
-from test_shift_swaps import connection
 from test_unit_roster_sheet import approve, cell, off, sent
 from test_unit_shift_types import add_shift
 
@@ -24,12 +26,19 @@ NURSING = {"D": [(480, 960)], "E": [(960, 1440)], "N": [(0, 480)]}
 OFFICE = {"A": [(480, 720), (780, 1020)], "A1": [(510, 750), (810, 1050)]}
 # Name, one week's pattern and where in it the person starts. The first of each unit manages it.
 NURSES = [("王小美", "DDDDDRR", 0), ("李小華", "DDDDRRD", 2), ("張心怡", "EEEERRD", 4), ("林小晴", "EEEEERR", 1),
-          ("吳家明", "DDEEERR", 3), ("周小玲", "NNNNNRR", 0), ("許文文", "NNNNRRN", 3), ("鄭小安", "EENNRRR", 5),
-          ("劉小雨", "DDDDDRR", 4), ("蔡小晴", "EEEENRR", 6)]
+          ("吳家明", "DDEEERR", 3), ("周小玲", "NNNNNRR", 0), ("許文文", "NNNNRRN", 3), ("鄭小安", "EEERNNR", 5),
+          ("劉小雨", "DDDDDRR", 4), ("蔡小晴", "EEEERNR", 6)]
 CLERKS = ["黃大同", "陳大文", "趙小雲", "孫大中", "楊小樂"]
 # Days off the nurses have asked for next month; 李小華 has yet to ask, as the pictures show.
 WISHES = {"王小美": {18: "RQ", 19: "RQ", 26: "AL"}, "張心怡": {12: "RQ", 20: "RQ", 21: "RQ"}, "林小晴": {25: "AL", 26: "AL"},
           "周小玲": {5: "RQ", 22: "RQ"}, "許文文": {27: "RQ", 28: "RQ"}, "鄭小安": {18: "CL"}, "蔡小晴": {20: "RQ", 29: "AL"}}
+
+
+def connection():
+    """The copy only, never the test database that other programs use."""
+    password = Path("/workspace/.local/database/secrets/hr_local_password").read_text().strip()
+    return psycopg.connect(host="wjcch", dbname="wjcch_db_help", user="hr", password=password, connect_timeout=20,
+                           prepare_threshold=None, options="-c timezone=Asia/Taipei")
 
 
 def days(month):
@@ -71,7 +80,7 @@ def rename(conn, person, name, number, unit=None):
         conn.execute("UPDATE hr.employee SET department_id = %s WHERE employee_id = %s", (unit, person))
 
 
-with connection("test") as conn:
+with connection() as conn:
     org = Org(conn)
     for unit, name in ((1, "院級"), (org.top, "護理部"), (org.unit, "示範病房")):
         conn.execute("UPDATE hr.department SET name = %s WHERE department_id = %s", (name, unit))
@@ -107,6 +116,9 @@ with connection("test") as conn:
         opened(conn, person, 5 + number % 6)
         opening(conn, person, 60 * (8 + 5 * number % 27))
 
+    conn.execute("INSERT INTO hr.calendar_entry(kind, title, start_date, end_date) SELECT 'holiday', '行憲紀念日', d, d FROM (VALUES (%s::date)) AS v(d) "
+                 "WHERE NOT EXISTS (SELECT 1 FROM hr.calendar_entry WHERE kind = 'holiday' AND start_date = d AND deleted_at IS NULL)",
+                 (date(THIS.year, 12, 25),))
     holidays = {row[0] + timedelta(days=n) for row in conn.execute(
         "SELECT start_date, end_date FROM hr.calendar_entry WHERE kind = 'holiday' AND deleted_at IS NULL").fetchall()
         for n in range((row[1] - row[0]).days + 1)}
