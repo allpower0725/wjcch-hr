@@ -218,7 +218,7 @@ export function StationScene({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 1200 340" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
       <circle cx="1052" cy="66" r="27" fill={butter} />
-      {cloud(620, 82, 1.2)}{cloud(872, 60, 1.5)}{cloud(1122, 116, 0.9)}{cloud(330, 60, 0.9)}
+      {cloud(620, 82, 1.2)}{cloud(872, 60, 1.5)}{cloud(1122, 116, 0.9)}
       <path d="M0 246c120-38 240-44 380-18 120-50 250-66 390-22 130-46 290-44 430 4v70H0z" fill="#cbe6dd" />
       <path d="M0 264c170-28 330-18 470-6 190-36 420-32 730-6v40H0z" fill="#b3dace" />
       <rect y="258" width="1200" height="13" fill="#d5e0ec" />
